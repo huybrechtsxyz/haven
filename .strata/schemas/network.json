@@ -2,7 +2,7 @@
   "$defs": {
     "NetworkDefinitionModel": {
       "additionalProperties": false,
-      "description": "One virtual network: its address space, subnets and optional peerings. Each network is its own cloud resource, so its configuration, custom values and tags are set here; one document can hold several networks.\n\nRules:\n- Subnet names must be unique within the network.\n- Peering names must be unique within the network, and a network cannot peer with itself.\n- Subnets must not overlap each other and must fit inside the network's address space. This is only checked when all the CIDRs involved are literals rather than tokens.",
+      "description": "One virtual network: its address space, subnets and optional peerings. Each network is its own cloud resource, so its configuration, custom values and tags are set here; one document can hold several networks.\n\nRules:\n- A network gives `address_space`, `ipam`, or both.\n- Subnet names must be unique within the network.\n- Peering names must be unique within the network, and a network cannot peer with itself.\n- Subnets with a `cidr` must not overlap each other and must fit inside the network's address space. This is only checked when all the CIDRs involved are literals rather than tokens.\n- A subnet's `prefix_length` must fit inside at least one address space range: not shorter than the range's own prefix, and valid for its IP version. This is only checked when the address space is literal; without one, a subnet must not be larger than the `ipam.prefix_length` block.\n- All subnets together, fixed and sized, must not need more addresses than the address space holds. This is only checked when the address space is literal and of one IP version, or, without one, against the `ipam.prefix_length` block. A fixed subnet that is still a token is not counted.",
       "properties": {
         "name": {
           "description": "Unique network name within the spec",
@@ -23,19 +23,36 @@
           "description": "Optional description of the network"
         },
         "address_space": {
-          "description": "One or more CIDRs for this network's address space (literal or '${var:KEY}'/'${secret:KEY}'/'${feature:KEY}' Value bindings)",
-          "items": {
-            "type": "string"
-          },
-          "minItems": 1,
-          "type": "array"
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "One or more CIDRs for this network's address space (literal or '${var:KEY}'/'${secret:KEY}'/'${feature:KEY}' Value bindings). Optional when `ipam` is given."
+        },
+        "ipam": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NetworkIpamModel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Which IPAM allocates this network's addresses, passed on to your provisioner code. Strata does not call the IPAM itself."
         },
         "subnets": {
-          "description": "At least one subnet required per network",
+          "description": "The network's subnets. May be empty when every subnet is declared by the workloads that use the network.\n\nRules:\n- A subnet gives exactly one of `cidr` and `prefix_length`.",
           "items": {
             "$ref": "#/$defs/SubnetModel"
           },
-          "minItems": 1,
           "type": "array"
         },
         "peerings": {
@@ -106,9 +123,61 @@
         }
       },
       "required": [
-        "name",
-        "address_space",
-        "subnets"
+        "name"
+      ],
+      "type": "object"
+    },
+    "NetworkIpamModel": {
+      "additionalProperties": false,
+      "description": "Which IPAM allocates this network's addresses. Strata does not call the IPAM: it passes these settings on to your provisioner code, which does.",
+      "properties": {
+        "type": {
+          "description": "Which IPAM, for example `azure-avnm`, `netbox`, `infoblox` or `phpipam`. A free name your provisioner code recognises; strata does not interpret it.",
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "type": "string"
+        },
+        "pool": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The IPAM pool or prefix to allocate from, for example a pool resource id. May contain '${var:KEY}'/'${secret:KEY}'/'${feature:KEY}' tokens, since the pool usually differs per environment."
+        },
+        "prefix_length": {
+          "anyOf": [
+            {
+              "maximum": 128,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The size the network asks the IPAM for, as a prefix length (`22` is a /22). Without a literal `address_space`, the network's subnets are checked against it: none larger, and not more addresses in total than it holds."
+        },
+        "configuration": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Free-form IPAM settings for your provisioner code, passed through as-is. Strata does not validate them."
+        }
+      },
+      "required": [
+        "type"
       ],
       "type": "object"
     },
@@ -167,10 +236,10 @@
     },
     "NetworkSpecModel": {
       "additionalProperties": false,
-      "description": "The networks declared by this document.\n\nRules:\n- Network names must be unique within the document.\n- Every peering `target` must name a network in the same document.\n- Peered networks must not have overlapping address spaces. This is only checked for literal CIDRs.",
+      "description": "The networks declared by this document.\n\nRules:\n- Network names must be unique within the document.\n- Every peering `target` must name a network in the same document.\n- Peered networks must not have overlapping address spaces. This is only checked for literal CIDRs, and not for a network without `address_space`.",
       "properties": {
         "networks": {
-          "description": "List of network definitions (at least one required)\n\nRules:\n- Subnet names must be unique within the network.\n- Peering names must be unique within the network, and a network cannot peer with itself.\n- Subnets must not overlap each other and must fit inside the network's address space. This is only checked when all the CIDRs involved are literals rather than tokens.",
+          "description": "List of network definitions (at least one required)\n\nRules:\n- A network gives `address_space`, `ipam`, or both.\n- Subnet names must be unique within the network.\n- Peering names must be unique within the network, and a network cannot peer with itself.\n- Subnets with a `cidr` must not overlap each other and must fit inside the network's address space. This is only checked when all the CIDRs involved are literals rather than tokens.\n- A subnet's `prefix_length` must fit inside at least one address space range: not shorter than the range's own prefix, and valid for its IP version. This is only checked when the address space is literal; without one, a subnet must not be larger than the `ipam.prefix_length` block.\n- All subnets together, fixed and sized, must not need more addresses than the address space holds. This is only checked when the address space is literal and of one IP version, or, without one, against the `ipam.prefix_length` block. A fixed subnet that is still a token is not counted.",
           "items": {
             "$ref": "#/$defs/NetworkDefinitionModel"
           },
@@ -243,7 +312,7 @@
     },
     "SubnetModel": {
       "additionalProperties": false,
-      "description": "A subnet of a network: a `name` and a `cidr`, either a literal CIDR such as `10.0.1.0/24` or a string with value tokens such as `${var:KEY}`.",
+      "description": "A subnet of a network: a `name` and either a fixed `cidr` (a literal CIDR such as `10.0.1.0/24`, or a string with value tokens such as `${var:KEY}`) or a `prefix_length`, when your provisioner code or an IPAM chooses the address at deploy.\n\nRules:\n- A subnet gives exactly one of `cidr` and `prefix_length`.",
       "properties": {
         "name": {
           "description": "Unique subnet name within the network",
@@ -264,9 +333,29 @@
           "description": "Optional description of the subnet"
         },
         "cidr": {
-          "description": "Literal CIDR (e.g. '10.0.1.0/24'), or a string containing '${var:KEY}'/'${secret:KEY}'/'${feature:KEY}' tokens.",
-          "minLength": 1,
-          "type": "string"
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A fixed address: a literal CIDR (e.g. '10.0.1.0/24'), or a string containing '${var:KEY}'/'${secret:KEY}'/'${feature:KEY}' tokens. Give either `cidr` or `prefix_length`."
+        },
+        "prefix_length": {
+          "anyOf": [
+            {
+              "maximum": 128,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The subnet's size as a prefix length (`27` is a /27), when the address is not written here but chosen at deploy by your provisioner code or an IPAM. Strata passes it on and never computes the address. Give either `cidr` or `prefix_length`."
         },
         "configuration": {
           "anyOf": [
@@ -294,8 +383,7 @@
         }
       },
       "required": [
-        "name",
-        "cidr"
+        "name"
       ],
       "type": "object"
     }
@@ -319,7 +407,7 @@
     },
     "spec": {
       "$ref": "#/$defs/NetworkSpecModel",
-      "description": "Network specification (network definitions)\n\nRules:\n- Network names must be unique within the document.\n- Every peering `target` must name a network in the same document.\n- Peered networks must not have overlapping address spaces. This is only checked for literal CIDRs."
+      "description": "Network specification (network definitions)\n\nRules:\n- Network names must be unique within the document.\n- Every peering `target` must name a network in the same document.\n- Peered networks must not have overlapping address spaces. This is only checked for literal CIDRs, and not for a network without `address_space`."
     }
   },
   "required": [
@@ -372,6 +460,10 @@
               {
                 "name": "data",
                 "cidr": "10.0.2.0/24"
+              },
+              {
+                "name": "aks-nodes",
+                "prefix_length": 25
               }
             ],
             "peerings": [
@@ -393,6 +485,20 @@
               {
                 "name": "app",
                 "cidr": "10.1.1.0/24"
+              }
+            ]
+          },
+          {
+            "name": "workloads",
+            "ipam": {
+              "type": "azure-avnm",
+              "pool": "${var:ipam_pool_id}",
+              "prefix_length": 22
+            },
+            "subnets": [
+              {
+                "name": "app1",
+                "prefix_length": 27
               }
             ]
           }

@@ -1,5 +1,75 @@
 {
   "$defs": {
+    "AnsibleHostModel": {
+      "additionalProperties": false,
+      "description": "How Ansible reaches one target resource: its address, or a map or list output of addresses, and its connection variables.\n\nRules:\n- `address` resolves to one host, named after the resource.\n- `addresses` must resolve to a JSON map or list (a Terraform map or list output): one host per entry, named `<resource>_<key>` or `<resource>_<index>`, each also in a group named after the resource.\n\nRules:\n- Set exactly one of `address` and `addresses`.",
+      "properties": {
+        "address": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The host's address or DNS name. Value tokens are resolved, for example `${output:infrastructure.vm_ip}`."
+        },
+        "addresses": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A token that resolves to a JSON map or list of addresses, for example a Terraform map output `${output:infrastructure.vm_ips}`. Each entry becomes one host named `<resource>_<key>` (a list: `<resource>_<index>`), in a group named after the resource."
+        },
+        "vars": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Host variables, for example `ansible_user`, `ansible_become`, `ansible_connection: winrm` or `ansible_ssh_common_args` for a jump host. String values may hold value tokens, secrets included; the inventory is written to a private directory and removed after the run."
+        }
+      },
+      "type": "object"
+    },
+    "AnsibleSshModel": {
+      "additionalProperties": false,
+      "description": "The SSH credentials and host keys an Ansible run uses. Without this block the control node's own SSH setup (an agent, `~/.ssh`) is used.",
+      "properties": {
+        "private_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The SSH private key, as a token such as `${secret:VM_SSH_KEY}`. Written to a file only this run can read, passed as `--private-key`, and removed afterwards."
+        },
+        "known_hosts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Lines in OpenSSH `known_hosts` format (`address keytype key`), usually a token such as `${output:infrastructure.known_hosts}`. When set, host keys are checked strictly against these lines; when unset, a new host's key is accepted on first contact and a changed key fails (`StrictHostKeyChecking=accept-new`). Checking is never turned off."
+        }
+      },
+      "type": "object"
+    },
     "CheckovPolicyModel": {
       "additionalProperties": false,
       "description": "Gate for `build run` on Checkov static security findings in a workspace's rendered IaC. `framework` selects what to scan, `severity_gate` is the lowest severity that fails the build, and `scope` selects which provisioners or namespaces are scanned.",
@@ -551,20 +621,43 @@
       ],
       "type": "string"
     },
-    "ProvisionerAnsiblePropertiesModel": {
+    "ProvisionerAnsibleModel": {
       "additionalProperties": false,
-      "description": "Typed Ansible properties. Only valid when a Provisioner's `tool` is 'ansible'.",
+      "description": "What an `ansible` provisioner runs: the team's own playbook, unchanged, with the inventory, values and credentials strata supplies.\n\nRules:\n- `target: hosts` (the default): each resource the step targets is a host, in a group named after its topology, and `hosts` gives its address. Every targeted resource needs a `hosts` entry.\n- `target: local`: the inventory is `localhost` alone, for a playbook that reaches its targets through an API (a cloud). `hosts`, `inventory` and `ssh` are not valid with it.\n- `target: kube`: the same, against the deployment's cluster: its `kube_context` reaches `kubernetes.core` as `K8S_AUTH_CONTEXT`, and a deployment that names none cannot run the step.\n- `inventory`: the team's own inventory file or inventory plugin configuration, instead of `hosts`.\n- The playbook receives the platform model as `strata` (no secrets) and exactly the `vars` listed here.\n- Without `destroy_playbook` the step cannot be destroyed.\n\nRules:\n- `target: local` and `target: kube` take no `hosts`, `inventory` or `ssh`.\n- With `target: hosts`, set `hosts` or `inventory`, not both.\n- `playbook` and `destroy_playbook` are `.yml` or `.yaml` files inside the source directory; `inventory` and `requirements` are files inside it too.\n- Variable names are Ansible variable names (letters, digits and `_`); `strata` is reserved, and so are `ansible_ssh_args` and the `host_key_checking` variables (`ansible_`, `ansible_ssh_`, `ansible_paramiko_`), here and in host `vars`.\n- A tag holds no `,`.",
       "properties": {
         "playbook": {
+          "description": "Playbook to run, relative to this provisioner's `source` directory.",
+          "type": "string"
+        },
+        "target": {
+          "default": "hosts",
+          "description": "`hosts`: the step's target resources are the inventory, addressed through `hosts` or `inventory`. `local`: the inventory is `localhost`, for playbooks that work through an API. `kube`: `localhost`, against the deployment's `kube_context` (`K8S_AUTH_CONTEXT`), which the deployment must set.",
+          "enum": [
+            "hosts",
+            "local",
+            "kube"
+          ],
+          "type": "string"
+        },
+        "hosts": {
           "anyOf": [
             {
-              "type": "string"
+              "patternProperties": {
+                "^[a-z][a-z0-9_-]*$": {
+                  "$ref": "#/$defs/AnsibleHostModel"
+                }
+              },
+              "propertyNames": {
+                "maxLength": 64,
+                "minLength": 1
+              },
+              "type": "object"
             },
             {
               "type": "null"
             }
           ],
-          "description": "Playbook file to run, relative to the playbook directory (default: site.yml)"
+          "description": "Per target resource (the resource name as key): its address and host variables. Only with `target: hosts`, and not with `inventory`."
         },
         "inventory": {
           "anyOf": [
@@ -575,7 +668,103 @@
               "type": "null"
             }
           ],
-          "description": "Static inventory file path, relative to the playbook directory"
+          "description": "The team's own inventory file or inventory plugin configuration (for example `azure_rm.yml`), relative to the source directory, used instead of `hosts`. Only with `target: hosts`."
+        },
+        "ssh": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AnsibleSshModel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "SSH private key and host keys. Only with `target: hosts`."
+        },
+        "vars": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The variables the playbook receives, and the only way a secret reaches it. A literal keeps its YAML type; a string with value tokens (`${var:}`, `${secret:}`, `${output:}`) is resolved to a string. Written to a file only this run can read, passed with `-e`, and removed afterwards. `strata` is reserved."
+        },
+        "requirements": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A `requirements.yml` relative to the source directory: its collections and roles are installed into a cache before the playbook runs."
+        },
+        "tags": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Run only the tasks with these tags (`--tags`)."
+        },
+        "check": {
+          "default": false,
+          "description": "When true, a preview (`--dry-run`, `deploy plan`) runs the playbook with `--check --diff`. Only as safe as the playbook's modules: `command` and `shell` tasks are skipped or run, depending on the task. When false, a preview only prints what would run.",
+          "type": "boolean"
+        },
+        "destroy_playbook": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Playbook `deploy destroy --force` runs, relative to the source directory. When unset, the step cannot be destroyed."
+        }
+      },
+      "required": [
+        "playbook"
+      ],
+      "type": "object"
+    },
+    "ProvisionerAnsiblePropertiesModel": {
+      "additionalProperties": false,
+      "description": "Deprecated: use `ansible` instead. Nothing reads these properties; they still validate, with a warning, for one minor release.",
+      "properties": {
+        "playbook": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Deprecated: use `ansible.playbook`."
+        },
+        "inventory": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Deprecated: use `ansible.inventory`."
         },
         "ssh_private_key_secret": {
           "anyOf": [
@@ -586,7 +775,7 @@
               "type": "null"
             }
           ],
-          "description": "Name of the secret holding the SSH private key (default: ssh_private_key)"
+          "description": "Deprecated: use `ansible.ssh.private_key`."
         },
         "extra_vars": {
           "anyOf": [
@@ -600,7 +789,7 @@
               "type": "null"
             }
           ],
-          "description": "Extra variables passed to ansible-playbook via --extra-vars"
+          "description": "Deprecated: use `ansible.vars`."
         }
       },
       "type": "object"
@@ -640,6 +829,27 @@
         },
         "output_file": {
           "description": "Path inside the remote's repository of the file this provisioner renders and pushes. Relative, without `..`.",
+          "type": "string"
+        },
+        "branch": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The branch pushed to, when `remote` has a `path` (a checkout your pipeline made). Required there with `action: push`. A remote with a `reference` pushes to that reference, so `branch` is not valid with one."
+        },
+        "action": {
+          "default": "push",
+          "description": "How far strata goes in a `path` remote's checkout: `push` (default) writes, commits and pushes; `commit` writes and commits; `none` writes the file only. A later pipeline step does the rest. `commit` and `none` need a `path` remote.",
+          "enum": [
+            "none",
+            "commit",
+            "push"
+          ],
           "type": "string"
         }
       },
@@ -729,7 +939,7 @@
     },
     "ProvisionerModel": {
       "additionalProperties": false,
-      "description": "A tool definition: which `tool` runs, where its code is (`source`) and its tool-specific settings. A provisioner does not say what it acts on: an `execution` step binds it to targets.\n\nRules:\n- `source` is required unless `tool` is `argocd` or `flux`, which render from the platform artifact.\n- Tool-specific blocks are rejected for other known tools: `backend` only for terraform and opentofu, `properties` only for ansible, `gitops` only for argocd and flux, `script` only for script. A custom tool name is never rejected.\n- `script` is required when `tool` is `script`.\n- A provisioner cannot depend on itself.",
+      "description": "A tool definition: which `tool` runs, where its code is (`source`) and its tool-specific settings. A provisioner does not say what it acts on: an `execution` step binds it to targets.\n\nRules:\n- `source` is required unless `tool` is `argocd` or `flux`, which render from the platform artifact.\n- Tool-specific blocks are rejected for other known tools: `backend` only for terraform and opentofu, `ansible` and `properties` only for ansible, `gitops` only for argocd and flux, `script` only for script. A custom tool name is never rejected.\n- `script` is required when `tool` is `script`.\n- `ansible` is required when `tool` is `ansible`, unless the deprecated `properties` is set.\n- A provisioner cannot depend on itself.",
       "properties": {
         "name": {
           "description": "Unique provisioner name",
@@ -787,7 +997,18 @@
               "type": "null"
             }
           ],
-          "description": "Typed Ansible properties. Only valid when tool is 'ansible'."
+          "description": "Deprecated: use `ansible`. Nothing reads it; it validates with a warning."
+        },
+        "ansible": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProvisionerAnsibleModel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The playbook to run and what it receives. Required when tool is 'ansible'.\n\nRules:\n- `target: hosts` (the default): each resource the step targets is a host, in a group named after its topology, and `hosts` gives its address. Every targeted resource needs a `hosts` entry.\n- `target: local`: the inventory is `localhost` alone, for a playbook that reaches its targets through an API (a cloud). `hosts`, `inventory` and `ssh` are not valid with it.\n- `target: kube`: the same, against the deployment's cluster: its `kube_context` reaches `kubernetes.core` as `K8S_AUTH_CONTEXT`, and a deployment that names none cannot run the step.\n- `inventory`: the team's own inventory file or inventory plugin configuration, instead of `hosts`.\n- The playbook receives the platform model as `strata` (no secrets) and exactly the `vars` listed here.\n- Without `destroy_playbook` the step cannot be destroyed.\n\nRules:\n- `target: local` and `target: kube` take no `hosts`, `inventory` or `ssh`.\n- With `target: hosts`, set `hosts` or `inventory`, not both.\n- `playbook` and `destroy_playbook` are `.yml` or `.yaml` files inside the source directory; `inventory` and `requirements` are files inside it too.\n- Variable names are Ansible variable names (letters, digits and `_`); `strata` is reserved, and so are `ansible_ssh_args` and the `host_key_checking` variables (`ansible_`, `ansible_ssh_`, `ansible_paramiko_`), here and in host `vars`.\n- A tag holds no `,`."
         },
         "gitops": {
           "anyOf": [
@@ -1182,6 +1403,142 @@
         "integration",
         "repository"
       ],
+      "type": "object"
+    },
+    "ReviewAskForPersonModel": {
+      "additionalProperties": false,
+      "description": "When `deploy plan --summary` sets the `required` output: a person should approve this plan before it is applied. A plan document strata cannot read always sets it.",
+      "properties": {
+        "destroy": {
+          "default": true,
+          "description": "A resource the plan destroys sets `required`",
+          "type": "boolean"
+        },
+        "replace": {
+          "default": true,
+          "description": "A resource the plan replaces (destroys and creates again) sets `required`",
+          "type": "boolean"
+        },
+        "patterns": {
+          "anyOf": [
+            {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Shell-style patterns (`azurerm_postgresql_*`, `module.network.*`). Any change to a resource whose type or address matches one sets `required`, an update included."
+        },
+        "ai_risk": {
+          "anyOf": [
+            {
+              "enum": [
+                "low",
+                "medium",
+                "high"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "high",
+          "description": "With `integration`: the AI's risk at or above this sets `required`. `null`: the AI never sets it. The AI can only add a reason, never remove one of strata's."
+        },
+        "when_unavailable": {
+          "default": "continue",
+          "description": "With `integration`: when the AI gives no review (no credential, an outage, a refusal, an invalid answer). `continue` leaves `required` to strata's rule; `ask` sets it.",
+          "enum": [
+            "continue",
+            "ask"
+          ],
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "ReviewModel": {
+      "additionalProperties": false,
+      "description": "The summary `deploy plan --summary` writes: what each Terraform plan creates, updates, replaces and destroys, with Terraform's reason for each replace and destroy, and whether a person should approve the plan. With `integration`, a model adds an advisory section: a risk, a summary and a note per replace and destroy.\n\nRules:\n- `readme: true` needs `integration`.\n- `explain_failures: true` needs `integration` or `explain_integration`.\n- `instructions` names each file once.",
+      "properties": {
+        "ask_for_person": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReviewAskForPersonModel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When the summary asks for a person. Omitted: every destroy and every replace."
+        },
+        "integration": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[a-z][a-z0-9_-]*$",
+              "type": "string",
+              "x-strata-references": "integration"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "An integration document with the `review` capability (`type: claude` or `copilot`) that writes the AI section. Omitted: no AI. Only names are sent, never a value, after strata masks every secret value the run knows."
+        },
+        "instructions": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A text file in the solution, relative to its root, or a list of them, with your team's guidance for the AI (what is risky here, the words you use, the language to write in). A list is joined in the order given, one blank line between two files: name the guidance every workspace shares first, then this one's own. Plain UTF-8 text, at most 8 KB for the joined text; strata adds it to its own prompt, never in place of it, and records each file's SHA-256 with the review. `strata validate` checks every file."
+        },
+        "readme": {
+          "default": false,
+          "description": "With `integration`: the deployment README a git audit sink keeps (`readme: true` on the sink) gets an AI paragraph on what changed since the previous deploy. One call per successful deploy that changes a pin, from the pin keys and values, the plan review's reasons and risk, and the failed attempts between the two deploys; kept in the deploy's record as `_changes.json`.",
+          "type": "boolean"
+        },
+        "explain_failures": {
+          "default": false,
+          "description": "A failed or partial `deploy run`, `deploy apply` or `deploy destroy` gets an AI explanation: the probable cause, the recorded error lines that show it, and what to check. Read from the run's audit record only (the failed steps' errors, with the end of the tool's output, secrets masked); shown on the console and the job summary, and kept in the record as `_explain.md`. One call per failed run; never changes the exit code.",
+          "type": "boolean"
+        },
+        "explain_integration": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[a-z][a-z0-9_-]*$",
+              "type": "string",
+              "x-strata-references": "integration"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "With `explain_failures`: the `review` integration that explains failures, when it should not be `integration`; for example a reasoning model (Opus, `effort: high`) here and a fast one for summaries. Omitted: `integration`."
+        }
+      },
       "type": "object"
     },
     "ScriptPathModel": {
@@ -1724,6 +2081,9 @@
         "depends_on": {
           "anyOf": [
             {
+              "type": "string"
+            },
+            {
               "items": {
                 "type": "string"
               },
@@ -1733,7 +2093,7 @@
               "type": "null"
             }
           ],
-          "description": "Names of other resources in this workspace this one depends on. Documentation only for now: strata does not order or enforce it. Use a step's `depends_on` for ordering."
+          "description": "Names of other resources in this workspace this one depends on: a list, or one name. Documentation only for now: strata does not order or enforce it. Use a step's `depends_on` for ordering."
         },
         "firewalls": {
           "anyOf": [
@@ -1895,7 +2255,7 @@
     },
     "WorkspaceSpecModel": {
       "additionalProperties": false,
-      "description": "Everything a solution deploys. `providers` say where (target accounts), `provisioners` say with what (tool definitions) and `execution` says what runs in what order. Alongside them are the `resources`, `namespaces`, `firewalls`, `dns_zones`, `networks` and `assets` they use, optional `topology` groupings and the security policies that gate build and deploy.\n\nReferences to other documents are document names, not file paths.\n\nRules:\n- Provider slots, provisioner names, topology names, resource names, namespace names, firewall names, DNS zone names, network names and asset slots must each be unique within their list.\n- Every topology component `resource` must be declared in `resources`, and every topology namespace must be listed in `namespaces`.\n- A resource's `firewalls` must be listed in this workspace's `firewalls`, its `dns_zones` in `dns_zones` and its `subnet.network` in `networks`.\n- Every execution step must name a declared provisioner, and its `resources`, `namespaces`, `topologies`, `dns_zones`, `firewalls`, `networks` and `assets` must exist in the matching list of this workspace.\n- Step names must be unique, a step's `depends_on` must name existing steps, and the steps must have no dependency cycle.\n- Two steps that act on the same target must be ordered by `depends_on`, directly or through other steps. A target is a resource, namespace or topology member, or a firewall, DNS document or network claimed by a step or by a resource it provisions. Otherwise the order is ambiguous and validation fails.\n- A provisioner's `depends_on` must name declared provisioners, with no dependency cycle.\n- Every `provisioner_lock_policy.allow` entry must name a declared provisioner.",
+      "description": "Everything a solution deploys. `providers` say where (target accounts), `provisioners` say with what (tool definitions) and `execution` says what runs in what order. Alongside them are the `resources`, `namespaces`, `firewalls`, `dns_zones`, `networks` and `assets` they use, optional `topology` groupings and the security policies that gate build and deploy.\n\nReferences to other documents are document names, not file paths.\n\nRules:\n- Provider slots, provisioner names, topology names, resource names, namespace names, firewall names, DNS zone names, network names and asset slots must each be unique within their list.\n- Every topology component `resource` must be declared in `resources`, and every topology namespace must be listed in `namespaces`.\n- A resource's `firewalls` must be listed in this workspace's `firewalls`, its `dns_zones` in `dns_zones` and its `subnet.network` in `networks`.\n- Every entry in `subnets` must name a network listed in `networks`, and subnet names must be unique per network document.\n- Every execution step must name a declared provisioner, and its `resources`, `namespaces`, `topologies`, `dns_zones`, `firewalls`, `networks` and `assets` must exist in the matching list of this workspace.\n- Step names must be unique, a step's `depends_on` must name existing steps, and the steps must have no dependency cycle.\n- Two steps that act on the same target must be ordered by `depends_on`, directly or through other steps. A target is a resource, namespace or topology member, or a firewall, DNS document or network claimed by a step or by a resource it provisions. Otherwise the order is ambiguous and validation fails.\n- A provisioner's `depends_on` must name declared provisioners, with no dependency cycle.\n- Every `provisioner_lock_policy.allow` entry must name a declared provisioner.",
       "properties": {
         "lifecycle": {
           "anyOf": [
@@ -1967,7 +2327,7 @@
           "type": "array"
         },
         "provisioners": {
-          "description": "Tool definitions, at least one: which tool runs, where its code is and its tool-specific settings. A provisioner runs against targets only when an `execution` step uses it.\n\nRules:\n- `source` is required unless `tool` is `argocd` or `flux`, which render from the platform artifact.\n- Tool-specific blocks are rejected for other known tools: `backend` only for terraform and opentofu, `properties` only for ansible, `gitops` only for argocd and flux, `script` only for script. A custom tool name is never rejected.\n- `script` is required when `tool` is `script`.\n- A provisioner cannot depend on itself.",
+          "description": "Tool definitions, at least one: which tool runs, where its code is and its tool-specific settings. A provisioner runs against targets only when an `execution` step uses it.\n\nRules:\n- `source` is required unless `tool` is `argocd` or `flux`, which render from the platform artifact.\n- Tool-specific blocks are rejected for other known tools: `backend` only for terraform and opentofu, `ansible` and `properties` only for ansible, `gitops` only for argocd and flux, `script` only for script. A custom tool name is never rejected.\n- `script` is required when `tool` is `script`.\n- `ansible` is required when `tool` is `ansible`, unless the deprecated `properties` is set.\n- A provisioner cannot depend on itself.",
           "items": {
             "$ref": "#/$defs/ProvisionerModel"
           },
@@ -2129,6 +2489,20 @@
           ],
           "description": "Network document names"
         },
+        "subnets": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/WorkspaceSubnetModel"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Subnets this workspace adds to the networks it uses, each with a size but no address. Your provisioner code or an IPAM chooses the address at deploy."
+        },
         "assets": {
           "anyOf": [
             {
@@ -2209,6 +2583,17 @@
           ],
           "description": "Fails `build run` when a Terraform or OpenTofu provisioner has no `.terraform.lock.hcl`, or one that does not lock every provider it declares. Omit it to only get an `info` line in `build run`.\n\nRules:\n- Provisioners in `allow` must be unique."
         },
+        "review": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReviewModel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What `deploy plan --summary` counts as needing a person's approval. Omit it to ask for one on every destroy and every replace.\n\nRules:\n- `readme: true` needs `integration`.\n- `explain_failures: true` needs `integration` or `explain_integration`.\n- `instructions` names each file once."
+        },
         "sbom": {
           "anyOf": [
             {
@@ -2224,6 +2609,87 @@
       "required": [
         "providers",
         "provisioners"
+      ],
+      "type": "object"
+    },
+    "WorkspaceSubnetModel": {
+      "additionalProperties": false,
+      "description": "A subnet this workspace adds to a network it uses, with a size but no address: your provisioner code or an IPAM chooses the address at deploy. The network's own document stays untouched; a resource can be placed on this subnet like on any other.",
+      "properties": {
+        "network": {
+          "description": "The Network document this subnet belongs to; must be listed in this workspace's `networks`.",
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "type": "string"
+        },
+        "virtual_network": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[a-z][a-z0-9_-]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Which network inside that document (its `spec.networks[].name`). May be left out when the document declares exactly one network."
+        },
+        "name": {
+          "description": "Subnet name. Must not be a subnet name the network document already declares, in any of its networks.",
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "type": "string"
+        },
+        "prefix_length": {
+          "description": "The subnet's size as a prefix length (`27` is a /27). Strata passes it on and never computes the address.",
+          "maximum": 128,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional description of the subnet"
+        },
+        "configuration": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Free-form provisioner settings for this subnet (for example delegations or service endpoints), passed through as-is. Strata does not validate them."
+        },
+        "custom": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Free-form values for your own scripts and Terraform code, passed through as-is. Strata does not interpret them."
+        }
+      },
+      "required": [
+        "network",
+        "name",
+        "prefix_length"
       ],
       "type": "object"
     }
@@ -2247,7 +2713,7 @@
     },
     "spec": {
       "$ref": "#/$defs/WorkspaceSpecModel",
-      "description": "Workspace specification (providers, provisioners, provisioning, topology, resources, ...)\n\nRules:\n- Provider slots, provisioner names, topology names, resource names, namespace names, firewall names, DNS zone names, network names and asset slots must each be unique within their list.\n- Every topology component `resource` must be declared in `resources`, and every topology namespace must be listed in `namespaces`.\n- A resource's `firewalls` must be listed in this workspace's `firewalls`, its `dns_zones` in `dns_zones` and its `subnet.network` in `networks`.\n- Every execution step must name a declared provisioner, and its `resources`, `namespaces`, `topologies`, `dns_zones`, `firewalls`, `networks` and `assets` must exist in the matching list of this workspace.\n- Step names must be unique, a step's `depends_on` must name existing steps, and the steps must have no dependency cycle.\n- Two steps that act on the same target must be ordered by `depends_on`, directly or through other steps. A target is a resource, namespace or topology member, or a firewall, DNS document or network claimed by a step or by a resource it provisions. Otherwise the order is ambiguous and validation fails.\n- A provisioner's `depends_on` must name declared provisioners, with no dependency cycle.\n- Every `provisioner_lock_policy.allow` entry must name a declared provisioner."
+      "description": "Workspace specification (providers, provisioners, provisioning, topology, resources, ...)\n\nRules:\n- Provider slots, provisioner names, topology names, resource names, namespace names, firewall names, DNS zone names, network names and asset slots must each be unique within their list.\n- Every topology component `resource` must be declared in `resources`, and every topology namespace must be listed in `namespaces`.\n- A resource's `firewalls` must be listed in this workspace's `firewalls`, its `dns_zones` in `dns_zones` and its `subnet.network` in `networks`.\n- Every entry in `subnets` must name a network listed in `networks`, and subnet names must be unique per network document.\n- Every execution step must name a declared provisioner, and its `resources`, `namespaces`, `topologies`, `dns_zones`, `firewalls`, `networks` and `assets` must exist in the matching list of this workspace.\n- Step names must be unique, a step's `depends_on` must name existing steps, and the steps must have no dependency cycle.\n- Two steps that act on the same target must be ordered by `depends_on`, directly or through other steps. A target is a resource, namespace or topology member, or a firewall, DNS document or network claimed by a step or by a resource it provisions. Otherwise the order is ambiguous and validation fails.\n- A provisioner's `depends_on` must name declared provisioners, with no dependency cycle.\n- Every `provisioner_lock_policy.allow` entry must name a declared provisioner."
     }
   },
   "required": [
@@ -2432,6 +2898,13 @@
               "expires": "2026-12-31"
             }
           ]
+        },
+        "review": {
+          "ask_for_person": {
+            "patterns": [
+              "azurerm_postgresql_*"
+            ]
+          }
         }
       }
     }

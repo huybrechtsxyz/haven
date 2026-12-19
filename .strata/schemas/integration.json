@@ -455,17 +455,17 @@
     },
     "IntegrationSpecModel": {
       "additionalProperties": false,
-      "description": "What an external tool or service is and what it can do: its `type`, its `capabilities`, how to reach it and how to authenticate. Other documents bind to it by name, for example a provisioner, a remote, an audit sink, a security gate or a value store.\n\nRules:\n- Every capability must be one of audit, container, features, image_findings, infrastructure, key_value, release_gate, scanner, secrets, sources, variables, or start with `x-`.\n- `version` must be a constraint strata can parse, such as `~> 1.9` or `>= 1.17`.",
+      "description": "What an external tool or service is and what it can do: its `type`, its `capabilities`, how to reach it and how to authenticate. Other documents bind to it by name, for example a provisioner, a remote, an audit sink, a security gate or a value store.\n\nRules:\n- Every capability must be one of audit, container, features, image_findings, infrastructure, key_value, release_gate, review, scanner, secrets, sources, variables, or start with `x-`.\n- `version` must be a constraint strata can parse, such as `~> 1.9` or `>= 1.17`.",
       "properties": {
         "type": {
-          "description": "Type of the tool or service. Built-in types and the capabilities they provide:\n\n- `terraform`: infrastructure. Runs Terraform.\n- `opentofu`: infrastructure. Runs OpenTofu (`tofu`), for a provisioner with `tool: opentofu`.\n- `compose`: container. Docker Compose.\n- `helm`: container. Helm charts.\n- `script`: infrastructure. Runs a script.\n- `argocd`: infrastructure. Pushes rendered configuration to the git repository Argo CD watches.\n- `flux`: infrastructure. Pushes rendered configuration to the git repository Flux watches.\n- `git`: sources. Git credentials for remotes.\n- `infisical`: variables, secrets. Infisical.\n- `azure-keyvault`: secrets, key_value. Azure Key Vault.\n- `azure-appconfig`: variables, features, key_value. Azure App Configuration.\n- `azure-blob`: key_value. Records in Azure Blob Storage.\n- `webhook`: audit. Posts audit events as JSON.\n- `otel`: audit. Sends audit events as OpenTelemetry logs.\n- `sentinel`: audit. Sends audit events to Microsoft Sentinel.\n- `aikido`: release_gate, image_findings. The Aikido security platform.\n- `trivy`: scanner. CVE scanner.\n- `grype`: scanner. CVE scanner.\n- `checkov`: scanner. Static IaC security scanner.\n\nAny other type needs a plugin registered under the `strata.integrations` entry point group.",
+          "description": "Type of the tool or service. Built-in types and the capabilities they provide:\n\n- `terraform`: infrastructure. Runs Terraform.\n- `opentofu`: infrastructure. Runs OpenTofu (`tofu`), for a provisioner with `tool: opentofu`.\n- `compose`: container. Docker Compose.\n- `helm`: container. Helm charts.\n- `script`: infrastructure. Runs a script.\n- `ansible`: infrastructure. Runs an Ansible playbook (`ansible-playbook`).\n- `argocd`: infrastructure. Pushes rendered configuration to the git repository Argo CD watches.\n- `flux`: infrastructure. Pushes rendered configuration to the git repository Flux watches.\n- `git`: sources. Git credentials for remotes.\n- `infisical`: variables, secrets. Infisical.\n- `azure-keyvault`: secrets, key_value. Azure Key Vault.\n- `azure-appconfig`: variables, features, key_value. Azure App Configuration.\n- `azure-blob`: key_value. Records in Azure Blob Storage.\n- `webhook`: audit. Posts audit events as JSON.\n- `otel`: audit. Sends audit events as OpenTelemetry logs.\n- `sentinel`: audit. Sends audit events to Microsoft Sentinel.\n- `aikido`: release_gate, image_findings. The Aikido security platform.\n- `claude`: review. Claude, through the Claude API or Microsoft Foundry.\n- `copilot`: review. GitHub Copilot's models, through GitHub Models.\n- `trivy`: scanner. CVE scanner.\n- `grype`: scanner. CVE scanner.\n- `checkov`: scanner. Static IaC security scanner.\n\nAny other type needs a plugin registered under the `strata.integrations` entry point group.",
           "maxLength": 64,
           "minLength": 1,
           "pattern": "^[a-z][a-z0-9_-]*$",
           "type": "string"
         },
         "capabilities": {
-          "description": "What this integration provides. Core capabilities: `variables`, `secrets` and `features` (value stores), `key_value` (small keyed records with optional compare-and-swap), `infrastructure` (IaC and configuration tools such as terraform), `container` (Compose and Helm), `sources` (credentials for git, OCI and Helm remotes), `audit` (audit event destinations), `scanner` (security scanners), `release_gate` (pass/fail verdict for a repository at a commit) and `image_findings` (open issues for container images). A name starting with `x-` is a custom capability that strata does not dispatch on.",
+          "description": "What this integration provides. Core capabilities: `variables`, `secrets` and `features` (value stores), `key_value` (small keyed records with optional compare-and-swap), `infrastructure` (IaC and configuration tools such as terraform), `container` (Compose and Helm), `sources` (credentials for git, OCI and Helm remotes), `audit` (audit event destinations), `scanner` (security scanners), `release_gate` (pass/fail verdict for a repository at a commit), `image_findings` (open issues for container images) and `review` (a model's advisory review of command output). A name starting with `x-` is a custom capability that strata does not dispatch on.",
           "items": {
             "type": "string"
           },
@@ -569,7 +569,7 @@
               "type": "null"
             }
           ],
-          "description": "Settings read by the integration's own type, not validated by strata. Known keys: `webhook`: `headers`, `token_env_var`, `auth_scheme`; `otel`: `resource_attributes`; `sentinel`: `data_collection_rule_id`, `stream_name`; `infisical`: `project_id`, `environment`; `aikido`: `region`, `release_gate`, `images`. Add an `attributeconfig` with `target.kind: integration` and `target.block: configuration` to validate them."
+          "description": "Settings read by the integration's own type, not validated by strata. Known keys: `webhook`: `headers`, `token_env_var`, `auth_scheme`; `otel`: `resource_attributes`; `sentinel`: `data_collection_rule_id`, `stream_name`; `infisical`: `project_id`, `environment`; `aikido`: `region`, `release_gate`, `images`; `claude`: `model`, `platform`, `resource`, `base_url`, `effort`, `http_timeout`, `max_retries`; `copilot`: `model`, `platform` (`models` or `cli`), `http_timeout`, with `organization` and `max_retries` on `models` and `host` on `cli`. Add an `attributeconfig` with `target.kind: integration` and `target.block: configuration` to validate them."
         },
         "custom": {
           "anyOf": [
@@ -826,7 +826,7 @@
     },
     "spec": {
       "$ref": "#/$defs/IntegrationSpecModel",
-      "description": "Integration specification (type, capabilities, authentication, ...)\n\nRules:\n- Every capability must be one of audit, container, features, image_findings, infrastructure, key_value, release_gate, scanner, secrets, sources, variables, or start with `x-`.\n- `version` must be a constraint strata can parse, such as `~> 1.9` or `>= 1.17`."
+      "description": "Integration specification (type, capabilities, authentication, ...)\n\nRules:\n- Every capability must be one of audit, container, features, image_findings, infrastructure, key_value, release_gate, review, scanner, secrets, sources, variables, or start with `x-`.\n- `version` must be a constraint strata can parse, such as `~> 1.9` or `>= 1.17`."
     }
   },
   "required": [

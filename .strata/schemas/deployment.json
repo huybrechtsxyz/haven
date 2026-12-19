@@ -136,104 +136,6 @@
       },
       "type": "object"
     },
-    "DeploymentHealthCheckModel": {
-      "additionalProperties": false,
-      "description": "A reachability probe to run after a stage: an `http` check needs `url`, a `tcp` check needs `host` and `port`. Accepted and validated, but strata does not use it yet.\n\nRules:\n- An `http` check needs `url`; a `tcp` check needs `host` and `port`.",
-      "properties": {
-        "name": {
-          "anyOf": [
-            {
-              "maxLength": 64,
-              "minLength": 1,
-              "pattern": "^[a-z][a-z0-9_-]*$",
-              "type": "string"
-            },
-            {
-              "$ref": "#/$defs/ParamToken"
-            }
-          ],
-          "description": "Unique health check name within the stage"
-        },
-        "type": {
-          "description": "Check type: `http` or `tcp`.",
-          "type": "string"
-        },
-        "url": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            },
-            {
-              "$ref": "#/$defs/ParamToken"
-            }
-          ],
-          "description": "URL to GET (http type)"
-        },
-        "expect_status": {
-          "anyOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "$ref": "#/$defs/ParamToken"
-            }
-          ],
-          "description": "Expected HTTP status code (http type)",
-          "default": 200
-        },
-        "host": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            },
-            {
-              "$ref": "#/$defs/ParamToken"
-            }
-          ],
-          "description": "Hostname or IP (tcp type)"
-        },
-        "port": {
-          "anyOf": [
-            {
-              "maximum": 65535,
-              "minimum": 1,
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            },
-            {
-              "$ref": "#/$defs/ParamToken"
-            }
-          ],
-          "description": "TCP port (tcp type)"
-        },
-        "timeout": {
-          "anyOf": [
-            {
-              "minimum": 1,
-              "type": "integer"
-            },
-            {
-              "$ref": "#/$defs/ParamToken"
-            }
-          ],
-          "description": "Connection/request timeout in seconds",
-          "default": 10
-        }
-      },
-      "required": [
-        "name",
-        "type"
-      ],
-      "type": "object"
-    },
     "DeploymentLayersModel": {
       "additionalProperties": false,
       "description": "Position of this deployment in a hierarchy. `follows` names a path convention from the Configuration's `spec.paths`, and `segments` gives the values for that convention's segments.\n\nStrata compares `segments` with the values captured from the directory the document lives in: an unknown `follows` is an error, and a disagreeing value is a warning or an error depending on the convention's `enforcement`. The segments also shape the audit output path. They are never filled in from the directory when absent.",
@@ -715,7 +617,21 @@
               "$ref": "#/$defs/ParamToken"
             }
           ],
-          "description": "Runtime parameters per workspace provisioning step\n\nRules:\n- Health check names must be unique within the stage."
+          "description": "Runtime parameters per workspace provisioning step\n\nRules:\n- `health_checks` was removed in 2.9: write each probe as a `verify.checks` entry of `type: http` or `tcp`."
+        },
+        "verify": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DeploymentVerifyModel"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/ParamToken"
+            }
+          ],
+          "description": "Checks for the deployment as a whole (an end-to-end request, a smoke transaction), run once after every step was applied. Skipped when `--stage`/`--scope` selects only some steps; `deploy verify` runs them on their own. Checks merge by `name` across `extends`.\n\nRules:\n- Check names must be unique within the block."
         },
         "providers": {
           "anyOf": [
@@ -814,7 +730,7 @@
     },
     "DeploymentStageModel": {
       "additionalProperties": false,
-      "description": "Runtime parameters for one provisioning step of the workspace, named by `step`. A stage never redefines what runs. Today strata applies only `timeouts`; the other fields are accepted and validated but not used yet.\n\nRules:\n- Health check names must be unique within the stage.",
+      "description": "Runtime parameters for one provisioning step of the workspace, named by `step`. A stage never redefines what runs. Today strata applies `timeouts` and `verify`; the other fields are accepted and validated but not used yet.\n\nRules:\n- `health_checks` was removed in 2.9: write each probe as a `verify.checks` entry of `type: http` or `tcp`.",
       "properties": {
         "step": {
           "anyOf": [
@@ -878,20 +794,10 @@
           ],
           "description": "Per-phase timeout overrides, applied by `deploy run`."
         },
-        "health_checks": {
+        "verify": {
           "anyOf": [
             {
-              "items": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/DeploymentHealthCheckModel"
-                  },
-                  {
-                    "$ref": "#/$defs/ParamToken"
-                  }
-                ]
-              },
-              "type": "array"
+              "$ref": "#/$defs/DeploymentVerifyModel"
             },
             {
               "type": "null"
@@ -900,7 +806,7 @@
               "$ref": "#/$defs/ParamToken"
             }
           ],
-          "description": "Reachability probes to run after this stage succeeds. Accepted and validated, but strata does not use it yet.\n\nRules:\n- An `http` check needs `url`; a `tcp` check needs `host` and `port`."
+          "description": "Checks run after this stage's step is applied (or, with `when: [destroy]`, destroyed), which decide whether the deploy worked.\n\nRules:\n- Check names must be unique within the block."
         },
         "scripts": {
           "anyOf": [
@@ -1061,8 +967,582 @@
             }
           ],
           "description": "Timeout for the destroy phase"
+        },
+        "verify": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/ParamToken"
+            }
+          ],
+          "description": "Timeout for the verify phase: every check of the stage's `verify` block together. Without it, the checks' own timing bounds the phase."
         }
       },
+      "type": "object"
+    },
+    "DeploymentVerifyCheckModel": {
+      "additionalProperties": false,
+      "description": "One check run after the step is applied (or destroyed, with `when: [destroy]`).\n\n- `script` runs `run` and reads its exit code: with `exit_codes: binary` (default) 0 passes and anything else fails; with `monitoring` (the Nagios/Icinga plugin convention) 0 passes, 1 warns, 2 fails and 3 is unknown. A command that times out or cannot start is unknown. The first line it prints is the check's message.\n- `http` requests `url` and passes when the status is in `expect_status`; an `application/health+json` answer's `status` (`pass`, `warn`, `fail`) decides instead. No answer at all fails. `ca_file` trusts a private CA; `insecure` skips the certificate check.\n- `tcp` passes when a connection to `host`:`port` opens.\n- `helm` runs the chart's own tests (`helm test release`) once, against the deployment's `kube_context`: 0 passes, anything else fails. Only after an apply.\n\n`expect: down` turns an `http` or `tcp` check around, for a destroy: it passes when there is no answer (or not the expected status). Timing fields left out come from the `verify` block.\n\nRules:\n- `run` is an argument list: the executable, then its arguments.\n- An enabled `script` check needs `run`; an `http` check needs `url`; a `tcp` check needs `host` and `port`; a `helm` check needs `release`. A field of another type is refused. Judged on the merged deployment: in a deployment that `extends` a base, a check writes only what it changes in the base's check of that `name`.\n- A `helm` check runs only after an apply: `when: [destroy]` is refused.",
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[a-z][a-z0-9_-]*$",
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/ParamToken"
+            }
+          ],
+          "description": "Unique check name within the `verify` block"
+        },
+        "enabled": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/$defs/ParamToken"
+            }
+          ],
+          "description": "Run this check. `false` skips it: how a deployment that `extends` a base turns off one of the base's checks (checks merge by `name`).",
+          "default": true
+        },
+        "type": {
+          "anyOf": [
+            {
+              "enum": [
+                "script",
+                "http",
+                "tcp",
+                "helm"
+              ],
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/ParamToken"
+            }
+          ],
+          "description": "Check type: `script` (a command's exit code), `http` (a request's status), `tcp` (a connection) or `helm` (the chart's own tests, `helm test`).",
+          "default": "script"
+        },
+        "when": {
+          "anyOf": [
+            {
+              "items": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "apply",
+                      "destroy"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "$ref": "#/$defs/ParamToken"
+                  }
+                ]
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "$ref": "#/$defs/ParamToken"
+            }
+          ],
+          "description": "When the check runs: after an `apply` (default; also under `deploy verify`), after a `destroy`, or both. A destroy check confirms the workload is gone."
+        },
+        "run": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/ParamToken"
+            }
+          ],
+          "description": "`script`: the command, as a list: the executable (on PATH, or a path relative to the solution root), then its arguments. Tokens (`${var:}`, `${secret:}`, `${output:STEP.KEY}`, ...) are resolved. Run from the solution root, never through a shell."
+        },
+        "env": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/ParamToken"
+            }
+          ],
+          "description": "Extra environment variables for the command; tokens are resolved. Prefer this to `run` for a secret: an argument shows in the process list."
+        },
+        "exit_codes": {
+          "anyOf": [
+            {
+              "enum": [
+                "binary",
+                "monitoring"
+              ],
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/ParamToken"
+            }
+          ],
+          "description": "`script`: how the exit code is read: `binary` (0 passes, anything else fails) or `monitoring` (0 passes, 1 warns, 2 fails, 3 is unknown).",
+          "default": "binary"
+        },
+        "url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/ParamToken"
+            }
+          ],
+          "description": "`http`: the `http://` or `https://` URL to request; tokens are resolved."
+        },
+        "method": {
+          "anyOf": [
+            {
+              "enum": [
+                "GET",
+                "HEAD",
+                "OPTIONS",
+                "POST"
+              ],
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/ParamToken"
+            }
+          ],
+          "description": "`http`: the request method. `POST` is for a health endpoint that takes a query (GraphQL, a JSON-RPC ping); a check should never change what it checks.",
+          "default": "GET"
+        },
+        "headers": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/ParamToken"
+            }
+          ],
+          "description": "`http`: request headers; tokens are resolved, so `Authorization: Bearer ${secret:TOKEN}` works."
+        },
+        "body": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/ParamToken"
+            }
+          ],
+          "description": "`http`: the request body, sent with `method: POST`; tokens are resolved. Set its `Content-Type` in `headers`."
+        },
+        "expect_status": {
+          "anyOf": [
+            {
+              "maximum": 599,
+              "minimum": 100,
+              "type": "integer"
+            },
+            {
+              "items": {
+                "anyOf": [
+                  {
+                    "maximum": 599,
+                    "minimum": 100,
+                    "type": "integer"
+                  },
+                  {
+                    "$ref": "#/$defs/ParamToken"
+                  }
+                ]
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "$ref": "#/$defs/ParamToken"
+            }
+          ],
+          "description": "`http`: the status (or statuses, at least one) that mean the workload answers. A redirect is followed first.",
+          "default": 200
+        },
+        "ca_file": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/ParamToken"
+            }
+          ],
+          "description": "`http`: a PEM file of the certificate authorities to trust instead of the system's, for a private CA or a self-signed certificate; a path relative to the solution root. The certificate and host name are still checked."
+        },
+        "insecure": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/$defs/ParamToken"
+            }
+          ],
+          "description": "`http`: `true` skips the certificate check altogether. The check's message says so. Prefer `ca_file`, which still checks who answers.",
+          "default": false
+        },
+        "host": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/ParamToken"
+            }
+          ],
+          "description": "`tcp`: the host name or address to connect to; tokens are resolved."
+        },
+        "port": {
+          "anyOf": [
+            {
+              "maximum": 65535,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/ParamToken"
+            }
+          ],
+          "description": "`tcp`: the port to connect to"
+        },
+        "release": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/ParamToken"
+            }
+          ],
+          "description": "`helm`: the release whose tests run, as the step installed it; tokens are resolved."
+        },
+        "namespace": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/ParamToken"
+            }
+          ],
+          "description": "`helm`: the release's Kubernetes namespace; tokens are resolved. Helm's default without it."
+        },
+        "tests": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/ParamToken"
+            }
+          ],
+          "description": "`helm`: run only these tests (their pod names, `helm test --filter name=...`); all of them without it."
+        },
+        "expect": {
+          "anyOf": [
+            {
+              "enum": [
+                "up",
+                "down"
+              ],
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/ParamToken"
+            }
+          ],
+          "description": "`http`/`tcp`: `up` (default) passes when the workload answers; `down` passes when it does not (no connection, or for `http` a status not in `expect_status`), for a check after a destroy.",
+          "default": "up"
+        },
+        "initial_delay": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/ParamToken"
+            }
+          ],
+          "description": "Seconds to wait before this check's first attempt"
+        },
+        "period": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/ParamToken"
+            }
+          ],
+          "description": "Seconds from one attempt's start to the next"
+        },
+        "timeout": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/ParamToken"
+            }
+          ],
+          "description": "Seconds one attempt may take; the command is then stopped"
+        },
+        "success_threshold": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/ParamToken"
+            }
+          ],
+          "description": "Consecutive passes needed"
+        },
+        "failure_threshold": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/ParamToken"
+            }
+          ],
+          "description": "Attempts that fail or are unknown before it gives up"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "DeploymentVerifyModel": {
+      "additionalProperties": false,
+      "description": "Checks that the deployment works once applied: a stage's block after its step, `spec.verify` after every step. Each check is retried until it passes, or until `failure_threshold` attempts have failed. The timing follows Kubernetes probes: wait `initial_delay` seconds, then try every `period` seconds, each attempt limited to `timeout`. With the defaults that is about five minutes for a workload to come up. A check that fails is an error with `enforcement: deny` (the stage fails) or a warning with `warn`; one that cannot answer follows `on_unknown`. Runs on `deploy run` and `deploy apply`, and its `when: [destroy]` checks on `deploy destroy`; `--no-verify` skips it. `deploy verify` runs the `apply` checks on their own, against what is deployed.\n\nRules:\n- Check names must be unique within the block.",
+      "properties": {
+        "enabled": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/$defs/ParamToken"
+            }
+          ],
+          "description": "Run these checks. `false` keeps them declared but skipped.",
+          "default": true
+        },
+        "enforcement": {
+          "anyOf": [
+            {
+              "enum": [
+                "deny",
+                "warn"
+              ],
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/ParamToken"
+            }
+          ],
+          "description": "What a failed check does: `deny` fails the stage, `warn` only reports it (for a check being introduced).",
+          "default": "deny"
+        },
+        "on_unknown": {
+          "anyOf": [
+            {
+              "enum": [
+                "block",
+                "warn",
+                "skip"
+              ],
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/ParamToken"
+            }
+          ],
+          "description": "What a check that could not answer (timed out, could not start, exit 3 with `monitoring`) does: `block` fails the stage, `warn` reports it, `skip` only notes it.",
+          "default": "block"
+        },
+        "initial_delay": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "$ref": "#/$defs/ParamToken"
+            }
+          ],
+          "description": "Seconds to wait after the apply, before the first check",
+          "default": 10
+        },
+        "period": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "$ref": "#/$defs/ParamToken"
+            }
+          ],
+          "description": "Seconds from one attempt's start to the next",
+          "default": 10
+        },
+        "timeout": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "$ref": "#/$defs/ParamToken"
+            }
+          ],
+          "description": "Seconds one attempt may take; the command is then stopped",
+          "default": 30
+        },
+        "success_threshold": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "$ref": "#/$defs/ParamToken"
+            }
+          ],
+          "description": "Consecutive passes a check needs",
+          "default": 1
+        },
+        "failure_threshold": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "$ref": "#/$defs/ParamToken"
+            }
+          ],
+          "description": "Attempts that fail or are unknown before a check gives up",
+          "default": 30
+        },
+        "checks": {
+          "anyOf": [
+            {
+              "items": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/DeploymentVerifyCheckModel"
+                  },
+                  {
+                    "$ref": "#/$defs/ParamToken"
+                  }
+                ]
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "$ref": "#/$defs/ParamToken"
+            }
+          ],
+          "description": "The checks, run in order\n\nRules:\n- `run` is an argument list: the executable, then its arguments.\n- An enabled `script` check needs `run`; an `http` check needs `url`; a `tcp` check needs `host` and `port`; a `helm` check needs `release`. A field of another type is refused. Judged on the merged deployment: in a deployment that `extends` a base, a check writes only what it changes in the base's check of that `name`.\n- A `helm` check runs only after an apply: `when: [destroy]` is refused."
+        }
+      },
+      "required": [
+        "checks"
+      ],
       "type": "object"
     },
     "PlatformKind": {
