@@ -18,7 +18,7 @@ Add one entry per lesson, newest first. Keep each entry short:
 
 - **Symptom:** the `strata` skill says a Helm module's `configuration` "replaces the chart's own values, it is not
   merged"; old haven comments said every local-chart default had to be repeated in `configuration`.
-  **Cause:** stale. strata 2.7.0 writes `configuration` to `strata-values.yaml` and passes it with `-f` on top of the
+  **Cause:** stale. strata (2.7.0 through 2.19.0) writes `configuration` to `strata-values.yaml` and passes it with `-f` on top of the
   chart's own `values.yaml` (`integrations/helm.py`, `VALUES_FILE`), so Helm merges maps and replaces lists.
   **Fix:** set only what differs from the chart defaults; repeat a whole list if you change one item of it.
 - **Symptom:** v1 comments say secrets only resolve inside an `env:` dict, hence the `*-secrets` local charts.

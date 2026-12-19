@@ -40,9 +40,9 @@ build/             Output of `strata build run` (gitignored)
 
    ```bash
    uv venv .venv
-   uv pip install --python .venv "xyz-strata @ git+https://github.com/huybrechtsxyz/strata.git@v2.7.0"
+   uv pip install --python .venv "xyz-strata @ git+https://github.com/huybrechtsxyz/strata.git@v2.19.0"
    .venv/Scripts/activate        # Windows; `source .venv/bin/activate` elsewhere
-   strata --version              # strata, version 2.7.0
+   strata --version              # strata, version 2.19.0
    ```
 
 3. To resolve secrets locally, set the Infisical machine identity in your shell
