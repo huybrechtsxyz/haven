@@ -212,6 +212,17 @@ jobs:
         run: |
           strata deploy run "$DEPLOYMENT" --stage applications_forge --verbose
 
+      # strata's deploy report has no per-release detail, so list every
+      # release here: revision, last update, status and chart version show
+      # which ones this run changed (UPDATED = now) and that none is left
+      # failed or pending. Runs after a failed deploy too, for the same reason.
+      - name: List Helm releases
+        if: ${{ !cancelled() && inputs.dry_run != true }}
+        env:
+          KUBECONFIG: /tmp/forge-kubeconfig.yaml
+        run: |
+          helm list --all-namespaces --all
+
       # =========================================================================
       # Jellyfin SSO — (re-)register the Authentik OIDC provider with the
       # K0lin/jellyfin-plugin-sso plugin. Idempotent (the plugin's /Add
