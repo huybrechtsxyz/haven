@@ -375,12 +375,22 @@
     # attempt (subaccounts don't support NFS, see below). "-l" detaches
     # immediately without needing the remote host reachable; ignore errors
     # since it's a no-op when nothing is actually mounted.
-    - name: Force-unmount any stale haven-data Storage Box mounts
+    #
+    # Only for a share this run mounts again (its password was passed, which
+    # the workflow does only with configure_smb). Without that guard every
+    # init run detached the live shares from under Nextcloud, Jellyfin,
+    # Immich and Kavita and left them unmounted.
+    - name: Force-unmount any stale haven-data Storage Box mounts (only shares this run remounts)
       ansible.builtin.command:
-        cmd: umount -l {{ item }}
+        cmd: umount -l {{ item.path }}
       loop:
-        - /mnt/haven-data-media
-        - /mnt/haven-data-docs
+        - path: /mnt/haven-data-media
+          remount: "{{ storagebox_data_media_password | default('') | length > 0 }}"
+        - path: /mnt/haven-data-docs
+          remount: "{{ storagebox_data_docs_password | default('') | length > 0 }}"
+      loop_control:
+        label: "{{ item.path }}"
+      when: item.remount | bool
       register: force_unmount
       changed_when: force_unmount.rc == 0
       failed_when: false
