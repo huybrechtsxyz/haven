@@ -357,7 +357,8 @@
         - "{{ haven_install_path }}"
         - "{{ haven_install_path }}/var/data"
         - "{{ haven_install_path }}/var/logs"
-        - "{{ haven_install_path }}/.ssh"
+    # .ssh is not in this loop: the task below creates it at 0700. Listing it
+    # here too set it to 0750 first, so both tasks reported a change every run.
 
     - name: Set .ssh permissions
       ansible.builtin.file:
