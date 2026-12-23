@@ -77,9 +77,11 @@ jobs:
       # ------------------------------------------------------------------
       # Validate
       # ------------------------------------------------------------------
+      # Scoped to the deployment: only the documents it uses can fail the run
+      # (a stale pin in an unused version document is ci-build's job).
       - name: Validate deployment file
         run: |
-          strata validate --strict
+          strata validate --deployment "$DEPLOYMENT" --strict
 
       # ------------------------------------------------------------------
       # Build

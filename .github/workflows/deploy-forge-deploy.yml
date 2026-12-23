@@ -105,8 +105,10 @@ jobs:
       # (a fresh k3s install's default kubeconfig already points at
       # 'https://127.0.0.1:6443', so no rewriting is needed) and forward local
       # port 6443 to the same address on the far end of the SSH connection.
+      # Scoped to the deployment: only the documents it uses can fail the run
+      # (a stale pin in an unused version document is ci-build's job).
       - name: Validate deployment file
-        run: strata validate --strict
+        run: strata validate --deployment "$DEPLOYMENT" --strict
 
       - name: Build platform artifacts
         run: strata build run "$DEPLOYMENT"
@@ -161,23 +163,39 @@ jobs:
       # =========================================================================
       # Pre-flight safety net — clear any Helm release stuck in a 'pending-*'
       # state (install/upgrade/rollback) before deploying. This happens when a
-      # previous `helm upgrade --wait --atomic --timeout Nm` gets killed rather
-      # than exiting cleanly (e.g. a bad image tag causing ImagePullBackOff,
-      # --wait blocking until the timeout, then the process being force-killed
-      # instead of rolling back) — Helm then refuses to touch that release
-      # until it's cleared. Not specific to any one app; runs every deploy.
+      # previous `helm upgrade --wait --rollback-on-failure --timeout Nm` gets
+      # killed rather than exiting cleanly (e.g. a bad image tag causing
+      # ImagePullBackOff, the wait blocking until the timeout, then the process
+      # being force-killed instead of rolling back) — Helm then refuses to
+      # touch that release until it's cleared. Runs every deploy.
+      #
+      # pending-upgrade / pending-rollback: roll back to the previous revision,
+      # which keeps the app and its data. Never uninstall these: that deletes
+      # the whole app, including any PVC the chart itself defines (Nextcloud's
+      # Postgres, for one).
+      # pending-install: the first install never completed, so there is no
+      # revision to go back to and nothing live to lose — uninstall it.
       # =========================================================================
       - name: Clear any stuck Helm releases (pending-*)
         if: ${{ inputs.dry_run != true }}
         env:
           KUBECONFIG: /tmp/forge-kubeconfig.yaml
         run: |
+          set -euo pipefail
           helm list --all-namespaces --pending -o json | jq -c '.[]' | while read -r release; do
             name=$(echo "$release" | jq -r '.name')
             namespace=$(echo "$release" | jq -r '.namespace')
             status=$(echo "$release" | jq -r '.status')
-            echo "Found stuck release '$name' in namespace '$namespace' (status: $status) — uninstalling."
-            helm uninstall "$name" -n "$namespace"
+            case "$status" in
+              pending-install)
+                echo "Release '$name' in '$namespace' never finished installing (status: $status) — uninstalling."
+                helm uninstall "$name" -n "$namespace"
+                ;;
+              *)
+                echo "Release '$name' in '$namespace' is stuck (status: $status) — rolling back to the previous revision."
+                helm rollback "$name" -n "$namespace" --wait=watcher --timeout 5m
+                ;;
+            esac
           done
 
       - name: Deploy Forge Helm apps
@@ -555,7 +573,7 @@ jobs:
         env:
           KUBECONFIG: /tmp/forge-kubeconfig.yaml
         run: |
-          for ns in system immich media documents finance; do
+          for ns in system immich media documents finance gaming family; do
             echo "::group::Pods in namespace: $ns"
             kubectl get pods -n "$ns" -o wide 2>/dev/null || true
             echo "::endgroup::"

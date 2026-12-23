@@ -103,10 +103,12 @@ jobs:
       # which strata generates. build/ is gitignored, so it must be (re)built fresh on every run —
       # there is no artifact carried over from deploy-infra.yml or a prior deploy.
       # ------------------------------------------------------------------
+      # Scoped to the deployment: only the documents it uses can fail the run
+      # (a stale pin in an unused version document is ci-build's job).
       - name: Validate deployment file
         if: ${{ inputs.dry_run != true }}
         run: |
-          strata validate --strict
+          strata validate --deployment "$DEPLOYMENT" --strict
 
       - name: Build platform artifacts
         if: ${{ inputs.dry_run != true }}
