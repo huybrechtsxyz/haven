@@ -16,6 +16,12 @@ Add one entry per lesson, newest first. Keep each entry short:
 
 ## Entries
 
+- **Symptom:** `docker compose` on Hearth warns `The "argon2id" variable is not set` (also `"v"`, `"m"`), and the
+  Vaultwarden admin token does not work.
+  **Cause:** Compose interpolates `$name` inside unquoted and double-quoted `.env` values, so the Argon2 hash
+  `$argon2id$v=19$m=...` in `VAULTWARDEN_ADMIN_ARGON` lost those parts before reaching the container.
+  **Fix:** `hearth-deploy.yml` writes every `.env` value single-quoted (`KEY='value'`), which Compose reads
+  literally; a value holding `'` stops the play, since it cannot be escaped there.
 - **Symptom:** `deploy-infra` fails with `Saved plan has no changes` although the plan itself succeeded.
   **Cause:** strata 2.19's `deploy run` always applies the saved plan, and Terraform Cloud refuses to apply a plan
   with no changes (a local backend would accept it).

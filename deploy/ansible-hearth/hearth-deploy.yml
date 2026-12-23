@@ -163,16 +163,35 @@
     # .env file — secrets injected at deploy time, never committed
     # =========================================================================
 
+    # Values go into .env single-quoted, the only form Compose reads literally.
+    # Unquoted (or double-quoted), Compose expands `$name` inside the value:
+    # the Vaultwarden Argon2 hash `$argon2id$v=19$m=...` lost `$argon2id`, `$v`
+    # and `$m` that way ("The "argon2id" variable is not set"). A single quote
+    # cannot be escaped inside single quotes, so such a value stops the play.
+    - name: Fail if a secret value contains a single quote
+      ansible.builtin.assert:
+        that:
+          - quoted_secret_keys | length == 0
+        fail_msg: >-
+          {{ quoted_secret_keys }} contain a single quote, which .env cannot hold literally.
+          Change the secret value (no ') in the secret store.
+        quiet: true
+      vars:
+        quoted_secret_keys: >-
+          {{ compose_secret_keys | zip(compose_secret_keys | map('extract', hearth_secrets))
+             | selectattr('1', 'search', "'") | map(attribute='0') | list }}
+
     - name: Write .env file with service secrets
       ansible.builtin.copy:
         dest: "{{ haven_install_path }}/etc/.env"
         owner: "{{ haven_user }}"
         group: "{{ haven_group }}"
         mode: "0600"
-        # Exactly the keys docker-compose.yml references, in a stable order.
+        # Exactly the keys docker-compose.yml references, in a stable order,
+        # each value single-quoted so Compose does not interpolate it.
         content: |
           {% for key in compose_secret_keys %}
-          {{ key }}={{ hearth_secrets[key] }}
+          {{ key }}='{{ hearth_secrets[key] }}'
           {% endfor %}
       no_log: true
 
