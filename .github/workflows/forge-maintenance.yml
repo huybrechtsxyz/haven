@@ -1,22 +1,28 @@
 # ==============================================================================
-# Workflow: Forge — Maintenance (on-demand operational scripts)
+# Workflow: Forge — Maintenance (OS updates and reboot)
 # ==============================================================================
-# A "pick a script, run it" workflow for the small operational tasks that
-# come up between full deploys — currently focused on Nextcloud's `occ`
-# filecache maintenance, which is needed whenever the shared haven-data-docs
-# tree gets changed outside Nextcloud's own file operations (Ansible-created
-# folders, direct console access, SMB writes from other tools) and Nextcloud's
-# filecache ends up disagreeing with what's actually on disk — e.g. a folder
-# renamed+deleted via the Files UI that still shows up as a ghost entry, or
-# a new External Storage mount (Media/Books) showing empty until scanned.
+# Runs deploy/ansible-forge/forge-maintenance.yml against Forge:
 #
-# Add new actions to the `action` choice list + a matching step below as new
-# recurring maintenance needs come up — this is meant to grow over time
-# rather than be a one-off script for a single incident.
+#   check           Report only: pending updates (how many are security),
+#                   whether a reboot is pending and which packages asked for
+#                   it, running kernel, uptime, disk, Storage Box mounts,
+#                   node and pod status.
+#   upgrade         Install every pending update, then check the node and
+#                   wait until every pod is ready. Never reboots.
+#   upgrade-reboot  As upgrade, then reboot if Ubuntu says it is needed
+#                   (/var/run/reboot-required) and wait for k3s, the node,
+#                   the Storage Box mounts and the pods again. A reboot takes
+#                   every Forge app down for a few minutes.
 #
-# These are all read/rescan/cleanup-orphaned-entries operations — safe by
-# design (no destructive "type RESTORE" confirmation gate needed, unlike
-# restore-forge.yml, which actually overwrites live data).
+# Why: unattended-upgrades installs security updates daily but never
+# reboots, so kernel/libc/systemd fixes wait for a manual reboot.
+# k3s itself is not an apt package and is not upgraded here.
+#
+# On-demand fixes and cleanups (Nextcloud occ files:scan / files:cleanup, ...)
+# are in forge-operations.yml ("36 - Forge - Operations").
+#
+# Needs no strata and no application secrets: only the Hetzner token (for the
+# temporary SSH rule) and the deploy SSH key.
 # ==============================================================================
 
 name: 35 - Forge - Maintenance
@@ -29,15 +35,21 @@ on:
         type: string
         required: true
       action:
-        description: "Which maintenance script to run"
+        description: "check = report only; upgrade = install updates; upgrade-reboot = install and reboot if needed"
         type: choice
+        default: check
         options:
-          - nextcloud-files-scan
-          - nextcloud-files-cleanup
-          - nextcloud-files-scan-and-cleanup
+          - check
+          - upgrade
+          - upgrade-reboot
 
 permissions:
   contents: read
+
+concurrency:
+  # Never two maintenance runs on Forge at once (a reboot mid-upgrade).
+  group: forge-maintenance
+  cancel-in-progress: false
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
@@ -47,6 +59,7 @@ jobs:
     name: Maintain Forge
     runs-on: ubuntu-latest
     environment: production
+    timeout-minutes: 45
 
     steps:
       # ------------------------------------------------------------------
@@ -56,9 +69,9 @@ jobs:
         uses: actions/checkout@v6
 
       # ------------------------------------------------------------------
-      # Safety: block main branch deployments
+      # Safety: block main branch runs
       # ------------------------------------------------------------------
-      - name: Block deployment from main branch
+      - name: Block run from main branch
         run: |
           if [ "${{ github.ref_name }}" = "main" ]; then
             echo "::error::Running from 'main' is blocked. Use a feature branch."
@@ -74,7 +87,7 @@ jobs:
           fi
 
       # ------------------------------------------------------------------
-      # Network setup — get IP, open SSH on Forge firewall
+      # Network setup — get IP, open SSH on the Forge firewall
       # ------------------------------------------------------------------
       - name: Open temporary SSH access
         id: ssh
@@ -84,6 +97,15 @@ jobs:
           server_name: haven-platform-forge
           firewall_name: haven-platform-fw-forge
 
+      # ------------------------------------------------------------------
+      # Ansible setup
+      # ------------------------------------------------------------------
+      - name: Setup tools (VERSIONS.env)
+        uses: ./.github/actions/setup-tools
+        with:
+          strata: "false"
+          ansible: "true"
+
       - name: Write deploy SSH private key
         run: |
           mkdir -p ~/.ssh
@@ -91,37 +113,23 @@ jobs:
           chmod 600 ~/.ssh/haven_ed25519
 
       # ------------------------------------------------------------------
-      # Nextcloud — files:scan
+      # Maintenance
       # ------------------------------------------------------------------
-      # Re-reads what's actually on disk right now. Needed after anything
-      # writes into haven-data-docs outside Nextcloud's own upload/API (a
-      # new Ansible-created folder, a fresh External Storage mount, direct
-      # SMB writes) — otherwise Nextcloud has no idea the content exists.
-      - name: Nextcloud — files:scan --all
-        if: ${{ contains(inputs.action, 'scan') }}
+      - name: Run forge-maintenance playbook (${{ inputs.action }})
+        working-directory: deploy/ansible-forge
         run: |
-          ssh -i ~/.ssh/haven_ed25519 -o StrictHostKeyChecking=no \
-            root@${{ steps.ssh.outputs.server_ip }} \
-            "kubectl exec -n documents deploy/nextcloud -c nextcloud -- php occ files:scan --all"
+          ansible-playbook forge-maintenance.yml \
+            -i "${{ steps.ssh.outputs.server_ip }}," \
+            --private-key ~/.ssh/haven_ed25519 \
+            -e maintenance_action=${{ inputs.action }}
 
       # ------------------------------------------------------------------
-      # Nextcloud — files:cleanup
+      # Cleanup — always remove the key and the temporary SSH rule
       # ------------------------------------------------------------------
-      # Removes filecache entries for files/folders that no longer
-      # physically exist — the fix for a "ghost" file/folder that still
-      # shows in the Files app after being deleted outside Nextcloud's own
-      # delete operation (e.g. renamed + deleted via a console/kubectl exec
-      # directly on the underlying storage instead of through the UI).
-      - name: Nextcloud — files:cleanup
-        if: ${{ contains(inputs.action, 'cleanup') }}
-        run: |
-          ssh -i ~/.ssh/haven_ed25519 -o StrictHostKeyChecking=no \
-            root@${{ steps.ssh.outputs.server_ip }} \
-            "kubectl exec -n documents deploy/nextcloud -c nextcloud -- php occ files:cleanup"
+      - name: Remove deploy SSH private key
+        if: ${{ always() }}
+        run: rm -f ~/.ssh/haven_ed25519
 
-      # ------------------------------------------------------------------
-      # Cleanup — always remove temporary SSH rule
-      # ------------------------------------------------------------------
       - name: Close temporary SSH access
         if: ${{ always() }}
         uses: ./.github/actions/hetzner-ssh-close
