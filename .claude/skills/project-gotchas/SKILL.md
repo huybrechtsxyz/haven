@@ -16,6 +16,12 @@ Add one entry per lesson, newest first. Keep each entry short:
 
 ## Entries
 
+- **Symptom:** `deploy-infra` fails with `Saved plan has no changes` although the plan itself succeeded.
+  **Cause:** strata 2.19's `deploy run` always applies the saved plan, and Terraform Cloud refuses to apply a plan
+  with no changes (a local backend would accept it).
+  **Fix:** `deploy-infra.yml` runs `strata deploy plan`, counts the non-no-op changes in
+  `infrastructure.plan.json` with `jq`, and runs `strata deploy apply` only when there are some. Go back to a single
+  `deploy run` once strata skips the apply of an empty plan itself.
 - **Symptom:** the `strata` skill says a Helm module's `configuration` "replaces the chart's own values, it is not
   merged"; old haven comments said every local-chart default had to be repeated in `configuration`.
   **Cause:** stale. strata (2.7.0 through 2.19.0) writes `configuration` to `strata-values.yaml` and passes it with `-f` on top of the

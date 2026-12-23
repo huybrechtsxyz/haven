@@ -121,11 +121,35 @@ jobs:
           # Terraform root for both VMs). This workflow is API-only (no
           # SSH/kubeconfig), so it must never pick up applications_forge
           # (scope: apps) or applications_hearth (scope: hearth, build-only).
-          ARGS="$DEPLOYMENT --scope infra"
+          #
+          # Plan and apply are separate so an unchanged infrastructure is not an
+          # error: strata 2.19's `deploy run` always applies the saved plan, and
+          # Terraform Cloud refuses an empty one ("Saved plan has no changes").
+          # Go back to a single `strata deploy run` once strata skips the apply
+          # of a plan without changes itself.
+          strata deploy plan "$DEPLOYMENT" --scope infra
           if [ "${{ inputs.dry_run }}" = "true" ]; then
-            ARGS="$ARGS --dry-run"
+            echo "Dry run: planned only, nothing applied."
+            exit 0
           fi
-          strata deploy run $ARGS
+
+          # The plan document is Terraform's own `terraform show -json` of the
+          # saved plan. Count what is not a no-op (data source reads aside),
+          # resources and outputs alike, as Terraform does. A jq failure stops
+          # the step (bash -e) rather than skipping the apply.
+          PLAN_DOC=$(find build -name 'infrastructure.plan.json' | head -n1)
+          if [ -z "$PLAN_DOC" ]; then
+            echo "::warning::No plan document found: applying the saved plan without the no-change check."
+          else
+            CHANGES=$(jq '[(.resource_changes // [])[].change.actions, (.output_changes // {})[].actions]
+                          | map(select(. != ["no-op"] and . != ["read"])) | length' "$PLAN_DOC")
+            if [ "$CHANGES" = "0" ]; then
+              echo "No changes: the infrastructure already matches the configuration. Nothing to apply."
+              exit 0
+            fi
+            echo "$CHANGES change(s) planned: applying the saved plan."
+          fi
+          strata deploy apply "$DEPLOYMENT" --scope infra
 
       - name: Show terraform plan (human-readable)
         env:
