@@ -1,0 +1,122 @@
+apiVersion: strata.huybrechts.xyz/v2
+kind: version
+meta:
+  name: prd-latest
+  annotations:
+    description: Latest known versions of every haven component (target for the strata v2 update)
+  tags: [haven, versions, latest]
+spec:
+  description: >-
+    The latest version of each component, kept next to `prd` (versions.yaml),
+    which holds what production runs. No deployment uses this document yet:
+    bump a component here first, then promote it to `prd` once it is verified.
+    Comments note the upgrade work a version needs (major jumps, data
+    migrations, chart values.yaml reviews). Images are keyed by module service
+    name, charts by module name.
+  # Checked upstream on 2026-12-23 (GitHub releases, chart index.yaml files,
+  # endoflife.date). Docker Hub was not reachable, so image tags follow each
+  # project's usual naming but were not confirmed against the registry.
+  pins:
+    images:
+      # Hearth — authentik module
+      db:
+        # prd: 16-alpine. Major jump: needs pg_upgrade or a dump/restore.
+        # Latest per line: 16.16, 17.12, 18.7, 19.0.
+        version: docker.io/library/postgres:19.0-alpine
+        status: unverified
+        reason: >-
+          authentik publishes no supported PostgreSQL range; its own 2026.11.1
+          compose.yml still ships postgres:16-alpine, and the 2026.11 release
+          notes mention PostgreSQL 19 only for a JIT default. 16.16 is the safe
+          choice until 19 (or 18.7) is confirmed.
+        reviewed: 2026-12-23
+      redis:
+        version: docker.io/library/redis:7.4.12-alpine # latest 7.x; 8.12.2 is the newest Redis
+        status: held
+        reason: >-
+          authentik has not used Redis since 2025.10 ("authentik no longer uses
+          Redis at all"), and prd already runs 2026.5.2. Remove the redis
+          service and AUTHENTIK_REDIS__HOST from the authentik module instead
+          of upgrading it.
+        reviewed: 2026-12-23
+      server:
+        # prd: 2026.5.2. New feature line: read the 2026.11 release notes.
+        version: ghcr.io/goauthentik/server:2026.11.1
+        reviewed: 2026-12-23
+      worker:
+        version: ghcr.io/goauthentik/server:2026.11.1 # keep in sync with server
+        reviewed: 2026-12-23
+      # Hearth — other modules
+      caddy:
+        version: caddy:2.11.9-alpine # prd floats on 2-alpine; 2.11.9 fixes a 2.11.8 FastCGI regression
+        reviewed: 2026-12-23
+      portainer:
+        version: portainer/portainer-ce:2.45.6-alpine # LTS; prd: 2.39.3-alpine
+        reviewed: 2026-12-23
+      vaultwarden:
+        # Clients 2026.12.0+ need 1.38.0. ENFORCE_SINGLE_ORG_WITH_RESET_PW_POLICY
+        # now defaults to true.
+        version: vaultwarden/server:1.38.0-alpine
+        reviewed: 2026-12-23
+      wud:
+        # prd: fmartinou/whats-up-docker:6.6.1. The project was renamed and
+        # is three majors ahead. Label-defined cross-container exec hooks are
+        # now blocked by default.
+        version: getwud/wud:9.11.0
+        reviewed: 2026-12-23
+    charts:
+      cert-manager:
+        # prd: v1.16.2. v1.22 switches the default ECDSA curve to P-384 and
+        # validates more strictly. v1.21.4 is the safer intermediate step.
+        version: v1.22.0
+        status: unverified
+        reason: The chart registry was not checked; the version assumes the chart tracks the v1.22.0 app release.
+        reviewed: 2026-12-23
+      gatus:
+        version: 1.5.0 # ships gatus v5.34.0 (app latest v5.38.0); the twin index was last generated 2026-02-10
+        reviewed: 2026-12-23
+      homarr:
+        version: 8.47.1 # ships homarr v2.17.1
+        reviewed: 2026-12-23
+      immich:
+        # BREAKING: ships Immich v4. Needs ghcr.io/immich-app/postgres
+        # 19-vectorchord1.5.0-upgrade (then the same tag without -upgrade),
+        # IMMICH_VERSION=v4 and a /cache mount. The chart now sets the ML URLs.
+        # See https://immich.app/blog/v4-migration
+        version: 0.14.0
+        reviewed: 2026-12-23
+      jellyfin:
+        # Ships Jellyfin 12.4 (prd image 10.11.11). There is no rollback
+        # without a full restore. Remove third-party repository plugins first.
+        version: 3.7.0
+        reviewed: 2026-12-23
+      nextcloud:
+        # Ships Nextcloud 35.0.4 (prd chart 9.2.6 = 34.0.3); major app upgrade.
+        # Nextcloud 35 supports PostgreSQL 14-18 (18 recommended), not 19.
+        version: 9.4.7
+        reviewed: 2026-12-23
+
+# Forge images set in Helm module values (config/forge/modules/*.yaml). A version
+# pin cannot reach these, so they are tracked here for reference only.
+#
+#   "Latest supported" is the newest version the app using it supports, where
+#   that differs from the newest upstream release.
+#
+#   module               prd                                  latest (2026-12-23)
+#   filebrowser          gtstef/filebrowser:2.0.6-beta        2.1.1-stable (security fixes; 2.2.1-beta newest beta)
+#   firefly              fireflyiii/core:latest               v6.7.23
+#   firefly-importer     fireflyiii/data-importer:latest      v2.3.12
+#   firefly-postgres     postgres:16-alpine                   16.16; 19.0 newest, Firefly's supported range not confirmed
+#   foundryvtt           ghcr.io/felddy/foundryvtt:14         v14.371.1
+#   grimoire             hunterreadca/grimoire:latest         1.6.2 (upstream image goniszewski/grimoire)
+#   immich (app)         v3.2.2                               v4.0.1 (major, see the immich chart above)
+#   immich-postgres      14-vectorchord0.4.3-pgvectors0.2.0   19-vectorchord1.5.0 (what Immich v4.0.1 ships; via the -upgrade tag)
+#   immich (redis)       redis:7-alpine                       valkey/valkey:9 (Immich v4.0.1 ships Valkey, not Redis)
+#   jellyfin (app)       10.11.11                             12.4 (major)
+#   jellyfin (init)      alpine:3.20 (EOL 2026-04-01)         3.25.1
+#   kavita               lscr.io/linuxserver/kavita:latest    v0.9.2
+#   nextcloud-postgres   postgres:16-alpine                   18.7 latest supported (Nextcloud 35: PG 14-18, not 19)
+#   nextcloud-redis      redis:7-alpine                       7.4.12; 8.12.2 newest, Nextcloud's Redis range not confirmed
+#   nextcloud-scan-cron  alpine/kubectl:1.37.0                1.38.0
+#   pgadmin              dpage/pgadmin4:9.14                  9.20 (supports PostgreSQL 15-19)
+#   yuvomi               ghcr.io/ulsklyc/yuvomi:sha-e69964d   v2.101.1 (semver releases now exist; token scopes changed)
