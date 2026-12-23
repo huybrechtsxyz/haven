@@ -1,0 +1,204 @@
+---
+# =============================================================================
+# Playbook: hearth-maintenance.yml
+# OS updates and reboots for Hearth, with a report before and a health check
+# after. Run by the hearth-maintenance.yml workflow.
+#
+# Why this exists: unattended-upgrades (hearth-config.yml) installs security
+# updates daily but never reboots (Automatic-Reboot "false"), and it only
+# takes the Ubuntu security origin, so Docker's own apt repository is never
+# updated by it. A kernel, libc or systemd fix is therefore installed but not
+# running until someone reboots, and nothing says when that is due.
+#
+# maintenance_action:
+#   check           Report only: pending updates (how many are security),
+#                   whether a reboot is pending and why, running kernel,
+#                   uptime, disk, container status. Changes nothing.
+#   upgrade         Install every pending update (same `apt upgrade: safe`
+#                   as hearth-config.yml, so Docker CE too), autoremove, then
+#                   wait until every haven container is running and healthy.
+#                   Never reboots; says so when a reboot is now pending.
+#   upgrade-reboot  As upgrade, then reboot only if /var/run/reboot-required
+#                   exists, and wait for the containers again.
+#
+# Containers come back after a reboot on their own (`restart: unless-stopped`
+# in the built docker-compose.yml); this play only checks that they did.
+#
+# Run manually:
+#   ansible-playbook hearth-maintenance.yml \
+#     -i <hearth_public_ip>, \
+#     --private-key ~/.ssh/haven_ed25519 \
+#     -e maintenance_action=check
+# =============================================================================
+
+- name: Hearth — maintenance (updates and reboot)
+  hosts: all
+  remote_user: root
+  gather_facts: true
+
+  vars_files:
+    - vars/main.yml
+
+  vars:
+    maintenance_action: check
+    compose_project: haven
+    # The reboot module waits this long for SSH to come back.
+    reboot_timeout_seconds: 900
+    # Container check: retries x 10 s (5 minutes).
+    container_check_retries: 30
+
+  tasks:
+    - name: Check the requested action
+      ansible.builtin.assert:
+        that:
+          - maintenance_action in ['check', 'upgrade', 'upgrade-reboot']
+        fail_msg: "maintenance_action must be check, upgrade or upgrade-reboot (got '{{ maintenance_action }}')."
+        quiet: true
+
+    # =========================================================================
+    # Report — what is pending
+    # =========================================================================
+
+    - name: Refresh the package lists
+      ansible.builtin.apt:
+        update_cache: true
+      changed_when: false
+
+    # Simulates the same upgrade the `upgrade` action runs; installs nothing.
+    - name: List pending updates
+      ansible.builtin.shell: apt-get -s upgrade --with-new-pkgs | grep '^Inst ' || true
+      register: pending_updates
+      changed_when: false
+
+    - name: Check whether a reboot is pending
+      ansible.builtin.stat:
+        path: /var/run/reboot-required
+      register: reboot_flag_before
+
+    - name: Read the packages that asked for a reboot
+      ansible.builtin.command: cat /var/run/reboot-required.pkgs
+      register: reboot_pkgs_before
+      changed_when: false
+      failed_when: false
+      when: reboot_flag_before.stat.exists
+
+    - name: Read disk usage
+      ansible.builtin.command: df -h / {{ haven_install_path }}
+      register: disk_usage
+      changed_when: false
+
+    - name: Report — before maintenance
+      ansible.builtin.debug:
+        msg:
+          - "Action: {{ maintenance_action }}"
+          - "Running kernel: {{ ansible_kernel }} — up {{ (ansible_uptime_seconds / 86400) | round(1) }} days"
+          - >-
+            Pending updates: {{ pending_updates.stdout_lines | length }}
+            ({{ pending_updates.stdout_lines | select('search', '-security') | list | length }} from the security origin)
+          - >-
+            Reboot pending: {{ 'yes, for ' ~ (reboot_pkgs_before.stdout_lines | default([]) | unique | join(', '))
+            if reboot_flag_before.stat.exists else 'no' }}
+
+    - name: Report — pending updates
+      ansible.builtin.debug:
+        msg: "{{ pending_updates.stdout_lines | map('regex_replace', '^Inst ', '') | list }}"
+      when: pending_updates.stdout_lines | length > 0
+
+    - name: Report — disk usage
+      ansible.builtin.debug:
+        msg: "{{ disk_usage.stdout_lines }}"
+
+    # =========================================================================
+    # Upgrade
+    # =========================================================================
+
+    - name: Install pending updates
+      ansible.builtin.apt:
+        upgrade: safe
+      register: apt_upgrade
+      when: maintenance_action != 'check'
+
+    - name: Remove unused packages
+      ansible.builtin.apt:
+        autoremove: true
+      when: maintenance_action != 'check'
+
+    - name: Check whether the upgrade asks for a reboot
+      ansible.builtin.stat:
+        path: /var/run/reboot-required
+      register: reboot_flag_after
+      when: maintenance_action != 'check'
+
+    # =========================================================================
+    # Reboot — only when asked for and only when Ubuntu says it is needed
+    # =========================================================================
+
+    - name: Reboot Hearth
+      ansible.builtin.reboot:
+        msg: "Hearth maintenance: rebooting to load updated packages"
+        reboot_timeout: "{{ reboot_timeout_seconds }}"
+      register: hearth_reboot
+      when:
+        - maintenance_action == 'upgrade-reboot'
+        - reboot_flag_after.stat.exists
+
+    - name: Note that a reboot is still pending
+      ansible.builtin.debug:
+        msg: >-
+          A reboot is pending and was not done (action '{{ maintenance_action }}').
+          Run the maintenance workflow with upgrade-reboot to load the updates.
+      when:
+        - maintenance_action == 'upgrade'
+        - reboot_flag_after.stat.exists
+
+    # =========================================================================
+    # Verify — every haven container running, none starting or unhealthy
+    # =========================================================================
+    # After `check` this is a single look; after an upgrade or reboot it waits,
+    # since a Docker upgrade or a boot restarts every container.
+
+    - name: Ensure Docker is running
+      ansible.builtin.systemd:
+        name: docker
+        state: started
+      when: maintenance_action != 'check'
+
+    - name: Wait until every haven container is running and healthy
+      ansible.builtin.command: >-
+        docker ps -a --filter label=com.docker.compose.project={{ compose_project }} --format json
+      register: haven_containers
+      changed_when: false
+      # Retries running out is reported by the assert below, after the list.
+      ignore_errors: true
+      retries: "{{ 1 if maintenance_action == 'check' else container_check_retries }}"
+      delay: 10
+      until: >-
+        haven_containers.rc == 0
+        and (haven_containers.stdout_lines | length) > 0
+        and (haven_containers.stdout_lines | map('from_json') | rejectattr('State', 'equalto', 'running') | list | length) == 0
+        and (haven_containers.stdout_lines | map('from_json') | selectattr('Status', 'search', 'starting|unhealthy') | list | length) == 0
+
+    - name: Report — containers
+      ansible.builtin.debug:
+        msg: "{{ item.Names }}: {{ item.Status }}"
+      loop: "{{ haven_containers.stdout_lines | default([]) | map('from_json') | list }}"
+      loop_control:
+        label: "{{ item.Names }}"
+
+    - name: Fail if a haven container is not running and healthy
+      ansible.builtin.assert:
+        that:
+          - haven_containers.rc == 0
+          - (haven_containers.stdout_lines | length) > 0
+          - (haven_containers.stdout_lines | map('from_json') | rejectattr('State', 'equalto', 'running') | list | length) == 0
+          - (haven_containers.stdout_lines | map('from_json') | selectattr('Status', 'search', 'starting|unhealthy') | list | length) == 0
+        fail_msg: "Not every haven container is running and healthy — see 'Report — containers' above."
+        quiet: true
+
+    - name: Report — after maintenance
+      ansible.builtin.debug:
+        msg:
+          - "Updates installed: {{ 'yes' if (apt_upgrade is changed) else 'no' }}"
+          - "Rebooted: {{ 'yes' if (hearth_reboot.rebooted | default(false)) else 'no' }}"
+          - "Reboot still pending: {{ 'yes' if ((reboot_flag_after.stat.exists | default(false)) and not (hearth_reboot.rebooted | default(false))) else 'no' }}"
+      when: maintenance_action != 'check'
