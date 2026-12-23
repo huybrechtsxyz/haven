@@ -33,7 +33,10 @@
         update_cache: true
         cache_valid_time: 3600
 
-    - name: Apply security-only upgrades
+    # `upgrade: safe` installs every pending update, not only the security
+    # origin (that is what unattended-upgrades limits itself to). It never
+    # reboots: "35 - Forge - Maintenance" (upgrade-reboot) does that.
+    - name: Install pending updates (no reboot)
       ansible.builtin.apt:
         upgrade: safe
       register: apt_upgrade
@@ -41,6 +44,19 @@
     - name: Remove unused packages
       ansible.builtin.apt:
         autoremove: true
+
+    - name: Check whether a reboot is pending
+      ansible.builtin.stat:
+        path: /var/run/reboot-required
+      register: reboot_flag
+
+    - name: Note that a reboot is pending
+      ansible.builtin.debug:
+        msg: >-
+          Forge has a reboot pending to load installed updates. Run
+          "35 - Forge - Maintenance" with upgrade-reboot when the apps may be
+          down for a few minutes.
+      when: reboot_flag.stat.exists
 
     # =========================================================================
     # Ensure required packages are present
@@ -147,21 +163,68 @@
     # idempotent — safe to re-run every time this playbook runs.
     # =========================================================================
 
-    - name: Check if Portainer Edge Agent deployment exists
+    # rc != 0: the deployment does not exist (agent not installed). stdout is
+    # the current hostAliases as JSON, empty when none are set.
+    - name: Read the Portainer Edge Agent hostAliases
       ansible.builtin.command:
-        cmd: kubectl get deployment portainer-agent -n portainer
+        cmd: >-
+          kubectl get deployment portainer-agent -n portainer
+          -o jsonpath={.spec.template.spec.hostAliases}
       register: portainer_agent_present
       failed_when: false
       changed_when: false
       when: hearth_private_ip is defined
 
+    # Patched only when the aliases differ, so a routine run reports no change
+    # (and the agent pod is only restarted when the Hearth IP really moved).
     - name: Patch Portainer Edge Agent with hostAliases (private-network DNS routing)
       ansible.builtin.command:
         cmd: >
           kubectl patch deployment portainer-agent -n portainer --type=merge -p
-          '{"spec":{"template":{"spec":{"hostAliases":[{"ip":"{{ hearth_private_ip }}","hostnames":["portainer.huybrechts.xyz"]}]}}}}'
-      when: hearth_private_ip is defined and portainer_agent_present.rc == 0
+          '{"spec":{"template":{"spec":{"hostAliases":{{ portainer_host_aliases | to_json }}}}}}'
+      vars:
+        portainer_host_aliases:
+          - ip: "{{ hearth_private_ip }}"
+            hostnames: ["portainer.huybrechts.xyz"]
+      when:
+        - hearth_private_ip is defined
+        - portainer_agent_present.rc == 0
+        - (portainer_agent_present.stdout | default('', true) | trim or '[]') | from_json != portainer_host_aliases
       changed_when: true
+
+    # =========================================================================
+    # Storage Box shares must be mounted before anything below writes to them
+    # =========================================================================
+    # Without the SMB mount, /mnt/haven-data-* is an empty folder on Forge's
+    # own disk: the tasks below would build the whole tree there, and write
+    # Immich's .immich markers on it, which switches off the very check that
+    # stops Immich starting on a detached mount. forge-init.yml mounts them
+    # (fstab, _netdev); fix the mount there, never by creating folders here.
+
+    - name: Read the Storage Box mounts
+      ansible.builtin.command: findmnt -n -o FSTYPE {{ item }}
+      loop:
+        - /mnt/haven-data-media
+        - /mnt/haven-data-docs
+      register: storagebox_mounts
+      changed_when: false
+      failed_when: false
+
+    - name: Fail if a Storage Box share is not mounted
+      ansible.builtin.assert:
+        that: item.stdout == 'cifs'
+        fail_msg: >-
+          {{ item.item }} is not an SMB (cifs) mount (found '{{ item.stdout | default('nothing') }}').
+          Nothing is written to it. Mount it again (forge-init with configure_smb,
+          or `mount {{ item.item }}` on Forge) and re-run.
+        quiet: true
+      loop: "{{ storagebox_mounts.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    # No `mode:` on the folder tasks below: the shares are mounted with
+    # file_mode/dir_mode=0777 and nounix, so every folder reads back as 0777
+    # and a mode here would be "changed" on every run without ever sticking.
 
     # =========================================================================
     # Immich folder-integrity marker recovery — see
@@ -183,7 +246,6 @@
       ansible.builtin.file:
         path: /mnt/haven-data-media/immich/{{ item }}
         state: directory
-        mode: "0755"
       loop:
         - upload
         - library
@@ -227,7 +289,6 @@
       ansible.builtin.file:
         path: /mnt/haven-data-docs/media
         state: directory
-        mode: "0755"
 
     # Top-level library subfolders — plain SMB/CIFS mkdir, so a normal
     # Ansible file task works fine here. Add each as its own library in
@@ -237,7 +298,6 @@
       ansible.builtin.file:
         path: /mnt/haven-data-docs/media/{{ item }}
         state: directory
-        mode: "0755"
       loop:
         - movies
         - shows
@@ -255,7 +315,6 @@
       ansible.builtin.file:
         path: /mnt/haven-data-docs/books
         state: directory
-        mode: "0755"
 
     # Each subfolder maps to a separate Kavita library (Comics, Manga,
     # General, Fiction, Games) added via Kavita's own Settings → Libraries
@@ -273,7 +332,6 @@
       ansible.builtin.file:
         path: /mnt/haven-data-docs/books/{{ item }}
         state: directory
-        mode: "0755"
       loop:
         - comics
         - manga
@@ -291,7 +349,6 @@
       ansible.builtin.file:
         path: /mnt/haven-data-docs/{{ item }}
         state: directory
-        mode: "0755"
       loop:
         - archive
         - documents

@@ -1,11 +1,19 @@
 # ==============================================================================
 # Workflow: Forge — Config (idempotent configuration enforcement)
 # ==============================================================================
-# Runs on every routine deploy (paired with deploy-forge-deploy.yml): applies
-# LAN routing so Forge apps reach Hearth's Authentik over the private Hetzner
-# network instead of hairpinning through the public internet (both VPS's
-# share a private network). Safe to re-run — corrects drift without touching
-# k3s workloads.
+# Runs on every routine deploy (paired with deploy-forge-deploy.yml) through
+# deploy/ansible-forge/forge-config.yml. Safe to re-run — corrects drift
+# without touching k3s workloads:
+#
+#   - installs pending updates (never reboots: "35 - Forge - Maintenance"
+#     does that) and enforces unattended-upgrades, packages and timezone
+#   - LAN routing: Forge (and the Portainer Edge Agent pod) reach Hearth's
+#     Authentik and Portainer over the private Hetzner network instead of
+#     hairpinning through the public internet
+#   - checks the Storage Box shares are mounted, then ensures the Immich,
+#     Jellyfin, Kavita and Haven folders (and Immich's .immich markers)
+#   - with configure_borg: the BorgBackup script, passphrase and daily cron
+#   - the daily containerd image prune cron
 #
 # Prerequisites: deploy-infra.yml and deploy-forge-init.yml must have run
 # at least once (VPS exists and is initialised).
@@ -140,12 +148,15 @@ jobs:
           fi
           BORG_PASSPHRASE=$(echo "$VALUES" | jq -r '.data.results.BORG_PASSPHRASE_FORGE')
           HEALTHCHECK_URL=$(echo "$VALUES" | jq -r '.data.results.HEALTHCHECK_PING_FORGE // empty')
-          cat > /tmp/forge_config_vars.yml << VARSEOF
-          borg_passphrase: "$BORG_PASSPHRASE"
-          storagebox_backup_host: "${{ vars.STORAGEBOX_BACKUP_HOST }}"
-          storagebox_backup_subaccount: "${{ vars.STORAGEBOX_BACKUP_FORGE_SUB }}"
-          healthcheck_ping_url: "$HEALTHCHECK_URL"
-          VARSEOF
+          # Written as JSON by jq (Ansible reads it with -e @file) so a quote
+          # or backslash in a value is escaped instead of breaking the file.
+          umask 077
+          jq -n \
+            --arg borg_passphrase "$BORG_PASSPHRASE" \
+            --arg storagebox_backup_host "${{ vars.STORAGEBOX_BACKUP_HOST }}" \
+            --arg storagebox_backup_subaccount "${{ vars.STORAGEBOX_BACKUP_FORGE_SUB }}" \
+            --arg healthcheck_ping_url "$HEALTHCHECK_URL" \
+            '$ARGS.named' > /tmp/forge_config_vars.json
 
       - name: Run forge-config playbook
         if: ${{ inputs.dry_run != true }}
@@ -156,11 +167,11 @@ jobs:
             --private-key ~/.ssh/haven_ed25519 \
             -e hearth_private_ip=${{ steps.hearth_ip.outputs.ip }} \
             -e configure_borg=${{ inputs.configure_borg }} \
-            -e @/tmp/forge_config_vars.yml
+            -e @/tmp/forge_config_vars.json
 
       - name: Clean up config vars file
         if: ${{ always() && inputs.dry_run != true }}
-        run: rm -f /tmp/forge_config_vars.yml
+        run: rm -f /tmp/forge_config_vars.json
 
       # ------------------------------------------------------------------
       # Cleanup — always remove temporary SSH rule
