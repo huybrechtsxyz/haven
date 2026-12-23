@@ -132,56 +132,6 @@
       when: hearth_private_ip is defined
 
     # =========================================================================
-    # ONE-TIME (2026-08-29): reset immich-library PV/PVC — statically-bound
-    # hostPath PersistentVolume created before the two-Storage-Box split with
-    # spec.hostPath.path=/mnt/storagebox/immich. Kubernetes forbids changing
-    # spec.persistentVolumeSource on an existing PV (immutable after
-    # creation), so `helm upgrade` for the immich-library release now fails:
-    # "PersistentVolume \"immich-library\" is invalid: spec.persistentvolumesource:
-    # Forbidden: spec.persistentvolumesource is immutable after creation".
-    # No data is lost by deleting these objects — the actual photo library
-    # lives on the haven-data Storage Box itself (reclaimPolicy: Retain, and
-    # it's just a hostPath reference into the SMB mount, not the data store).
-    # The next `33 - Forge - Deploy` run's helm upgrade recreates both
-    # cleanly with the correct /mnt/haven-data-media/immich path.
-    #
-    # First attempt at this hung for 9 minutes and then failed with an
-    # "unreachable"/SSH transport error — root cause was the immich-server
-    # Deployment's running pod still mounting the immich-library PVC, so the
-    # PVC's kubernetes.io/pvc-protection finalizer blocked kubectl delete
-    # indefinitely (it waits for the mounting pod to go away, it does not
-    # time out on its own). Deleting the Deployment first and waiting for its
-    # pod(s) to actually terminate releases the mount so the PVC/PV delete
-    # below completes immediately instead of hanging.
-    # ⚠️ REMOVE THIS TASK (all three below) once the next redeploy is
-    # confirmed clean — this must NOT run on every routine forge-config.yml
-    # execution.
-    # =========================================================================
-    - name: "ONE-TIME: delete immich-server Deployment (releases the library PVC mount)"
-      ansible.builtin.command:
-        cmd: kubectl delete deployment/immich-server -n immich --ignore-not-found=true
-      register: immich_server_delete
-      changed_when: "'deleted' in immich_server_delete.stdout"
-
-    - name: "ONE-TIME: wait for immich-server pod(s) to terminate"
-      ansible.builtin.shell:
-        cmd: kubectl get pods -n immich --no-headers 2>/dev/null | grep -c '^immich-server-' || true
-      register: immich_server_pod_count
-      until: immich_server_pod_count.stdout | trim == "0"
-      retries: 30
-      delay: 10
-      changed_when: false
-
-    - name: "ONE-TIME: delete immich-library PVC + PV (stale hostPath from pre-split storagebox mount)"
-      ansible.builtin.command:
-        cmd: "kubectl delete {{ item }} --ignore-not-found=true"
-      loop:
-        - pvc/immich-library -n immich
-        - pv/immich-library
-      register: immich_library_reset
-      changed_when: "'deleted' in immich_library_reset.stdout"
-
-    # =========================================================================
     # IMPORTANT: the node-level /etc/hosts edits above only affect processes
     # running directly on the Forge VM (kubectl, ssh sessions, etc). They do
     # NOT propagate into Kubernetes PODS — kubelet manages each pod's own
