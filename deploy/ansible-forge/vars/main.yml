@@ -54,6 +54,11 @@ storagebox_data_docs_subaccount: docs
 # its edge ID/key from the setup wizard.
 configure_portainer_agent: false
 
+# Edge Agent image, applied by forge-config.yml whenever it differs from what
+# runs. Keep it on the Portainer server's version: the portainer pin in
+# config/versions.yaml (portainer/portainer-ce:<version>-alpine).
+portainer_agent_image: portainer/agent:2.45.6
+
 # Edge ID/key — passed via --extra-vars at run time (never committed here).
 portainer_edge_id: ""
 portainer_edge_key: ""

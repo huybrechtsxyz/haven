@@ -45,6 +45,8 @@ spec:
         # (https://portainer.huybrechts.xyz): a bare hostname stops 2.45 at
         # startup. Hearth's Borg backup does not cover
         # Portainer: take Settings -> Backup Portainer before upgrading.
+        # Keep portainer_agent_image (deploy/ansible-forge/vars/main.yml,
+        # the Forge Edge Agent) on the same version.
         version: portainer/portainer-ce:2.45.6-alpine
         reviewed: 2026-12-24
       vaultwarden:

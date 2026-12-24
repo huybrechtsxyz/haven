@@ -311,6 +311,9 @@
       changed_when: false
       when: configure_portainer_agent | bool
 
+    # The ee2-39 script installs a 2.39 agent; forge-config.yml then moves it
+    # to portainer_agent_image (vars/main.yml), so a fresh install ends up on
+    # the server's version without changing this known-good URL.
     - name: Install Portainer Edge Agent (Kubernetes)
       ansible.builtin.shell:
         cmd: >

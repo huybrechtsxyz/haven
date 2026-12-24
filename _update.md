@@ -111,7 +111,10 @@ known security issues on internet-facing apps.
       config changes before deploying. Check: sign in, browse both shares.
 - [ ] **Portainer** `2.39.3-alpine` → `2.45.6-alpine` (Hearth image
       `portainer`; 2.45 is the current LTS). Check: sign in with TOTP, the
-      Forge edge environment is connected.
+      Forge edge environment is connected. Server deployed 2026-12-24
+      (`TRUSTED_ORIGINS` needed a scheme). Then the Forge Edge Agent:
+      `portainer_agent_image` in `deploy/ansible-forge/vars/main.yml`,
+      applied by `32 - Forge - Config`.
 - [ ] **Caddy** `2-alpine` → `2.11.9-alpine` (Hearth image `caddy`). Pins
       the floating tag. Check: every site still gets its certificate.
 - [ ] **Jellyfin init container** `alpine:3.20` (end of life 2026-04-01) →
