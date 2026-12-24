@@ -107,7 +107,11 @@ spec:
 #   firefly-importer     fireflyiii/data-importer:latest      v2.3.12
 #   firefly-postgres     postgres:16-alpine                   16.16; 19.0 newest, Firefly's supported range not confirmed
 #   foundryvtt           ghcr.io/felddy/foundryvtt:14         v14.371.1
-#   grimoire             hunterreadca/grimoire:latest         1.6.2 (upstream image goniszewski/grimoire)
+#   grimoire             hunterreadca/grimoire:latest         1.12.1 (hunter-read/grimoire; tags have no v prefix)
+#                                                        Since 1.6: will not start without a real SECRET_KEY
+#                                                        (the chart sets none). 1.9.1: WORKERS=1, OIDC roles
+#                                                        only from admin/gm/player groups. 1.11.0+: back up
+#                                                        DATA_PATH, every release migrates the DB one way.
 #   immich (app)         v3.2.2                               v4.0.1 (major, see the immich chart above)
 #   immich-postgres      14-vectorchord0.4.3-pgvectors0.2.0   19-vectorchord1.5.0 (what Immich v4.0.1 ships; via the -upgrade tag)
 #   immich (redis)       redis:7-alpine                       valkey/valkey:9 (Immich v4.0.1 ships Valkey, not Redis)
