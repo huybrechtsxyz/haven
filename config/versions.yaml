@@ -44,8 +44,11 @@ spec:
         available: 2.45.0-alpine
         reviewed: 2026-09-08
       vaultwarden:
-        version: vaultwarden/server:1.37.2-alpine # SSRF + cross-organization access fixes
-        reviewed: 2026-09-08
+        # 1.38.0: security fixes from 1.37.4/1.37.5/1.38.0; needed by clients
+        # 2026.12.0+. ENFORCE_SINGLE_ORG_WITH_RESET_PW_POLICY now defaults to
+        # true (kept). One-way DB migration: roll back from the backup.
+        version: vaultwarden/server:1.38.0-alpine
+        reviewed: 2026-12-24
       wud:
         version: fmartinou/whats-up-docker:6.6.1
         status: held
