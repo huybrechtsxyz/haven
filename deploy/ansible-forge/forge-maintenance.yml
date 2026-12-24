@@ -134,6 +134,28 @@
       ansible.builtin.debug:
         msg: "{{ disk_usage.stdout_lines }}"
 
+    # k3s is not an apt package, so nothing above upgrades it; it bundles
+    # Traefik, CoreDNS, local-path-provisioner and metrics-server, which move
+    # with it. Report what runs, to plan k3s upgrades (one minor at a time).
+    - name: Read the k3s and bundled component versions
+      ansible.builtin.shell: |
+        echo "k3s binary: $(k3s --version 2>&1 | head -n 1)"
+        echo "--- node (kubelet, OS, kernel, container runtime)"
+        kubectl get nodes --no-headers \
+          -o custom-columns='NAME:.metadata.name,KUBELET:.status.nodeInfo.kubeletVersion,OS:.status.nodeInfo.osImage,KERNEL:.status.nodeInfo.kernelVersion,RUNTIME:.status.nodeInfo.containerRuntimeVersion'
+        echo "--- kube-system deployments (bundled components)"
+        kubectl get deployments -n kube-system --no-headers \
+          -o custom-columns='NAME:.metadata.name,IMAGE:.spec.template.spec.containers[*].image'
+      args:
+        executable: /bin/bash
+      register: cluster_versions
+      changed_when: false
+      failed_when: false
+
+    - name: Report — k3s and bundled component versions
+      ansible.builtin.debug:
+        msg: "{{ cluster_versions.stdout_lines + (cluster_versions.stderr_lines | default([])) }}"
+
     # =========================================================================
     # Upgrade
     # =========================================================================
