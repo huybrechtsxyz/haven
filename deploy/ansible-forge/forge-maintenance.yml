@@ -116,7 +116,7 @@
       ansible.builtin.debug:
         msg:
           - "Action: {{ maintenance_action }}"
-          - "Running kernel: {{ ansible_kernel }} — up {{ (ansible_uptime_seconds / 86400) | round(1) }} days"
+          - "Running kernel: {{ ansible_facts['kernel'] }} — up {{ (ansible_facts['uptime_seconds'] / 86400) | round(1) }} days"
           - >-
             Pending updates: {{ pending_updates.stdout_lines | length }}
             ({{ pending_updates.stdout_lines | select('search', '-security') | list | length }} from the security origin)
@@ -222,7 +222,8 @@
         that:
           - node_status.rc == 0
           - (node_status.stdout_lines | length) > 0
-          - (node_status.stdout_lines | reject('search', ': Ready$') | list | length) == 0
+          # Quoted: unquoted, YAML reads the ': ' in the regex as a mapping key.
+          - "(node_status.stdout_lines | reject('search', ': Ready$') | list | length) == 0"
         fail_msg: "The Forge node is not Ready — see 'Report — node' above."
         quiet: true
 

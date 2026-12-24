@@ -91,7 +91,7 @@
       ansible.builtin.debug:
         msg:
           - "Action: {{ maintenance_action }}"
-          - "Running kernel: {{ ansible_kernel }} — up {{ (ansible_uptime_seconds / 86400) | round(1) }} days"
+          - "Running kernel: {{ ansible_facts['kernel'] }} — up {{ (ansible_facts['uptime_seconds'] / 86400) | round(1) }} days"
           - >-
             Pending updates: {{ pending_updates.stdout_lines | length }}
             ({{ pending_updates.stdout_lines | select('search', '-security') | list | length }} from the security origin)
