@@ -109,12 +109,14 @@ known security issues on internet-facing apps.
       (`config/forge/modules/filebrowser.yaml`). Moves from a beta to the
       stable line, with security fixes. Read the 2.1 release notes for
       config changes before deploying. Check: sign in, browse both shares.
-- [ ] **Portainer** `2.39.3-alpine` → `2.45.6-alpine` (Hearth image
+- [x] **Portainer** `2.39.3-alpine` → `2.45.6-alpine` (Hearth image
       `portainer`; 2.45 is the current LTS). Check: sign in with TOTP, the
       Forge edge environment is connected. Server deployed 2026-12-24
       (`TRUSTED_ORIGINS` needed a scheme). Then the Forge Edge Agent:
       `portainer_agent_image` in `deploy/ansible-forge/vars/main.yml`,
-      applied by `32 - Forge - Config`.
+      applied by `32 - Forge - Config` (2.39.7 → 2.45.6, checked 2026-12-24).
+      SSO through Authentik (admins only) active and checked 2026-12-24;
+      the initial admin's password is the break-glass login.
 - [ ] **Caddy** `2-alpine` → `2.11.9-alpine` (Hearth image `caddy`). Pins
       the floating tag. Check: every site still gets its certificate.
 - [ ] **Jellyfin init container** `alpine:3.20` (end of life 2026-04-01) →

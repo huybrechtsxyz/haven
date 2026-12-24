@@ -37,8 +37,11 @@ spec:
         reviewed: 2026-09-08
       # Hearth — other modules
       caddy:
-        version: caddy:2-alpine # floating major tag, resolves to the latest v2
-        reviewed: 2026-09-08
+        # Pinned 2026-12-24 (was the floating 2-alpine, which every deploy
+        # re-pulled; it already resolved to 2.11.9, the latest 2.x). A new
+        # Caddy now only arrives as its own step in _update.md.
+        version: caddy:2.11.9-alpine
+        reviewed: 2026-12-24
       portainer:
         # 2.45.6 LTS: security fixes since 2.39.3 (Docker proxy auth bypass,
         # WebSocket origin checks). TRUSTED_ORIGINS must be scheme://host

@@ -11,7 +11,8 @@ spec:
     source_path: services/hearth/caddy
   services:
     - name: caddy
-      image: caddy:2-alpine
+      # The tag is pinned in config/versions.yaml; keep this line in step.
+      image: caddy:2.11.9-alpine
       restart: unless-stopped
       ports:
         - "80:80"
