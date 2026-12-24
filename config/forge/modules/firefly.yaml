@@ -11,9 +11,13 @@ spec:
     source_path: services/forge/firefly
   kubernetes_namespace: finance
   configuration:
+    # Pinned (was `latest`, which pulled whatever was newest on every pod
+    # restart or reboot). Firefly tags releases as version-x.y.z; old version
+    # tags are removed after about 6 months. Latest known: versions-latest.yaml.
+    # Used by the app and its cron container alike.
     image:
       repository: fireflyiii/core
-      tag: latest
+      tag: version-6.7.23
     env:
       APP_ENV: production
       APP_URL: https://finance.huybrechts.xyz
