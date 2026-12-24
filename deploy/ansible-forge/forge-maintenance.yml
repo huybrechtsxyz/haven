@@ -317,9 +317,17 @@
         fail_msg: "Not every pod is ready — see 'Report — pods not ready' above."
         quiet: true
 
+    # Facts were gathered before the reboot, so read the kernel again.
+    - name: Read the running kernel
+      ansible.builtin.command: uname -r
+      register: kernel_after
+      changed_when: false
+      when: maintenance_action != 'check'
+
     - name: Report — after maintenance
       ansible.builtin.debug:
         msg:
+          - "Running kernel: {{ kernel_after.stdout }} (was {{ ansible_facts['kernel'] }})"
           - "Updates installed: {{ 'yes' if (apt_upgrade is changed) else 'no' }}"
           - "Rebooted: {{ 'yes' if (forge_reboot.rebooted | default(false)) else 'no' }}"
           - "Reboot still pending: {{ 'yes' if ((reboot_flag_after.stat.exists | default(false)) and not (forge_reboot.rebooted | default(false))) else 'no' }}"
