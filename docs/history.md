@@ -30,6 +30,7 @@ confirmed. FoundryVTT, added to the same namespace the same day, was unaffected 
 **Follow-up (2026-12-24)**: the Helm release itself had never been uninstalled — strata deploys
 what is configured and does not remove what is no longer listed — so RPGKeeper kept running for
 three months, with its Authentik outpost Service and Ingress still in place. It was removed with the
-`rpgkeeper-uninstall` action of `36 - Forge - Operations`: `helm uninstall` (Deployment, Services,
+`36 - Forge - Operations` action now called `helm-uninstall`: `helm uninstall` (Deployment, Services,
 Ingresses, Certificate and the `rpgkeeper-data` volume), then the leftover `rpgkeeper-tls` secret.
-Lesson: decommissioning an app also needs a `helm uninstall`.
+Lesson: decommissioning an app also needs a `helm uninstall` — run that `helm-uninstall` action after
+the module is removed.

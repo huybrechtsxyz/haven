@@ -21,12 +21,14 @@
 # The nextcloud-* actions are read/rescan/cleanup-orphaned-entries
 # operations: safe by design, no confirmation needed.
 #
-# rpgkeeper-uninstall is the exception: it removes the RPGKeeper app that
-# was decommissioned on 2026-09-27 but whose Helm release was never
-# uninstalled (strata deploys what is configured; it does not remove what is
-# no longer listed). It deletes the rpgkeeper-data volume, so it only runs
-# when `confirm` is UNINSTALL. It touches nothing in `gaming` whose name
-# does not start with "rpgkeeper" (FoundryVTT stays).
+# helm-uninstall is the exception: it removes a retired app's Helm release
+# and the data it leaves behind. strata deploys what is configured; it does
+# not remove what is no longer listed, so retiring an app is two steps:
+# delete its module from config/forge (and its namespace document's list),
+# merge, then run this with the release and namespace. It refuses to run
+# while a module of that name still exists, in kube-system (k3s's own
+# Traefik/CoreDNS charts) or without `confirm` = UNINSTALL. First used for
+# RPGKeeper (2026-12-24, see docs/history.md).
 # ==============================================================================
 
 name: 36 - Forge - Operations
@@ -45,9 +47,19 @@ on:
           - nextcloud-files-scan
           - nextcloud-files-cleanup
           - nextcloud-files-scan-and-cleanup
-          - rpgkeeper-uninstall
+          - helm-uninstall
+      release:
+        description: "helm-uninstall only: Helm release name (= the retired strata module's name)"
+        type: string
+        required: false
+        default: ""
+      namespace:
+        description: "helm-uninstall only: namespace of the release"
+        type: string
+        required: false
+        default: ""
       confirm:
-        description: "Destructive actions only (rpgkeeper-uninstall): type UNINSTALL"
+        description: "Destructive actions only (helm-uninstall): type UNINSTALL"
         type: string
         required: false
         default: ""
@@ -89,15 +101,27 @@ jobs:
             exit 1
           fi
 
-      - name: Require confirmation for destructive actions
-        if: ${{ inputs.action == 'rpgkeeper-uninstall' }}
+      # Runs before SSH opens, so a bad input never reaches Forge.
+      - name: Check helm-uninstall inputs
+        if: ${{ inputs.action == 'helm-uninstall' }}
         env:
           CONFIRM: ${{ inputs.confirm }}
+          RELEASE: ${{ inputs.release }}
+          NS: ${{ inputs.namespace }}
         run: |
-          if [ "$CONFIRM" != "UNINSTALL" ]; then
-            echo "::error::rpgkeeper-uninstall deletes the RPGKeeper app and its data volume. Re-run with confirm = UNINSTALL."
-            exit 1
+          set -euo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+          [ "$CONFIRM" = "UNINSTALL" ] \
+            || fail "helm-uninstall deletes an app and its data volumes. Re-run with confirm = UNINSTALL."
+          dns='^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+          [[ "$RELEASE" =~ $dns ]] || fail "release '$RELEASE' is not a valid Helm release name."
+          [[ "$NS" =~ $dns ]] || fail "namespace '$NS' is not a valid namespace name."
+          [ "$NS" != "kube-system" ] \
+            || fail "kube-system holds k3s's own charts (Traefik, CoreDNS): not uninstallable here."
+          if grep -lE "^  name: ['\"]?${RELEASE}['\"]?\s*$" config/forge/modules/*.yaml; then
+            fail "'$RELEASE' is still a strata module (file above): the next deploy would reinstall it. Remove the module first."
           fi
+          echo "OK: will uninstall release '$RELEASE' in namespace '$NS'."
 
       # ------------------------------------------------------------------
       # Network setup — get IP, open SSH on Forge firewall
@@ -146,16 +170,17 @@ jobs:
             "kubectl exec -n documents deploy/nextcloud -c nextcloud -- php occ files:cleanup"
 
       # ------------------------------------------------------------------
-      # RPGKeeper — uninstall the decommissioned app
+      # Helm uninstall — remove a retired app
       # ------------------------------------------------------------------
-      # 1. Show what is left: Helm release and every object in `gaming`
-      #    whose name starts with "rpgkeeper".
-      # 2. helm uninstall, if the release still exists.
-      # 3. Delete whatever Helm did not own: the rpgkeeper-data PVC (Helm
-      #    keeps PVCs), the cert-manager Certificate and its TLS secret.
-      # 4. Show `gaming` afterwards: only FoundryVTT should remain.
-      - name: RPGKeeper — set up Helm
-        if: ${{ inputs.action == 'rpgkeeper-uninstall' }}
+      # 1. Show the release and every object it labels or owns.
+      # 2. Note what Helm will leave behind: PVCs labelled with the release
+      #    (StatefulSet volume templates) and the TLS secrets cert-manager
+      #    made for the release's Ingresses.
+      # 3. helm uninstall, then delete those leftovers.
+      # 4. Show the namespace afterwards; fail if the release or a labelled
+      #    object remains.
+      - name: Helm uninstall — set up Helm
+        if: ${{ inputs.action == 'helm-uninstall' }}
         uses: ./.github/actions/setup-tools
         with:
           strata: "false"
@@ -163,8 +188,8 @@ jobs:
 
       # Forge's k3s API is only reachable on the node: fetch its kubeconfig
       # and tunnel 6443, as 33 - Forge - Deploy does.
-      - name: RPGKeeper — open the k3s API tunnel
-        if: ${{ inputs.action == 'rpgkeeper-uninstall' }}
+      - name: Helm uninstall — open the k3s API tunnel
+        if: ${{ inputs.action == 'helm-uninstall' }}
         run: |
           scp -o StrictHostKeyChecking=no -i ~/.ssh/haven_ed25519 \
             root@${{ steps.ssh.outputs.server_ip }}:/etc/rancher/k3s/k3s.yaml \
@@ -181,36 +206,54 @@ jobs:
           echo "::error::Forge Kubernetes API not reachable through the tunnel."
           exit 1
 
-      - name: RPGKeeper — uninstall
-        if: ${{ inputs.action == 'rpgkeeper-uninstall' }}
+      - name: Helm uninstall — uninstall the release
+        if: ${{ inputs.action == 'helm-uninstall' }}
         env:
           KUBECONFIG: /tmp/forge-kubeconfig.yaml
-          NS: gaming
-          KINDS: deployment,replicaset,pod,service,ingress,configmap,secret,pvc,certificate,job,cronjob
+          RELEASE: ${{ inputs.release }}
+          NS: ${{ inputs.namespace }}
+          KINDS: deployment,statefulset,daemonset,replicaset,pod,service,ingress,configmap,secret,pvc,certificate,job,cronjob
         run: |
           set -euo pipefail
 
-          list_rpgkeeper() {
-            kubectl get "$KINDS" -n "$NS" -o name | grep -E '/rpgkeeper' || true
+          # Objects Helm owns (annotation) or that carry the release's label.
+          labelled() {
+            kubectl get "$KINDS" -n "$NS" -o json | jq -r --arg r "$RELEASE" '
+              .items[]
+              | select(.metadata.annotations["meta.helm.sh/release-name"] == $r
+                       or .metadata.labels["app.kubernetes.io/instance"] == $r
+                       or .metadata.labels["release"] == $r)
+              | "\(.kind | ascii_downcase)/\(.metadata.name)"'
           }
 
           echo "=== Before ==="
           helm list -n "$NS"
-          echo "--- objects named rpgkeeper* in $NS"
-          list_rpgkeeper
-
-          if helm status rpgkeeper -n "$NS" >/dev/null 2>&1; then
-            echo "=== helm uninstall rpgkeeper -n $NS"
-            helm uninstall rpgkeeper -n "$NS" --wait --timeout 5m
-          else
-            echo "=== No Helm release 'rpgkeeper' in $NS: deleting the objects directly"
+          if ! helm status "$RELEASE" -n "$NS" >/dev/null 2>&1; then
+            echo "::error::No Helm release '$RELEASE' in namespace '$NS'."
+            exit 1
           fi
+          echo "--- objects of release $RELEASE"
+          labelled
 
-          # Helm keeps PVCs, and the cert-manager Certificate/TLS secret are
-          # not owned by the release.
-          LEFT=$(list_rpgkeeper)
+          # Leftovers Helm does not delete.
+          PVCS=$(kubectl get pvc -n "$NS" -o json | jq -r --arg r "$RELEASE" '
+            .items[]
+            | select(.metadata.labels["app.kubernetes.io/instance"] == $r
+                     or .metadata.labels["release"] == $r
+                     or .metadata.annotations["meta.helm.sh/release-name"] == $r)
+            | "pvc/\(.metadata.name)"')
+          TLS=$(kubectl get ingress -n "$NS" -o json | jq -r --arg r "$RELEASE" '
+            .items[]
+            | select(.metadata.annotations["meta.helm.sh/release-name"] == $r)
+            | .spec.tls[]?.secretName // empty
+            | "secret/\(.)"' | sort -u)
+
+          echo "=== helm uninstall $RELEASE -n $NS"
+          helm uninstall "$RELEASE" -n "$NS" --wait --timeout 5m
+
+          LEFT=$(printf '%s\n%s\n' "$PVCS" "$TLS" | sed '/^$/d' | sort -u)
           if [ -n "$LEFT" ]; then
-            echo "=== Deleting what is left"
+            echo "=== Deleting what Helm left (volumes, TLS secrets)"
             echo "$LEFT"
             echo "$LEFT" | xargs kubectl delete -n "$NS" --ignore-not-found --wait=true --timeout=5m
           fi
@@ -218,12 +261,18 @@ jobs:
           echo "=== After ==="
           helm list -n "$NS"
           kubectl get pods,pvc,ingress -n "$NS"
-          LEFT=$(list_rpgkeeper)
-          if [ -n "$LEFT" ]; then
-            echo "::error::Still present:"; echo "$LEFT"
+          REST=$(labelled)
+          if helm status "$RELEASE" -n "$NS" >/dev/null 2>&1 || [ -n "$REST" ]; then
+            echo "::error::Release '$RELEASE' or some of its objects are still present:"
+            echo "$REST"
             exit 1
           fi
-          echo "RPGKeeper is gone. The local-path provisioner deletes the released volume's folder."
+          OTHER=$(kubectl get "$KINDS" -n "$NS" -o name | grep -E "/${RELEASE}(-|$)" || true)
+          if [ -n "$OTHER" ]; then
+            echo "::warning::Objects named like '$RELEASE' remain but are not labelled with it (left alone; check by hand):"
+            echo "$OTHER"
+          fi
+          echo "Release '$RELEASE' is gone. The local-path provisioner deletes released volumes' folders."
 
       # ------------------------------------------------------------------
       # Cleanup — always remove temporary SSH rule
