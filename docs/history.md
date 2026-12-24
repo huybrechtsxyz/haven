@@ -9,6 +9,23 @@ Newest entries first.
 
 ---
 
+## 2026-12-24 — Portainer moves behind Authentik SSO
+
+**What**: Portainer now signs in through Authentik (Portainer CE's "Custom" OAuth provider), limited
+to the `admins` group. Before, it was deliberately left on local login + TOTP.
+
+**Why the old decision changed**: local login was kept so Portainer would stay usable when Authentik
+is down. Portainer itself covers that: with OAuth on, it still accepts the **initial admin
+account's** own password ("Use internal authentication"), and refuses every other user without OAuth
+(checked in the 2.45.6 source). The old docs also said CE has no OAuth; it does (the "Custom"
+provider).
+
+**How**: Authentik provider/application in the blueprint (`PORTAINER_SSO_CLIENT_SECRET`); the
+Portainer side is set once in its UI, see [portainer.md](services/portainer.md#authentication).
+To undo: sign in as the initial admin and switch Settings → Authentication back to Internal.
+
+---
+
 ## 2026-09-27 — RPGKeeper decommissioned
 
 **What**: RPGKeeper (self-hosted TTRPG campaign manager) was deployed to Forge's `gaming` namespace

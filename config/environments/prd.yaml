@@ -193,6 +193,16 @@ spec:
         type: urlsafe
         length: 48
 
+    # Application secrets — Portainer (OAuth via Authentik; the same value is
+    # typed once into Portainer's Settings -> Authentication -> OAuth)
+    - key: PORTAINER_SSO_CLIENT_SECRET
+      store: infisical
+      value: PORTAINER_SSO_CLIENT_SECRET
+      description: OAuth client secret for Portainer SSO via Authentik
+      generate:
+        type: urlsafe
+        length: 48
+
     # Application secrets — Gatus
     - key: GATUS_SSO_CLIENT_SECRET
       store: infisical

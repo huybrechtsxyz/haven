@@ -119,9 +119,11 @@ Not all services use Authentik SSO. SSO creates a dependency — if Authentik is
 | **FileBrowser** | Authentik SSO (OIDC)                            | Family-facing Storage Box browser — everyone needs direct file access                                                                   |
 | **Yuvomi**      | Authentik SSO (OIDC, OIDC-only, no local login) | Family organizer — tasks, calendar, shopping, meals, budget, documents                                                                  |
 | **pgAdmin**     | Authentik SSO (OIDC, native)                    | Admin tool — direct Postgres access, same trust tier as WUD (own built-in admin account is break-glass, not a fallback for regular use) |
-| **Portainer**   | Local credentials + TOTP MFA                    | Admin tool — must stay accessible if Authentik is down                                                                                  |
+| **Portainer**   | Authentik SSO (OAuth, admins only)              | Admin tool — the initial admin's own password + TOTP stays as break-glass when Authentik is down                                       |
 
-> ⚠️ **Do not configure SSO for Portainer.** If Authentik fails, Portainer is your recovery tool.
+> ⚠️ **Portainer break-glass.** With OAuth on, Portainer still accepts the **initial admin account's** password
+> ("Use internal authentication" on its login page). Keep that account, its password and TOTP seed in Bitwarden
+> cloud: it is how you get into Portainer when Authentik itself is down. See [portainer.md](portainer.md#authentication).
 
 ---
 
@@ -133,6 +135,7 @@ Full SSO configuration details live in each service's own doc. This table summar
 | ----------- | ------------------ | ------------------------------------ | ------------------------------------ | -------------------------------- |
 | Vaultwarden | `per_provider`     | OIDC                                 | `VAULTWARDEN_SSO_CLIENT_SECRET`      | [vaultwarden.md](vaultwarden.md) |
 | WUD         | `global`           | OIDC                                 | `WUD_SSO_CLIENT_SECRET`              | [wud.md](wud.md)                 |
+| Portainer   | `per_provider`     | OAuth (CE "Custom", set in its UI)   | `PORTAINER_SSO_CLIENT_SECRET`        | [portainer.md](portainer.md)     |
 | Immich      | `per_provider`     | OIDC (native)                        | `IMMICH_OAUTH_CLIENT_SECRET`         | [immich.md](immich.md)           |
 | Jellyfin    | `per_provider`     | OIDC (plugin)                        | `JELLYFIN_SSO_CLIENT_SECRET`         | [jellyfin.md](jellyfin.md)       |
 | Nextcloud   | `per_provider`     | OIDC (`user_oidc`)                   | `NEXTCLOUD_SSO_CLIENT_SECRET`        | [nextcloud.md](nextcloud.md)     |

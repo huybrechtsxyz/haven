@@ -68,7 +68,8 @@ Complete list of what goes in GitHub Secrets vs Infisical Cloud.
 | `AUTHENTIK_POSTGRESQL__PASSWORD`                                     | Password          | `token_urlsafe(48)` — Used for Authentik PostgreSQL database (double underscore — matches Authentik's own env var convention)                                                                                                                  |
 | `AUTHENTIK_SECRET_KEY`                                               | Secret Key        | `token_urlsafe(64)` — Used for Authentik session signing (86 chars)                                                                                                                                                                            |
 |                                                                      |                   |                                                                                                                                                                                                                                                |
-| **Portainer**                                                        |                   | No secrets — local admin auth by design (must stay reachable even if Authentik is down); see [hearth.md → Design decision](./hearth.md#design-decision--portainer-stays-on-local-auth-not-sso)                                                 |
+| **Portainer**                                                        |                   | No secrets of its own in the compose file — SSO secret below; see [portainer.md → Authentication](../services/portainer.md#authentication) |
+| `PORTAINER_SSO_CLIENT_SECRET`                                        | Secret            | Secret used for Portainer SSO (also typed into Portainer's OAuth settings once) |
 |                                                                      |                   |                                                                                                                                                                                                                                                |
 | **Wud**                                                              |                   |                                                                                                                                                                                                                                                |
 | `WUD_SSO_CLIENT_SECRET`                                              | Secret            | Secret used for Wud SSO                                                                                                                                                                                                                        |
@@ -245,7 +246,7 @@ Still store a copy of every generated value in Bitwarden as backup.
 
 #### Secrets for Portainer
 
-> **ACTION:** None — Portainer uses local admin auth by design (must stay reachable even if Authentik is down). No secrets to generate. See [hearth.md → Design decision](./hearth.md#design-decision--portainer-stays-on-local-auth-not-sso).
+> **ACTION:** generate `PORTAINER_SSO_CLIENT_SECRET` with `strata values set haven_deploy_prd --key PORTAINER_SSO_CLIENT_SECRET --generate`, then follow [portainer.md → Authentication](../services/portainer.md#authentication) to enter it in Portainer once.
 
 #### Secrets for Wud
 
