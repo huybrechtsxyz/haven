@@ -4,7 +4,25 @@
 project = "haven"
 author = "Vincent Huybrechts"
 copyright = "2026, Vincent Huybrechts"
-release = "1.0.0"
+
+
+def _haven_version() -> str:
+    """HAVEN_VERSION from ../VERSIONS.env; else the HAVEN_VERSION env var
+    (the docs Docker build only sees docs/, see Dockerfile); else "dev"."""
+    import os
+    from pathlib import Path
+
+    versions = Path(__file__).resolve().parent.parent / "VERSIONS.env"
+    if versions.is_file():
+        for line in versions.read_text(encoding="utf-8").splitlines():
+            key, sep, value = line.partition("=")
+            if sep and key.strip() == "HAVEN_VERSION":
+                return value.strip()
+    return os.environ.get("HAVEN_VERSION") or "dev"
+
+
+release = _haven_version()
+version = release
 
 extensions = [
     "myst_parser",          # Markdown (.md) support
