@@ -26,8 +26,10 @@ spec:
       environment:
         - key: TZ
           value: Europe/Brussels
+        # Must be scheme://host: since 2.45 Portainer refuses to start on a
+        # bare hostname ("invalid trusted origin: must be scheme://host").
         - key: TRUSTED_ORIGINS
-          value: portainer.huybrechts.xyz
+          value: https://portainer.huybrechts.xyz
       mounts:
         - name: data
           type: bind

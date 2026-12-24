@@ -41,8 +41,9 @@ spec:
         reviewed: 2026-09-08
       portainer:
         # 2.45.6 LTS: security fixes since 2.39.3 (Docker proxy auth bypass,
-        # WebSocket origin checks). TRUSTED_ORIGINS is set, so the 2.45.5
-        # console change does not apply. Hearth's Borg backup does not cover
+        # WebSocket origin checks). TRUSTED_ORIGINS must be scheme://host
+        # (https://portainer.huybrechts.xyz): a bare hostname stops 2.45 at
+        # startup. Hearth's Borg backup does not cover
         # Portainer: take Settings -> Backup Portainer before upgrading.
         version: portainer/portainer-ce:2.45.6-alpine
         reviewed: 2026-12-24
