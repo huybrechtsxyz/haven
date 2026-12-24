@@ -76,18 +76,15 @@ how Grimoire broke after the 2026-12-23 reboot.
 
 ## Phase 0 — Finish the work in progress (branch `reboot`)
 
-- [ ] **Grimoire — get it running again.** Since the 2026-12-23 reboot
-      the container fails to *start*: `make mountpoint "/library/books":
-      read-only file system`. `books/ttrpg` is mounted at `/library/books`
-      inside the read-only `ttrpg` mount, so `ttrpg/books` must exist as an
-      empty folder, and it had gone. `forge-config.yml` now ensures it: run
-      `32 - Forge - Config`; the pod starts on its next retry (within
-      5 minutes). Then confirm with `35` `check`. It runs `latest`, so expect
-      the newest release's startup rules next: a real `SECRET_KEY` (Grimoire
-      1.6+ will not start without one; the chart sets none — Infisical secret
-      via `grimoire-secrets`), `WORKERS: "1"` (1.9.1), then pin
-      `hunterreadca/grimoire:1.12.1`. Deploy with `33`.
-      **One-way:** 1.11.0+ migrates its database on start.
+- [x] **Grimoire — running again (2026-12-24).** The container failed to
+      *start* after the reboot: `books/ttrpg` is mounted at `/library/books`
+      inside the read-only `ttrpg` mount, and the empty `ttrpg/books`
+      mountpoint folder had gone. `forge-config.yml` now ensures it. The
+      `latest` it pulled was 1.12.1, which started without a `SECRET_KEY`
+      change.
+- [ ] **Grimoire pin.** `hunterreadca/grimoire:1.12.1` (what already runs) and
+      `WORKERS: "1"` (1.9.1 note), committed. Deploy with `33`. Check: sign in
+      through Authentik, the library shows the TTRPG books and files.
 - [ ] **Firefly pins.** Already committed (`version-6.7.23`,
       `version-2.3.12`). Deploy with `33`. The next morning, check that a file
       dropped in `import/firefly` reached Firefly: that proves the auto-import

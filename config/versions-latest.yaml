@@ -107,7 +107,7 @@ spec:
 #   firefly-importer     fireflyiii/data-importer:version-2.3.12  v2.3.12 (web UI and the auto-import CronJob)
 #   firefly-postgres     postgres:16-alpine                   16.16; 19.0 newest, Firefly's supported range not confirmed
 #   foundryvtt           ghcr.io/felddy/foundryvtt:14         v14.371.1
-#   grimoire             hunterreadca/grimoire:latest         1.12.1 (hunter-read/grimoire; tags have no v prefix)
+#   grimoire             hunterreadca/grimoire:1.12.1         1.12.1 (hunter-read/grimoire; tags have no v prefix)
 #                                                        Since 1.6: will not start without a real SECRET_KEY
 #                                                        (the chart sets none). 1.9.1: WORKERS=1, OIDC roles
 #                                                        only from admin/gm/player groups. 1.11.0+: back up

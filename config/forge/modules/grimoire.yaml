@@ -11,11 +11,16 @@ spec:
     source_path: services/forge/grimoire
   kubernetes_namespace: documents
   configuration:
+    # Pinned (was `latest`, which pulled whatever was newest on every pod
+    # restart or reboot). Tags have no `v` prefix. Latest known:
+    # versions-latest.yaml. Releases from 1.11.0 migrate the database on
+    # start (one-way): back up DATA_PATH before a bump.
     image:
       repository: hunterreadca/grimoire
-      tag: latest
+      tag: "1.12.1"
     env:
-      WORKERS: "2"
+      # 1 since Grimoire 1.9.1 (its release notes: change WORKERS=2 to 1).
+      WORKERS: "1"
       BASE_URL: https://grimoire.huybrechts.xyz
       OPDS_ENABLED: "true"
       # SSO — Grimoire's own built-in OIDC client (OIDC_* env vars pin the
