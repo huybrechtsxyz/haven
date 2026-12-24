@@ -99,7 +99,8 @@ how Grimoire broke after the 2026-12-23 reboot.
 Small steps, no data migrations unless noted. Do these first: they close
 known security issues on internet-facing apps.
 
-- [ ] **Vaultwarden** `1.37.2-alpine` → `1.38.0-alpine` (Hearth image `vaultwarden`).
+- [x] **Vaultwarden** `1.37.2-alpine` → `1.38.0-alpine` (Hearth image `vaultwarden`).
+      Deployed with `23` and checked (2026-12-24).
       Needed by Bitwarden clients 2026.12.0+. Note:
       `ENFORCE_SINGLE_ORG_WITH_RESET_PW_POLICY` now defaults to `true`.
       Check: sign in from the web vault and a phone client.
