@@ -99,7 +99,8 @@ spec:
     # =========================================================================
     extraInitContainers:
       - name: install-sso-plugin
-        image: alpine:3.20
+        # 3.25.1 (2026-12-24): 3.20 reached end of life on 2026-04-01.
+        image: alpine:3.25.1
         command: ["sh", "-c"]
         args:
           - |

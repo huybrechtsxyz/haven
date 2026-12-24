@@ -117,8 +117,9 @@ known security issues on internet-facing apps.
       applied by `32 - Forge - Config` (2.39.7 → 2.45.6, checked 2026-12-24).
       SSO through Authentik (admins only) active and checked 2026-12-24;
       the initial admin's password is the break-glass login.
-- [ ] **Caddy** `2-alpine` → `2.11.9-alpine` (Hearth image `caddy`). Pins
+- [x] **Caddy** `2-alpine` → `2.11.9-alpine` (Hearth image `caddy`). Pins
       the floating tag. Check: every site still gets its certificate.
+      Deployed with `23` and checked (2026-12-24).
 - [ ] **Jellyfin init container** `alpine:3.20` (end of life 2026-04-01) →
       `alpine:3.25.1` (`config/forge/modules/jellyfin.yaml`,
       `extraInitContainers`).

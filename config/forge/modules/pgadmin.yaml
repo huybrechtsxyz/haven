@@ -13,7 +13,10 @@ spec:
   configuration:
     image:
       repository: dpage/pgadmin4
-      tag: "9.14"
+      # 9.20 (2026-12-24): security fixes since 9.14 (CVE-2026-7813..7819
+      # and later). Its config database migrates forward-only. Keep
+      # services/forge/pgadmin/values.yaml in step.
+      tag: "9.20"
     env:
       PGADMIN_DEFAULT_EMAIL: admin@huybrechts.xyz
       # Real values injected by strata at deploy time — never written here.

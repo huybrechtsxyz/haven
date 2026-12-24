@@ -4,8 +4,9 @@ image:
   repository: dpage/pgadmin4
   # Pinned per pgAdmin's own docs (never use :latest — the config database,
   # pgadmin4.db, migrates forward-only and destructively across versions).
-  # Verified against https://hub.docker.com/r/dpage/pgadmin4/tags 2026-09-27.
-  tag: "9.14"
+  # The module (config/forge/modules/pgadmin.yaml) sets the tag; keep this
+  # default in step. 9.20 since 2026-12-24.
+  tag: "9.20"
 
 # PGADMIN_OAUTH2_CLIENT_SECRET isn't a container env var (pgAdmin reads it
 # from config_local.py, not the environment) — it's read out of here by
