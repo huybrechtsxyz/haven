@@ -18,9 +18,15 @@
 # up as a ghost entry, or a new External Storage mount (Media/Books) showing
 # empty until scanned.
 #
-# These are all read/rescan/cleanup-orphaned-entries operations — safe by
-# design (no destructive "type RESTORE" confirmation gate needed, unlike
-# restore-forge.yml, which actually overwrites live data).
+# The nextcloud-* actions are read/rescan/cleanup-orphaned-entries
+# operations: safe by design, no confirmation needed.
+#
+# rpgkeeper-uninstall is the exception: it removes the RPGKeeper app that
+# was decommissioned on 2026-09-27 but whose Helm release was never
+# uninstalled (strata deploys what is configured; it does not remove what is
+# no longer listed). It deletes the rpgkeeper-data volume, so it only runs
+# when `confirm` is UNINSTALL. It touches nothing in `gaming` whose name
+# does not start with "rpgkeeper" (FoundryVTT stays).
 # ==============================================================================
 
 name: 36 - Forge - Operations
@@ -39,6 +45,12 @@ on:
           - nextcloud-files-scan
           - nextcloud-files-cleanup
           - nextcloud-files-scan-and-cleanup
+          - rpgkeeper-uninstall
+      confirm:
+        description: "Destructive actions only (rpgkeeper-uninstall): type UNINSTALL"
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -74,6 +86,16 @@ jobs:
           fi
           if [ "${{ inputs.branch }}" != "${{ github.ref_name }}" ]; then
             echo "::error::Branch input '${{ inputs.branch }}' does not match the running branch '${{ github.ref_name }}'. Re-run from the correct branch."
+            exit 1
+          fi
+
+      - name: Require confirmation for destructive actions
+        if: ${{ inputs.action == 'rpgkeeper-uninstall' }}
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          if [ "$CONFIRM" != "UNINSTALL" ]; then
+            echo "::error::rpgkeeper-uninstall deletes the RPGKeeper app and its data volume. Re-run with confirm = UNINSTALL."
             exit 1
           fi
 
@@ -122,6 +144,86 @@ jobs:
           ssh -i ~/.ssh/haven_ed25519 -o StrictHostKeyChecking=no \
             root@${{ steps.ssh.outputs.server_ip }} \
             "kubectl exec -n documents deploy/nextcloud -c nextcloud -- php occ files:cleanup"
+
+      # ------------------------------------------------------------------
+      # RPGKeeper — uninstall the decommissioned app
+      # ------------------------------------------------------------------
+      # 1. Show what is left: Helm release and every object in `gaming`
+      #    whose name starts with "rpgkeeper".
+      # 2. helm uninstall, if the release still exists.
+      # 3. Delete whatever Helm did not own: the rpgkeeper-data PVC (Helm
+      #    keeps PVCs), the cert-manager Certificate and its TLS secret.
+      # 4. Show `gaming` afterwards: only FoundryVTT should remain.
+      - name: RPGKeeper — set up Helm
+        if: ${{ inputs.action == 'rpgkeeper-uninstall' }}
+        uses: ./.github/actions/setup-tools
+        with:
+          strata: "false"
+          helm: "true"
+
+      # Forge's k3s API is only reachable on the node: fetch its kubeconfig
+      # and tunnel 6443, as 33 - Forge - Deploy does.
+      - name: RPGKeeper — open the k3s API tunnel
+        if: ${{ inputs.action == 'rpgkeeper-uninstall' }}
+        run: |
+          scp -o StrictHostKeyChecking=no -i ~/.ssh/haven_ed25519 \
+            root@${{ steps.ssh.outputs.server_ip }}:/etc/rancher/k3s/k3s.yaml \
+            /tmp/forge-kubeconfig.yaml
+          chmod 600 /tmp/forge-kubeconfig.yaml
+          ssh -f -N -L 6443:127.0.0.1:6443 \
+            -o StrictHostKeyChecking=no -o ExitOnForwardFailure=yes \
+            -i ~/.ssh/haven_ed25519 root@${{ steps.ssh.outputs.server_ip }}
+          for attempt in $(seq 1 12); do
+            kubectl --kubeconfig /tmp/forge-kubeconfig.yaml --request-timeout=10s \
+              get --raw='/readyz' >/dev/null 2>&1 && exit 0
+            sleep 5
+          done
+          echo "::error::Forge Kubernetes API not reachable through the tunnel."
+          exit 1
+
+      - name: RPGKeeper — uninstall
+        if: ${{ inputs.action == 'rpgkeeper-uninstall' }}
+        env:
+          KUBECONFIG: /tmp/forge-kubeconfig.yaml
+          NS: gaming
+          KINDS: deployment,replicaset,pod,service,ingress,configmap,secret,pvc,certificate,job,cronjob
+        run: |
+          set -euo pipefail
+
+          list_rpgkeeper() {
+            kubectl get "$KINDS" -n "$NS" -o name | grep -E '/rpgkeeper' || true
+          }
+
+          echo "=== Before ==="
+          helm list -n "$NS"
+          echo "--- objects named rpgkeeper* in $NS"
+          list_rpgkeeper
+
+          if helm status rpgkeeper -n "$NS" >/dev/null 2>&1; then
+            echo "=== helm uninstall rpgkeeper -n $NS"
+            helm uninstall rpgkeeper -n "$NS" --wait --timeout 5m
+          else
+            echo "=== No Helm release 'rpgkeeper' in $NS: deleting the objects directly"
+          fi
+
+          # Helm keeps PVCs, and the cert-manager Certificate/TLS secret are
+          # not owned by the release.
+          LEFT=$(list_rpgkeeper)
+          if [ -n "$LEFT" ]; then
+            echo "=== Deleting what is left"
+            echo "$LEFT"
+            echo "$LEFT" | xargs kubectl delete -n "$NS" --ignore-not-found --wait=true --timeout=5m
+          fi
+
+          echo "=== After ==="
+          helm list -n "$NS"
+          kubectl get pods,pvc,ingress -n "$NS"
+          LEFT=$(list_rpgkeeper)
+          if [ -n "$LEFT" ]; then
+            echo "::error::Still present:"; echo "$LEFT"
+            exit 1
+          fi
+          echo "RPGKeeper is gone. The local-path provisioner deletes the released volume's folder."
 
       # ------------------------------------------------------------------
       # Cleanup — always remove temporary SSH rule
