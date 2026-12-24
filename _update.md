@@ -104,7 +104,8 @@ known security issues on internet-facing apps.
       Needed by Bitwarden clients 2026.12.0+. Note:
       `ENFORCE_SINGLE_ORG_WITH_RESET_PW_POLICY` now defaults to `true`.
       Check: sign in from the web vault and a phone client.
-- [ ] **FileBrowser** `gtstef/filebrowser:2.0.6-beta` → `2.1.1-stable`
+- [x] **FileBrowser** `gtstef/filebrowser:2.0.6-beta` → `2.1.1-stable`
+      Deployed with `33` and checked (2026-12-24).
       (`config/forge/modules/filebrowser.yaml`). Moves from a beta to the
       stable line, with security fixes. Read the 2.1 release notes for
       config changes before deploying. Check: sign in, browse both shares.
