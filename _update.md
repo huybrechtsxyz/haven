@@ -82,13 +82,12 @@ how Grimoire broke after the 2026-12-23 reboot.
       mountpoint folder had gone. `forge-config.yml` now ensures it. The
       `latest` it pulled was 1.12.1, which started without a `SECRET_KEY`
       change.
-- [ ] **Grimoire pin.** `hunterreadca/grimoire:1.12.1` (what already runs) and
-      `WORKERS: "1"` (1.9.1 note), committed. Deploy with `33`. Check: sign in
-      through Authentik, the library shows the TTRPG books and files.
-- [ ] **Firefly pins.** Already committed (`version-6.7.23`,
-      `version-2.3.12`). Deploy with `33`. The next morning, check that a file
-      dropped in `import/firefly` reached Firefly: that proves the auto-import
-      CronJob runs on the normal importer image.
+- [x] **Grimoire pin (2026-12-24).** `hunterreadca/grimoire:1.12.1` and
+      `WORKERS: "1"` (1.9.1 note), deployed with `33`; runs 1.12.1.
+- [ ] **Firefly pins.** `version-6.7.23` deployed with `33` and running
+      (2026-12-24), importer `version-2.3.12` with it. Left: the next morning,
+      check that a file dropped in `import/firefly` reached Firefly: that
+      proves the 04:00 auto-import CronJob runs on the normal importer image.
 - [x] **k3s version.** k3s `v1.36.3+k3s1`, Traefik 3.7.8, CoreDNS 1.14.6,
       containerd 2.3.2 (2026-12-24 `check`). Current; see Phase 3.
 - [ ] **PR `reboot` into `main`.**
