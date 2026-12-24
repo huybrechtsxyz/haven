@@ -76,20 +76,24 @@ how Grimoire broke after the 2026-12-23 reboot.
 
 ## Phase 0 — Finish the work in progress (branch `reboot`)
 
-- [ ] **Grimoire — get it running again.** Run `35 - Forge - Maintenance`
-      with `check`; read the pod diagnostics. Expected cause: Grimoire 1.6+
-      refuses to start without a real `SECRET_KEY`, and the chart sets none.
-      Fix: add a `GRIMOIRE_SECRET_KEY` secret in Infisical
-      (`openssl rand -hex 32`), pass it through `grimoire-secrets` and the
-      deployment's env, set `WORKERS: "1"` (1.9.1 note), and pin
+- [ ] **Grimoire — get it running again.** Since the 2026-12-23 reboot
+      the container fails to *start* (`StartError`, exit 128, no logs): the
+      runtime cannot create the process, so it is a mount, user or entrypoint
+      problem, not the app. Suspect: `/library/books` is mounted inside the
+      read-only `/library`, and newer images use `/app/library` and
+      `/app/data`. Run `35` with `check` and read the termination message in
+      the pod diagnostics, then fix the mounts. Once it starts, the release
+      notes still apply: a real `SECRET_KEY` (Grimoire 1.6+ will not start
+      without one; the chart sets none — Infisical secret via
+      `grimoire-secrets`), `WORKERS: "1"` (1.9.1), and pin
       `hunterreadca/grimoire:1.12.1`. Deploy with `33`.
       **One-way:** 1.11.0+ migrates its database on start.
 - [ ] **Firefly pins.** Already committed (`version-6.7.23`,
       `version-2.3.12`). Deploy with `33`. The next morning, check that a file
       dropped in `import/firefly` reached Firefly: that proves the auto-import
       CronJob runs on the normal importer image.
-- [ ] **k3s version.** The same `check` run prints the k3s, Traefik and
-      CoreDNS versions. Write them into Phase 3.
+- [x] **k3s version.** k3s `v1.36.3+k3s1`, Traefik 3.7.8, CoreDNS 1.14.6,
+      containerd 2.3.2 (2026-12-24 `check`). Current; see Phase 3.
 - [ ] **PR `reboot` into `main`.**
 
 ---
@@ -117,9 +121,10 @@ known security issues on internet-facing apps.
       `extraInitContainers`).
 - [ ] **pgAdmin** `dpage/pgadmin4:9.14` → `9.20`
       (`config/forge/modules/pgadmin.yaml`). Supports PostgreSQL 15–19.
-- [ ] **Nextcloud scan cron** `alpine/kubectl:1.37.0` → `1.38.0`
-      (`config/forge/modules/nextcloud-scan-cron.yaml`). Keep kubectl within
-      one minor of the k3s version (Phase 3).
+- [ ] **Nextcloud scan cron** `alpine/kubectl:1.37.0` → a `1.36.x` or
+      `1.37.x` tag (`config/forge/modules/nextcloud-scan-cron.yaml`). kubectl
+      supports one minor either side of the cluster (k3s 1.36), so 1.38 would
+      be out of range until k3s moves to 1.37.
 - [ ] **PostgreSQL / Redis patch pins** (same major, no migration):
       - [ ] Authentik `db` `postgres:16-alpine` → `16.16-alpine` (Hearth image `db`)
       - [ ] `firefly-postgres` `postgres:16-alpine` → `16.16-alpine`
@@ -163,11 +168,13 @@ quiet moment: while it is down, nobody can sign in anywhere.
 
 ### k3s (with Traefik, CoreDNS, local-path-provisioner, metrics-server)
 
-k3s was installed unpinned and has never been upgraded. Kubernetes supports
-each minor for about 14 months, so it is probably out of support.
+k3s is installed unpinned. On 2026-12-24 Forge ran k3s `v1.36.3+k3s1` with
+Traefik 3.7.8 (v3, so the v2 → v3 move is behind us), CoreDNS 1.14.6,
+local-path-provisioner v0.0.36, metrics-server v0.9.0 and containerd 2.3.2:
+current. The risk is not age but drift: a rerun of the installer takes the
+newest release, unannounced. Pin it, then upgrade on purpose.
 
-- [ ] **Current version:** _fill in from the Phase 0 `check` run_
-      (k3s `v1.xx.x+k3s1`, Traefik `x.y`, CoreDNS `x.y`).
+- [x] **Current version:** k3s `v1.36.3+k3s1` (see above).
 - [ ] **Pin it.** Add `K3S_VERSION=<current>` to `VERSIONS.env` and pass
       `INSTALL_K3S_VERSION` in both installer calls in
       `deploy/ansible-forge/forge-init.yml` (the first install and the
@@ -181,9 +188,9 @@ each minor for about 14 months, so it is probably out of support.
       action, check, repeat until current. At each step:
       - read the k3s release notes for that minor (bundled Traefik and
         CoreDNS versions, removed flags);
-      - when the bundled Traefik changes major (v2 → v3), check the
-        `HelmChartConfig` that forge-init writes for Traefik, and the
-        `traefik.io` middlewares the Forge charts use (forward auth);
+      - when the bundled Traefik changes major, check the `HelmChartConfig`
+        that forge-init writes for Traefik, and the `traefik.io` middlewares
+        the Forge charts use (forward auth);
       - bump `alpine/kubectl` in `nextcloud-scan-cron` to the same minor.
 
 ### cert-manager
