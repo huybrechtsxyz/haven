@@ -10,9 +10,8 @@
 # at least once (VPS exists and is initialised). Pair with
 # deploy-forge-config.yml for routine LAN-routing drift correction.
 #
-# Which Forge namespaces/services actually get deployed is controlled by
-# config/stack/workspace.yaml's spec.namespaces list — see the comments there
-# for the step-by-step activation order (system -> immich/media -> documents).
+# Which Forge namespaces get deployed, and in which order, is the
+# `applications_forge` step's `namespaces` list in config/workspace.yaml.
 # ==============================================================================
 
 name: 33 - Forge - Deploy
@@ -35,7 +34,7 @@ permissions:
 env:
   STRATA_OUTPUT: json
   STRATA_WORK_PATH: ${{ github.workspace }}
-  DEPLOYMENT_FILE: "config/deployment.yaml"
+  DEPLOYMENT: haven_deploy_prd
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
 
 jobs:
@@ -84,17 +83,10 @@ jobs:
       # ------------------------------------------------------------------
       # Strata + Helm setup
       # ------------------------------------------------------------------
-      - name: Setup strata
-        uses: huybrechtsxyz/strata/.github/actions/setup-strata@v1.9.3
+      - name: Setup tools (VERSIONS.env)
+        uses: ./.github/actions/setup-tools
         with:
-          # See deploy-infra.yml for the full 1.9.3 bump rationale (ADR-0072
-          # breaking change, migrated config/configuration.yaml + deployment.yaml).
-          strata-version: "==1.9.3"
-        env:
-          UV_INDEX_STRATEGY: unsafe-best-match
-
-      - name: Setup Helm
-        uses: azure/setup-helm@v5
+          helm: "true"
 
       - name: Write deploy SSH private key
         if: ${{ inputs.dry_run != true }}
@@ -113,11 +105,13 @@ jobs:
       # (a fresh k3s install's default kubeconfig already points at
       # 'https://127.0.0.1:6443', so no rewriting is needed) and forward local
       # port 6443 to the same address on the far end of the SSH connection.
+      # Scoped to the deployment: only the documents it uses can fail the run
+      # (a stale pin in an unused version document is ci-build's job).
       - name: Validate deployment file
-        run: strata validate -f $DEPLOYMENT_FILE --deep
+        run: strata validate --deployment "$DEPLOYMENT" --strict
 
       - name: Build platform artifacts
-        run: strata build run --file $DEPLOYMENT_FILE
+        run: strata build run "$DEPLOYMENT"
 
       - name: Fetch k3s kubeconfig
         if: ${{ inputs.dry_run != true }}
@@ -169,37 +163,65 @@ jobs:
       # =========================================================================
       # Pre-flight safety net — clear any Helm release stuck in a 'pending-*'
       # state (install/upgrade/rollback) before deploying. This happens when a
-      # previous `helm upgrade --wait --atomic --timeout Nm` gets killed rather
-      # than exiting cleanly (e.g. a bad image tag causing ImagePullBackOff,
-      # --wait blocking until the timeout, then the process being force-killed
-      # instead of rolling back) — Helm then refuses to touch that release
-      # until it's cleared. Not specific to any one app; runs every deploy.
+      # previous `helm upgrade --wait --rollback-on-failure --timeout Nm` gets
+      # killed rather than exiting cleanly (e.g. a bad image tag causing
+      # ImagePullBackOff, the wait blocking until the timeout, then the process
+      # being force-killed instead of rolling back) — Helm then refuses to
+      # touch that release until it's cleared. Runs every deploy.
+      #
+      # pending-upgrade / pending-rollback: roll back to the previous revision,
+      # which keeps the app and its data. Never uninstall these: that deletes
+      # the whole app, including any PVC the chart itself defines (Nextcloud's
+      # Postgres, for one).
+      # pending-install: the first install never completed, so there is no
+      # revision to go back to and nothing live to lose — uninstall it.
       # =========================================================================
       - name: Clear any stuck Helm releases (pending-*)
         if: ${{ inputs.dry_run != true }}
         env:
           KUBECONFIG: /tmp/forge-kubeconfig.yaml
         run: |
+          set -euo pipefail
           helm list --all-namespaces --pending -o json | jq -c '.[]' | while read -r release; do
             name=$(echo "$release" | jq -r '.name')
             namespace=$(echo "$release" | jq -r '.namespace')
             status=$(echo "$release" | jq -r '.status')
-            echo "Found stuck release '$name' in namespace '$namespace' (status: $status) — uninstalling."
-            helm uninstall "$name" -n "$namespace"
+            case "$status" in
+              pending-install)
+                echo "Release '$name' in '$namespace' never finished installing (status: $status) — uninstalling."
+                helm uninstall "$name" -n "$namespace"
+                ;;
+              *)
+                echo "Release '$name' in '$namespace' is stuck (status: $status) — rolling back to the previous revision."
+                helm rollback "$name" -n "$namespace" --wait=watcher --timeout 5m
+                ;;
+            esac
           done
 
       - name: Deploy Forge Helm apps
         if: ${{ inputs.dry_run != true }}
         env:
+          # The deployment pins kube_context `default` — the context name in the
+          # k3s kubeconfig fetched above; strata stops if it is missing.
           KUBECONFIG: /tmp/forge-kubeconfig.yaml
-          # Which namespaces actually get deployed is controlled by
-          # config/stack/workspace.yaml's spec.namespaces list (pruned to one
-          # at a time for step-by-step activation), not by this stage.
+          # Which namespaces get deployed is the applications_forge step's
+          # `namespaces` list in config/workspace.yaml, not this workflow.
           INFISICAL_CLIENT_ID: ${{ secrets.INFISICAL_CLIENT_ID }}
           INFISICAL_CLIENT_SECRET: ${{ secrets.INFISICAL_CLIENT_SECRET }}
           INFISICAL_PROJECT_ID: ${{ vars.INFISICAL_PROJECT_ID }}
         run: |
-          strata deploy run --file $DEPLOYMENT_FILE --scope apps --stage applications_forge --force --verbose
+          strata deploy run "$DEPLOYMENT" --stage applications_forge --verbose
+
+      # strata's deploy report has no per-release detail, so list every
+      # release here: revision, last update, status and chart version show
+      # which ones this run changed (UPDATED = now) and that none is left
+      # failed or pending. Runs after a failed deploy too, for the same reason.
+      - name: List Helm releases
+        if: ${{ !cancelled() && inputs.dry_run != true }}
+        env:
+          KUBECONFIG: /tmp/forge-kubeconfig.yaml
+        run: |
+          helm list --all-namespaces --all
 
       # =========================================================================
       # Jellyfin SSO — (re-)register the Authentik OIDC provider with the
@@ -229,7 +251,7 @@ jobs:
           INFISICAL_PROJECT_ID: ${{ vars.INFISICAL_PROJECT_ID }}
         run: |
           set +e
-          VALUES=$(strata values get JELLYFIN_API_KEY JELLYFIN_SSO_CLIENT_SECRET -f $DEPLOYMENT_FILE --output json)
+          VALUES=$(strata values get "$DEPLOYMENT" JELLYFIN_API_KEY JELLYFIN_SSO_CLIENT_SECRET --output json)
           set -e
           JELLYFIN_API_KEY=$(echo "$VALUES" | jq -r '.data.results.JELLYFIN_API_KEY // empty')
           JELLYFIN_SSO_SECRET=$(echo "$VALUES" | jq -r '.data.results.JELLYFIN_SSO_CLIENT_SECRET // empty')
@@ -323,7 +345,7 @@ jobs:
             '{"spec":{"template":{"spec":{"hostAliases":[{"ip":"${{ steps.hearth_ip.outputs.ip }}","hostnames":["auth.huybrechts.xyz"]}]}}}}'
           set -e
 
-          VALUES=$(strata values get NEXTCLOUD_SSO_CLIENT_SECRET -f $DEPLOYMENT_FILE --output json)
+          VALUES=$(strata values get "$DEPLOYMENT" NEXTCLOUD_SSO_CLIENT_SECRET --output json)
           NEXTCLOUD_SSO_SECRET=$(echo "$VALUES" | jq -r '.data.results.NEXTCLOUD_SSO_CLIENT_SECRET // empty')
           if [ -z "$NEXTCLOUD_SSO_SECRET" ]; then
             echo "::warning::NEXTCLOUD_SSO_CLIENT_SECRET not resolvable — skipping Nextcloud SSO registration."
@@ -512,7 +534,7 @@ jobs:
           INFISICAL_PROJECT_ID: ${{ vars.INFISICAL_PROJECT_ID }}
         run: |
           set +e
-          VALUES=$(strata values get KAVITA_SSO_CLIENT_SECRET -f $DEPLOYMENT_FILE --output json)
+          VALUES=$(strata values get "$DEPLOYMENT" KAVITA_SSO_CLIENT_SECRET --output json)
           set -e
           KAVITA_SSO_SECRET=$(echo "$VALUES" | jq -r '.data.results.KAVITA_SSO_CLIENT_SECRET // empty')
           if [ -z "$KAVITA_SSO_SECRET" ]; then
@@ -562,7 +584,7 @@ jobs:
         env:
           KUBECONFIG: /tmp/forge-kubeconfig.yaml
         run: |
-          for ns in system immich media documents finance; do
+          for ns in system immich media documents finance gaming family; do
             echo "::group::Pods in namespace: $ns"
             kubectl get pods -n "$ns" -o wide 2>/dev/null || true
             echo "::endgroup::"

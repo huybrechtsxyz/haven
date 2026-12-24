@@ -1,0 +1,133 @@
+# ==============================================================================
+# Workflow: Hearth — Maintenance (OS updates and reboot)
+# ==============================================================================
+# Runs deploy/ansible-hearth/hearth-maintenance.yml against Hearth:
+#
+#   check           Report only: pending updates (how many are security),
+#                   whether a reboot is pending and which packages asked for
+#                   it, running kernel, uptime, disk, container status.
+#   upgrade         Install every pending update (Docker CE included), then
+#                   wait until every haven container is running and healthy.
+#                   Never reboots.
+#   upgrade-reboot  As upgrade, then reboot if Ubuntu says it is needed
+#                   (/var/run/reboot-required) and check the containers again.
+#
+# Why: unattended-upgrades installs security updates daily but never
+# reboots, so kernel/libc/systemd fixes wait for a manual reboot; and it
+# never updates Docker CE (not from the Ubuntu security origin).
+#
+# Needs no strata and no application secrets: only the Hetzner token (for the
+# temporary SSH rule) and the deploy SSH key.
+# ==============================================================================
+
+name: 25 - Hearth - Maintenance
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "Confirm branch to run from (must match the branch this workflow runs on)"
+        type: string
+        required: true
+      action:
+        description: "check = report only; upgrade = install updates; upgrade-reboot = install and reboot if needed"
+        type: choice
+        default: check
+        options:
+          - check
+          - upgrade
+          - upgrade-reboot
+
+permissions:
+  contents: read
+
+concurrency:
+  # Never two maintenance runs on Hearth at once (a reboot mid-upgrade).
+  group: hearth-maintenance
+  cancel-in-progress: false
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
+jobs:
+  hearth-maintenance:
+    name: Maintain Hearth
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 45
+
+    steps:
+      # ------------------------------------------------------------------
+      # Checkout
+      # ------------------------------------------------------------------
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      # ------------------------------------------------------------------
+      # Safety: block main branch runs
+      # ------------------------------------------------------------------
+      - name: Block run from main branch
+        run: |
+          if [ "${{ github.ref_name }}" = "main" ]; then
+            echo "::error::Running from 'main' is blocked. Use a feature branch."
+            exit 1
+          fi
+          if [ "${{ inputs.branch }}" = "main" ]; then
+            echo "::error::Branch input cannot be 'main'. Use a feature branch."
+            exit 1
+          fi
+          if [ "${{ inputs.branch }}" != "${{ github.ref_name }}" ]; then
+            echo "::error::Branch input '${{ inputs.branch }}' does not match the running branch '${{ github.ref_name }}'. Re-run from the correct branch."
+            exit 1
+          fi
+
+      # ------------------------------------------------------------------
+      # Network setup — get IP, open SSH on the Hearth firewall
+      # ------------------------------------------------------------------
+      - name: Open temporary SSH access
+        id: ssh
+        uses: ./.github/actions/hetzner-ssh-open
+        with:
+          hetzner_api_token: ${{ secrets.HETZNER_API_TOKEN }}
+          server_name: haven-platform-hearth
+          firewall_name: haven-platform-fw-hearth
+
+      # ------------------------------------------------------------------
+      # Ansible setup
+      # ------------------------------------------------------------------
+      - name: Setup tools (VERSIONS.env)
+        uses: ./.github/actions/setup-tools
+        with:
+          strata: "false"
+          ansible: "true"
+
+      - name: Write deploy SSH private key
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.HETZNER_PRIVATE_KEY }}" > ~/.ssh/haven_ed25519
+          chmod 600 ~/.ssh/haven_ed25519
+
+      # ------------------------------------------------------------------
+      # Maintenance
+      # ------------------------------------------------------------------
+      - name: Run hearth-maintenance playbook (${{ inputs.action }})
+        working-directory: deploy/ansible-hearth
+        run: |
+          ansible-playbook hearth-maintenance.yml \
+            -i "${{ steps.ssh.outputs.server_ip }}," \
+            --private-key ~/.ssh/haven_ed25519 \
+            -e maintenance_action=${{ inputs.action }}
+
+      # ------------------------------------------------------------------
+      # Cleanup — always remove the key and the temporary SSH rule
+      # ------------------------------------------------------------------
+      - name: Remove deploy SSH private key
+        if: ${{ always() }}
+        run: rm -f ~/.ssh/haven_ed25519
+
+      - name: Close temporary SSH access
+        if: ${{ always() }}
+        uses: ./.github/actions/hetzner-ssh-close
+        with:
+          hetzner_api_token: ${{ secrets.HETZNER_API_TOKEN }}
+          firewall_id: ${{ steps.ssh.outputs.firewall_id }}

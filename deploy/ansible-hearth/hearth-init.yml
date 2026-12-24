@@ -176,20 +176,31 @@
     # Directory structure
     # =========================================================================
 
+    # Owners and modes must match hearth-config.yml's "Directory structure"
+    # tasks exactly: config enforces them on every run, so any difference
+    # here makes the two playbooks undo each other.
     - name: Create haven directory tree
       ansible.builtin.file:
         path: "{{ item }}"
         state: directory
         owner: "{{ haven_user }}"
         group: "{{ haven_group }}"
-        mode: "0750"
+        mode: "0755"
       loop:
         - "{{ haven_install_path }}"
         - "{{ haven_install_path }}/etc"
         - "{{ haven_install_path }}/var/data"
         - "{{ haven_install_path }}/var/logs"
-        - "{{ haven_install_path }}/var/certs"
-        - "{{ haven_install_path }}/.ssh"
+
+    # Caddy cert storage must be world-writable — Caddy runs as non-root
+    # and needs to write ACME certificates to this directory.
+    - name: Create Caddy cert storage dir (world-writable)
+      ansible.builtin.file:
+        path: "{{ haven_install_path }}/var/certs"
+        state: directory
+        owner: root
+        group: root
+        mode: "0777"
 
     - name: Set .ssh permissions
       ansible.builtin.file:

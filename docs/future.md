@@ -38,6 +38,23 @@ folder for those.
 - **[Nginx Proxy Manager](https://github.com/NginxProxyManager/nginx-proxy-manager)** — only relevant
   if Caddy ever becomes a bottleneck; low priority since Caddy already covers this.
 
+## Security & Privacy
+
+- **[AliasVault](https://github.com/aliasvault/aliasvault)** — end-to-end encrypted password manager
+  with a built-in **email alias generator and mail server**: each login can get its own unique
+  identity + email address, and mail to those aliases lands in AliasVault itself (no third-party
+  forwarding service like SimpleLogin/addy.io). Docker-based self-host, browser extensions and
+  iOS/Android apps.
+  - Overlaps heavily with **Vaultwarden** (already deployed) on the password-manager side — the
+    real draw is the alias/email feature, so it would be a "replace Vaultwarden" decision, not an
+    add-on. Running both means two vaults to keep in sync.
+  - Receiving alias mail needs an **MX record** on a haven domain and **inbound port 25** exposed on
+    the host — a new public surface that no current service needs. Check how that fits with Caddy
+    and the firewall rules before piloting.
+  - Lower-commitment alternative: keep Vaultwarden and use its built-in username generator with a
+    self-hosted **[addy.io](https://github.com/anonaddy/anonaddy)** or
+    **[SimpleLogin](https://github.com/simple-login/app)** for aliases (same mail-server caveat).
+
 ## Communication
 
 - **[Matrix (Synapse or Conduit)](https://github.com/element-hq/synapse)** + **[Element](https://github.com/element-hq/element-web)**

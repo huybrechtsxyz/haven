@@ -1,0 +1,509 @@
+{
+  "$defs": {
+    "NetworkDefinitionModel": {
+      "additionalProperties": false,
+      "description": "One virtual network: its address space, subnets and optional peerings. Each network is its own cloud resource, so its configuration, custom values and tags are set here; one document can hold several networks.\n\nRules:\n- A network gives `address_space`, `ipam`, or both.\n- Subnet names must be unique within the network.\n- Peering names must be unique within the network, and a network cannot peer with itself.\n- Subnets with a `cidr` must not overlap each other and must fit inside the network's address space. This is only checked when all the CIDRs involved are literals rather than tokens.\n- A subnet's `prefix_length` must fit inside at least one address space range: not shorter than the range's own prefix, and valid for its IP version. This is only checked when the address space is literal; without one, a subnet must not be larger than the `ipam.prefix_length` block.\n- All subnets together, fixed and sized, must not need more addresses than the address space holds. This is only checked when the address space is literal and of one IP version, or, without one, against the `ipam.prefix_length` block. A fixed subnet that is still a token is not counted.",
+      "properties": {
+        "name": {
+          "description": "Unique network name within the spec",
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "type": "string"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional description of the network"
+        },
+        "address_space": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "One or more CIDRs for this network's address space (literal or '${var:KEY}'/'${secret:KEY}'/'${feature:KEY}' Value bindings). Optional when `ipam` is given."
+        },
+        "ipam": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NetworkIpamModel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Which IPAM allocates this network's addresses, passed on to your provisioner code. Strata does not call the IPAM itself."
+        },
+        "subnets": {
+          "description": "The network's subnets. May be empty when every subnet is declared by the workloads that use the network.\n\nRules:\n- A subnet gives exactly one of `cidr` and `prefix_length`.",
+          "items": {
+            "$ref": "#/$defs/SubnetModel"
+          },
+          "type": "array"
+        },
+        "peerings": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/PeeringReferenceModel"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional peering references to other networks"
+        },
+        "configuration": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Free-form provisioner settings for this network, passed to Terraform as `strata.networks.<name>.networks.<network>.configuration`. Strata does not validate them."
+        },
+        "custom": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Free-form values for your own scripts and Terraform code, passed to Terraform as `strata.networks.<name>.networks.<network>.custom`. Strata does not interpret them."
+        },
+        "default_tags": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Baseline cloud tags for this network (for example `cost-center`, `environment`, `owner`), passed to Terraform as `strata.networks.<name>.networks.<network>.default_tags`. Not the same as `meta.tags`, which is a free-form list for documentation. Strata does not limit the number of tags, so stay within your cloud provider's limit."
+        },
+        "custom_tags": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Additional cloud tags on top of `default_tags`, for one-off needs."
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "NetworkIpamModel": {
+      "additionalProperties": false,
+      "description": "Which IPAM allocates this network's addresses. Strata does not call the IPAM: it passes these settings on to your provisioner code, which does.",
+      "properties": {
+        "type": {
+          "description": "Which IPAM, for example `azure-avnm`, `netbox`, `infoblox` or `phpipam`. A free name your provisioner code recognises; strata does not interpret it.",
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "type": "string"
+        },
+        "pool": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The IPAM pool or prefix to allocate from, for example a pool resource id. May contain '${var:KEY}'/'${secret:KEY}'/'${feature:KEY}' tokens, since the pool usually differs per environment."
+        },
+        "prefix_length": {
+          "anyOf": [
+            {
+              "maximum": 128,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The size the network asks the IPAM for, as a prefix length (`22` is a /22). Without a literal `address_space`, the network's subnets are checked against it: none larger, and not more addresses in total than it holds."
+        },
+        "configuration": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Free-form IPAM settings for your provisioner code, passed through as-is. Strata does not validate them."
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "type": "object"
+    },
+    "NetworkMetaModel": {
+      "additionalProperties": false,
+      "description": "Network metadata including name, annotations, labels, and tags.",
+      "properties": {
+        "name": {
+          "description": "Unique name for the network resource",
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "type": "string"
+        },
+        "annotations": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional annotations (key-value pairs for documentation)"
+        },
+        "labels": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional labels (key-value pairs for classification/filtering)"
+        },
+        "tags": {
+          "anyOf": [
+            {
+              "items": {},
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional list of tags for the network resource"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "NetworkSpecModel": {
+      "additionalProperties": false,
+      "description": "The networks declared by this document.\n\nRules:\n- Network names must be unique within the document.\n- Every peering `target` must name a network in the same document.\n- Peered networks must not have overlapping address spaces. This is only checked for literal CIDRs, and not for a network without `address_space`.",
+      "properties": {
+        "networks": {
+          "description": "List of network definitions (at least one required)\n\nRules:\n- A network gives `address_space`, `ipam`, or both.\n- Subnet names must be unique within the network.\n- Peering names must be unique within the network, and a network cannot peer with itself.\n- Subnets with a `cidr` must not overlap each other and must fit inside the network's address space. This is only checked when all the CIDRs involved are literals rather than tokens.\n- A subnet's `prefix_length` must fit inside at least one address space range: not shorter than the range's own prefix, and valid for its IP version. This is only checked when the address space is literal; without one, a subnet must not be larger than the `ipam.prefix_length` block.\n- All subnets together, fixed and sized, must not need more addresses than the address space holds. This is only checked when the address space is literal and of one IP version, or, without one, against the `ipam.prefix_length` block. A fixed subnet that is still a token is not counted.",
+          "items": {
+            "$ref": "#/$defs/NetworkDefinitionModel"
+          },
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "networks"
+      ],
+      "type": "object"
+    },
+    "PeeringReferenceModel": {
+      "additionalProperties": false,
+      "description": "Lightweight peering reference \u2014 name + target network only.",
+      "properties": {
+        "name": {
+          "description": "Unique peering name within the network",
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "type": "string"
+        },
+        "target": {
+          "description": "Name of the target network (must exist in same spec)",
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "target"
+      ],
+      "type": "object"
+    },
+    "PlatformKind": {
+      "description": "Enumeration of supported platform kinds.",
+      "enum": [
+        "solution",
+        "configuration",
+        "providerconfig",
+        "topologyconfig",
+        "attributeconfig",
+        "provider",
+        "resource",
+        "dns",
+        "network",
+        "firewall",
+        "module",
+        "namespace",
+        "workspace",
+        "integration",
+        "tenant",
+        "environment",
+        "deployment",
+        "version",
+        "artifact",
+        "asset",
+        "parameterset"
+      ],
+      "type": "string"
+    },
+    "PlatformVersion": {
+      "description": "Enumeration of supported platform versions.",
+      "enum": [
+        "strata.huybrechts.xyz/v2",
+        "strata.omp.com/v2"
+      ],
+      "type": "string"
+    },
+    "SubnetModel": {
+      "additionalProperties": false,
+      "description": "A subnet of a network: a `name` and either a fixed `cidr` (a literal CIDR such as `10.0.1.0/24`, or a string with value tokens such as `${var:KEY}`) or a `prefix_length`, when your provisioner code or an IPAM chooses the address at deploy.\n\nRules:\n- A subnet gives exactly one of `cidr` and `prefix_length`.",
+      "properties": {
+        "name": {
+          "description": "Unique subnet name within the network",
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "type": "string"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional description of the subnet"
+        },
+        "cidr": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A fixed address: a literal CIDR (e.g. '10.0.1.0/24'), or a string containing '${var:KEY}'/'${secret:KEY}'/'${feature:KEY}' tokens. Give either `cidr` or `prefix_length`."
+        },
+        "prefix_length": {
+          "anyOf": [
+            {
+              "maximum": 128,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The subnet's size as a prefix length (`27` is a /27), when the address is not written here but chosen at deploy by your provisioner code or an IPAM. Strata passes it on and never computes the address. Give either `cidr` or `prefix_length`."
+        },
+        "configuration": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Free-form provisioner settings for this subnet (for example delegations, service endpoints or a security group association), passed to Terraform as `strata.networks.<name>.networks.<network>.subnets.<subnet>.configuration`. Strata does not validate them."
+        },
+        "custom": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Free-form values for your own scripts and Terraform code, passed to Terraform as `strata.networks.<name>.networks.<network>.subnets.<subnet>.custom`. Strata does not interpret them."
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Virtual networks with their address spaces, subnets and peerings. A workspace uses it by listing the document in `networks`, and a workspace resource can be placed on one of its subnets.",
+  "properties": {
+    "apiVersion": {
+      "$ref": "#/$defs/PlatformVersion",
+      "default": "strata.huybrechts.xyz/v2",
+      "description": "API version for network configuration"
+    },
+    "kind": {
+      "$ref": "#/$defs/PlatformKind",
+      "default": "network",
+      "description": "Platform kind (always 'network')"
+    },
+    "meta": {
+      "$ref": "#/$defs/NetworkMetaModel",
+      "description": "Network metadata (name, annotations, labels, tags)"
+    },
+    "spec": {
+      "$ref": "#/$defs/NetworkSpecModel",
+      "description": "Network specification (network definitions)\n\nRules:\n- Network names must be unique within the document.\n- Every peering `target` must name a network in the same document.\n- Peered networks must not have overlapping address spaces. This is only checked for literal CIDRs, and not for a network without `address_space`."
+    }
+  },
+  "required": [
+    "meta",
+    "spec"
+  ],
+  "type": "object",
+  "examples": [
+    {
+      "apiVersion": "strata.huybrechts.xyz/v2",
+      "kind": "network",
+      "meta": {
+        "name": "main"
+      },
+      "spec": {
+        "networks": [
+          {
+            "name": "hub",
+            "address_space": [
+              "10.0.0.0/16"
+            ],
+            "subnets": [
+              {
+                "name": "default",
+                "cidr": "10.0.1.0/24"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "strata.huybrechts.xyz/v2",
+      "kind": "network",
+      "meta": {
+        "name": "main"
+      },
+      "spec": {
+        "networks": [
+          {
+            "name": "hub",
+            "address_space": [
+              "10.0.0.0/16"
+            ],
+            "subnets": [
+              {
+                "name": "app",
+                "cidr": "10.0.1.0/24"
+              },
+              {
+                "name": "data",
+                "cidr": "10.0.2.0/24"
+              },
+              {
+                "name": "aks-nodes",
+                "prefix_length": 25
+              }
+            ],
+            "peerings": [
+              {
+                "name": "hub-to-spoke",
+                "target": "spoke"
+              }
+            ],
+            "default_tags": {
+              "environment": "prd"
+            }
+          },
+          {
+            "name": "spoke",
+            "address_space": [
+              "10.1.0.0/16"
+            ],
+            "subnets": [
+              {
+                "name": "app",
+                "cidr": "10.1.1.0/24"
+              }
+            ]
+          },
+          {
+            "name": "workloads",
+            "ipam": {
+              "type": "azure-avnm",
+              "pool": "${var:ipam_pool_id}",
+              "prefix_length": 22
+            },
+            "subnets": [
+              {
+                "name": "app1",
+                "prefix_length": 27
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
