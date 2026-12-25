@@ -101,15 +101,17 @@ jobs:
       # if an invalid index is left (a concurrent rebuild that fails leaves
       # an invalid *_ccnew index). System catalogs cannot be rebuilt
       # concurrently: reindexdb skips them with a warning, which is expected.
-      # `docker compose exec` reads stdin by default: </dev/null keeps it from
-      # swallowing the rest of this script, which arrives on stdin.
+      # The container is haven-authentik-db-1: strata prefixes compose
+      # services with their module (authentik-db), so there is no `db`
+      # service. </dev/null keeps the exec from reading the rest of this
+      # script, which arrives on stdin.
       - name: PostgreSQL — reindex Authentik
         if: ${{ inputs.action == 'postgres-reindex' }}
         run: |
           ssh -i ~/.ssh/haven_ed25519 -o StrictHostKeyChecking=no \
             root@${{ steps.ssh.outputs.server_ip }} 'bash -s' <<'EOF'
           set -euo pipefail
-          pg() { docker compose --project-name haven -f /opt/haven/etc/docker-compose.yml exec -T db "$@" </dev/null; }
+          pg() { docker exec haven-authentik-db-1 "$@" </dev/null; }
           echo "=== authentik db: $(pg psql -U authentik -d postgres -Atc 'SHOW server_version')"
           pg reindexdb -U authentik --all --concurrently
           rc=0
