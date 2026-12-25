@@ -13,7 +13,7 @@ spec:
   configuration:
     image:
       repository: ghcr.io/felddy/foundryvtt
-      tag: "14"
+      tag: "14.371.2"
     env:
       FOUNDRY_HOSTNAME: foundry.huybrechts.xyz
       FOUNDRY_PROXY_SSL: "true"
