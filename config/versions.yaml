@@ -31,17 +31,19 @@ spec:
         reason: Redis 8 is a licensing and behaviour major bump (also carries RCE/OOB fixes); verify Authentik/Immich compatibility first.
         reviewed: 2026-09-08
       server:
-        # Back on 2026.5.2 (2026-12-25): 2026.8.7 refused to start with "Major
-        # version skips are not allowed ... from 2024.12.3", because the newest
-        # row of authentik_version_history says 2024.12.3. It stopped before
-        # migrating, so 2026.5.2 runs on the unchanged database. Find out why
-        # (26 - Hearth - Operations: authentik-version-history) before
-        # retrying 2026.8.7.
-        version: ghcr.io/goauthentik/server:2026.5.2
+        # Step 1 of 2 (2026-12-25): 2026.5.2 -> 2026.8.7 -> 2026.11.1. Upgrade
+        # one line at a time; each release migrates the database one way.
+        # 2026.8.7 first refused to start ("Major version skips are not
+        # allowed ... from 2024.12.3"): a 2024.12.3 image started once on
+        # 2026-06-06, after the 2026.5.2 install, and left the newest row of
+        # authentik_version_history. The schema was 2026.5.2 all along; 26 -
+        # Hearth - Operations authentik-version-history-fix adds a current
+        # 2026.5.2 row. Never deploy 2026.5.2 again once 2026.8.7 migrated.
+        version: ghcr.io/goauthentik/server:2026.8.7
         available: 2026.11.1
         reviewed: 2026-12-25
       worker:
-        version: ghcr.io/goauthentik/server:2026.5.2 # keep in sync with server
+        version: ghcr.io/goauthentik/server:2026.8.7 # keep in sync with server
         available: 2026.11.1
         reviewed: 2026-12-25
       # Hearth — other modules
