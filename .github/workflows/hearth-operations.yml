@@ -14,6 +14,10 @@
 #                     running). Run after a PostgreSQL minor update that asks
 #                     for a REINDEX, as 16.16 does. Forge's databases have the
 #                     same action in "36 - Forge - Operations".
+#   authentik-version-history
+#                     Read-only: the rows of authentik_version_history, which
+#                     authentik checks before migrating ("Major version skips
+#                     are not allowed"), and the newest Django migrations.
 #
 # Needs no strata and no application secrets: only the Hetzner token (for the
 # temporary SSH rule) and the deploy SSH key.
@@ -33,6 +37,7 @@ on:
         type: choice
         options:
           - postgres-reindex
+          - authentik-version-history
 
 permissions:
   contents: read
@@ -126,6 +131,34 @@ jobs:
           done
           echo "authentik db: done"
           exit $rc
+          EOF
+
+      # ------------------------------------------------------------------
+      # Authentik — version history (read-only)
+      # ------------------------------------------------------------------
+      # authentik refuses to migrate when the newest row (by timestamp) is
+      # more than one release line behind the image. Shows the rows by
+      # timestamp and by id (insert order), plus the last Django migrations
+      # applied, which tell what schema the database really has.
+      - name: Authentik — version history
+        if: ${{ inputs.action == 'authentik-version-history' }}
+        run: |
+          ssh -i ~/.ssh/haven_ed25519 -o StrictHostKeyChecking=no \
+            root@${{ steps.ssh.outputs.server_ip }} 'bash -s' <<'EOF'
+          set -euo pipefail
+          q() { docker exec haven-authentik-db-1 psql -U authentik -d authentik -c "$1" </dev/null; }
+          echo "=== Running containers"
+          docker ps --filter name=haven-authentik --format '{{.Names}}  {{.Image}}  {{.Status}}'
+          echo "=== authentik_version_history, newest by timestamp"
+          q "SELECT id, timestamp, version, build FROM authentik_version_history ORDER BY timestamp DESC LIMIT 15"
+          echo "=== authentik_version_history, newest by id (insert order)"
+          q "SELECT id, timestamp, version, build FROM authentik_version_history ORDER BY id DESC LIMIT 15"
+          echo "=== Rows per version"
+          q "SELECT version, count(*), min(timestamp), max(timestamp) FROM authentik_version_history GROUP BY version ORDER BY max(timestamp) DESC"
+          echo "=== Last Django migrations applied"
+          q "SELECT app, name, applied FROM django_migrations ORDER BY applied DESC LIMIT 15"
+          echo "=== Database server time"
+          q "SELECT now(), current_setting('TimeZone')"
           EOF
 
       # ------------------------------------------------------------------
