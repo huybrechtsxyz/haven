@@ -11,6 +11,12 @@
 #                   Never reboots.
 #   upgrade-reboot  As upgrade, then reboot if Ubuntu says it is needed
 #                   (/var/run/reboot-required) and check the containers again.
+#   postgres-reindex
+#                   Rebuild every index of Authentik's PostgreSQL (reindexdb
+#                   --all --concurrently; Authentik keeps running). Run after a
+#                   PostgreSQL minor update that asks for a REINDEX, as 16.16
+#                   does. No package updates. Forge's databases have the same
+#                   action in "36 - Forge - Operations".
 #
 # Why: unattended-upgrades installs security updates daily but never
 # reboots, so kernel/libc/systemd fixes wait for a manual reboot; and it
@@ -30,13 +36,14 @@ on:
         type: string
         required: true
       action:
-        description: "check = report only; upgrade = install updates; upgrade-reboot = install and reboot if needed"
+        description: "check = report only; upgrade = install updates; upgrade-reboot = install and reboot if needed; postgres-reindex = rebuild Authentik's database indexes"
         type: choice
         default: check
         options:
           - check
           - upgrade
           - upgrade-reboot
+          - postgres-reindex
 
 permissions:
   contents: read
@@ -96,6 +103,7 @@ jobs:
       # Ansible setup
       # ------------------------------------------------------------------
       - name: Setup tools (VERSIONS.env)
+        if: ${{ inputs.action != 'postgres-reindex' }}
         uses: ./.github/actions/setup-tools
         with:
           strata: "false"
@@ -111,12 +119,43 @@ jobs:
       # Maintenance
       # ------------------------------------------------------------------
       - name: Run hearth-maintenance playbook (${{ inputs.action }})
+        if: ${{ inputs.action != 'postgres-reindex' }}
         working-directory: deploy/ansible-hearth
         run: |
           ansible-playbook hearth-maintenance.yml \
             -i "${{ steps.ssh.outputs.server_ip }}," \
             --private-key ~/.ssh/haven_ed25519 \
             -e maintenance_action=${{ inputs.action }}
+
+      # ------------------------------------------------------------------
+      # PostgreSQL — rebuild every index of Authentik's database
+      # ------------------------------------------------------------------
+      # Show the server version, run reindexdb on every database, then fail
+      # if an invalid index is left (a concurrent rebuild that fails leaves
+      # an invalid *_ccnew index). System catalogs cannot be rebuilt
+      # concurrently: reindexdb skips them with a warning, which is expected.
+      - name: PostgreSQL — reindex Authentik
+        if: ${{ inputs.action == 'postgres-reindex' }}
+        run: |
+          ssh -i ~/.ssh/haven_ed25519 -o StrictHostKeyChecking=no \
+            root@${{ steps.ssh.outputs.server_ip }} 'bash -s' <<'EOF'
+          set -euo pipefail
+          pg() { docker compose --project-name haven -f /opt/haven/etc/docker-compose.yml exec -T db "$@" </dev/null; }
+          echo "=== authentik db: $(pg psql -U authentik -d postgres -Atc 'SHOW server_version')"
+          pg reindexdb -U authentik --all --concurrently
+          rc=0
+          for db in $(pg psql -U authentik -d postgres -Atc \
+              "SELECT datname FROM pg_database WHERE datallowconn"); do
+            bad=$(pg psql -U authentik -d "$db" -Atc \
+              "SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid")
+            if [ -n "$bad" ]; then
+              echo "::error::authentik database $db has invalid indexes: $bad"
+              rc=1
+            fi
+          done
+          echo "authentik db: done"
+          exit $rc
+          EOF
 
       # ------------------------------------------------------------------
       # Cleanup — always remove the key and the temporary SSH rule

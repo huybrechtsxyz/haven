@@ -13,7 +13,7 @@ spec:
   configuration:
     image:
       repository: postgres
-      tag: 16-alpine
+      tag: 16.16-alpine
     env:
       POSTGRES_USER: nextcloud
       POSTGRES_DB: nextcloud

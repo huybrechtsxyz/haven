@@ -120,20 +120,26 @@ known security issues on internet-facing apps.
 - [x] **Caddy** `2-alpine` → `2.11.9-alpine` (Hearth image `caddy`). Pins
       the floating tag. Check: every site still gets its certificate.
       Deployed with `23` and checked (2026-12-24).
-- [ ] **Jellyfin init container** `alpine:3.20` (end of life 2026-04-01) →
+- [x] **Jellyfin init container** `alpine:3.20` (end of life 2026-04-01) →
       `alpine:3.25.1` (`config/forge/modules/jellyfin.yaml`,
       `extraInitContainers`).
-- [ ] **pgAdmin** `dpage/pgadmin4:9.14` → `9.20`
+- [x] **pgAdmin** `dpage/pgadmin4:9.14` → `9.20`
       (`config/forge/modules/pgadmin.yaml`). Supports PostgreSQL 15–19.
-- [ ] **Nextcloud scan cron** `alpine/kubectl:1.37.0` → a `1.36.x` or
+- [x] **Nextcloud scan cron** `alpine/kubectl:1.37.0` → a `1.36.x` or
       `1.37.x` tag (`config/forge/modules/nextcloud-scan-cron.yaml`). kubectl
       supports one minor either side of the cluster (k3s 1.36), so 1.38 would
       be out of range until k3s moves to 1.37.
+      All three deployed with `33` and checked (2026-12-24); kubectl 1.36.8.
 - [ ] **PostgreSQL / Redis patch pins** (same major, no migration):
       - [ ] Authentik `db` `postgres:16-alpine` → `16.16-alpine` (Hearth image `db`)
       - [ ] `firefly-postgres` `postgres:16-alpine` → `16.16-alpine`
       - [ ] `nextcloud-postgres` `postgres:16-alpine` → `16.16-alpine`
       - [ ] `nextcloud-redis` `redis:7-alpine` → `7.4.12-alpine`
+      - [ ] Rebuild the indexes: `36` → `postgres-reindex` (Nextcloud,
+            Firefly) and `25` → `postgres-reindex` (Authentik). 16.16 fixes
+            index corruption bugs (bpchar B-tree, GIN, `gist_trgm_ops`, VACUUM)
+            and asks for a REINDEX. Forge's DBs ran an older cached 16.x
+            (`IfNotPresent`), so for them this is a real minor update.
 - [ ] **Pin the remaining floating Forge images** to their current release.
       Check each project's tag format before pinning, as Firefly uses
       `version-x.y.z`:

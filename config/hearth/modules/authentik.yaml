@@ -13,7 +13,7 @@ spec:
     source_path: services/hearth
   services:
     - name: db
-      image: docker.io/library/postgres:16-alpine
+      image: docker.io/library/postgres:16.16-alpine # keep in step with the db pin in config/versions.yaml
       restart: unless-stopped
       environment:
         - key: POSTGRES_DB

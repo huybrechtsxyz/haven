@@ -1,6 +1,6 @@
 image:
   repository: redis
-  tag: 7-alpine
+  tag: 7.4.12-alpine
 
 # Set by the module as `${secret:NEXTCLOUD_REDIS_PASSWORD}` — never a literal
 # value here.

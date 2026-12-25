@@ -13,7 +13,7 @@ spec:
   configuration:
     image:
       repository: redis
-      tag: 7-alpine
+      tag: 7.4.12-alpine
     # `${secret:...}` tokens are resolved at deploy time and handed to Helm
     # on stdin - never written to the build output or put on the command line.
     env:

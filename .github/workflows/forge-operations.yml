@@ -29,6 +29,13 @@
 # while a module of that name still exists, in kube-system (k3s's own
 # Traefik/CoreDNS charts) or without `confirm` = UNINSTALL. First used for
 # RPGKeeper (2026-12-24, see docs/history.md).
+#
+# postgres-reindex rebuilds every index of the Nextcloud and Firefly
+# databases (reindexdb --all --concurrently: the apps keep running). Run it
+# after a PostgreSQL minor update whose release notes ask for a REINDEX, as
+# 16.16 does. Immich's database is left out: it runs its own image
+# (VectorChord) and is not on that update path. Authentik's database is on
+# Hearth: "25 - Hearth - Maintenance" has the same action.
 # ==============================================================================
 
 name: 36 - Forge - Operations
@@ -48,6 +55,7 @@ on:
           - nextcloud-files-cleanup
           - nextcloud-files-scan-and-cleanup
           - helm-uninstall
+          - postgres-reindex
       release:
         description: "helm-uninstall only: Helm release name (= the retired strata module's name)"
         type: string
@@ -168,6 +176,41 @@ jobs:
           ssh -i ~/.ssh/haven_ed25519 -o StrictHostKeyChecking=no \
             root@${{ steps.ssh.outputs.server_ip }} \
             "kubectl exec -n documents deploy/nextcloud -c nextcloud -- php occ files:cleanup"
+
+      # ------------------------------------------------------------------
+      # PostgreSQL — rebuild every index
+      # ------------------------------------------------------------------
+      # Per database: show the server version, run reindexdb on every
+      # database of the server, then fail if an invalid index is left (a
+      # concurrent rebuild that fails leaves an invalid *_ccnew index).
+      # System catalogs cannot be rebuilt concurrently: reindexdb skips them
+      # with a warning, which is expected.
+      - name: PostgreSQL — reindex Nextcloud and Firefly
+        if: ${{ inputs.action == 'postgres-reindex' }}
+        run: |
+          ssh -i ~/.ssh/haven_ed25519 -o StrictHostKeyChecking=no \
+            root@${{ steps.ssh.outputs.server_ip }} 'bash -s' <<'EOF'
+          set -euo pipefail
+          rc=0
+          # <namespace>|<deployment>|<postgres user>, as in the Forge backup.
+          for target in "documents|nextcloud-postgres|nextcloud" "finance|firefly-postgres|firefly"; do
+            IFS='|' read -r ns deploy user <<< "$target"
+            pg() { kubectl exec -n "$ns" "deploy/$deploy" -- "$@" </dev/null; }
+            echo "=== $ns/$deploy: $(pg psql -U "$user" -d postgres -Atc 'SHOW server_version')"
+            pg reindexdb -U "$user" --all --concurrently
+            for db in $(pg psql -U "$user" -d postgres -Atc \
+                "SELECT datname FROM pg_database WHERE datallowconn"); do
+              bad=$(pg psql -U "$user" -d "$db" -Atc \
+                "SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid")
+              if [ -n "$bad" ]; then
+                echo "::error::$ns/$deploy database $db has invalid indexes: $bad"
+                rc=1
+              fi
+            done
+            echo "$ns/$deploy: done"
+          done
+          exit $rc
+          EOF
 
       # ------------------------------------------------------------------
       # Helm uninstall — remove a retired app

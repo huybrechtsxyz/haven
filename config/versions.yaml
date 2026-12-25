@@ -16,11 +16,14 @@ spec:
     images:
       # Hearth — authentik module
       db:
-        version: docker.io/library/postgres:16-alpine
+        # Pinned 2026-12-25 (was the floating 16-alpine). After a PostgreSQL
+        # minor update run "25 - Hearth - Maintenance" with postgres-reindex:
+        # 16.16 fixes index corruption bugs and asks for a REINDEX.
+        version: docker.io/library/postgres:16.16-alpine
         status: held
-        available: 18.6-alpine
+        available: 18.7-alpine
         reason: Postgres majors need pg_upgrade or a dump/restore; plan as its own migration task.
-        reviewed: 2026-09-08
+        reviewed: 2026-12-25
       redis:
         version: docker.io/library/redis:7-alpine
         status: held
