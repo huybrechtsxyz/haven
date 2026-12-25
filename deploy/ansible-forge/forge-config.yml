@@ -192,6 +192,43 @@
         - (portainer_agent_present.stdout | default('', true) | trim or '[]') | from_json != portainer_host_aliases
       changed_when: true
 
+    # Keep the Edge Agent on the same version as the Portainer server on
+    # Hearth (portainer_agent_image in vars/main.yml, in step with the
+    # portainer pin in config/versions.yaml). The install script pins the
+    # agent to the version it was written for and nothing updated it after,
+    # so this sets the image only when it differs: a routine run reports no
+    # change and the agent pod restarts only on a real version change.
+    - name: Read the Portainer Edge Agent image
+      ansible.builtin.command:
+        cmd: >-
+          kubectl get deployment portainer-agent -n portainer
+          -o jsonpath={.spec.template.spec.containers[0].image}
+      register: portainer_agent_image_current
+      failed_when: false
+      changed_when: false
+
+    - name: Set the Portainer Edge Agent image ({{ portainer_agent_image }})
+      ansible.builtin.command:
+        cmd: >
+          kubectl patch deployment portainer-agent -n portainer --type=json -p
+          '[{"op":"replace","path":"/spec/template/spec/containers/0/image","value":"{{ portainer_agent_image }}"}]'
+      when:
+        - portainer_agent_image_current.rc == 0
+        - portainer_agent_image_current.stdout | trim != portainer_agent_image
+      changed_when: true
+
+    - name: Wait for the Portainer Edge Agent rollout
+      ansible.builtin.command:
+        cmd: kubectl rollout status deployment/portainer-agent -n portainer --timeout=180s
+      changed_when: false
+      when: portainer_agent_image_current.rc == 0
+
+    - name: Show the Portainer Edge Agent image
+      ansible.builtin.debug:
+        msg: >-
+          Edge Agent image: {{ portainer_agent_image_current.stdout | default('not installed', true) }}
+          -> {{ portainer_agent_image if portainer_agent_image_current.rc == 0 else 'not installed' }}
+
     # =========================================================================
     # Storage Box shares must be mounted before anything below writes to them
     # =========================================================================
@@ -338,6 +375,23 @@
         - general
         - fiction
         - games
+
+    # Grimoire (grimoire.yaml): /mnt/haven-data-docs/ttrpg is mounted
+    # read-only at /library, and books/ttrpg at /library/books INSIDE it.
+    # The container runtime cannot create that inner mountpoint on a
+    # read-only mount, so ttrpg/books must already exist as an (empty)
+    # folder, or the pod fails to start (StartError, "make mountpoint
+    # /library/books: read-only file system" — seen 2026-12-24 after the
+    # folder had gone). It shows as an empty ttrpg/books folder in
+    # Nextcloud's "Haven" storage; do not delete it.
+    - name: Ensure Grimoire library folders and its books mountpoint exist
+      ansible.builtin.file:
+        path: /mnt/haven-data-docs/{{ item }}
+        state: directory
+      loop:
+        - ttrpg
+        - ttrpg/books # mountpoint for books/ttrpg, see above
+        - books/ttrpg
 
     # Remaining top-level folders mirroring the family's previous Google
     # Drive layout (Photos deliberately excluded — that's Immich's own

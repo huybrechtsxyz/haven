@@ -666,3 +666,65 @@
     - name: "Validate: Show Portainer data listing"
       ansible.builtin.debug:
         var: portainer_data.stdout_lines
+
+    # ----- Gate: every container running and stable -----
+    # The steps above only print container states, so a container stuck in a
+    # restart loop (Portainer 2.45.6 with a bare-hostname TRUSTED_ORIGINS,
+    # 2026-12-24) still gave a green deploy. This fails the run instead.
+    # A container counts as ready when it is running, its health check (if
+    # any) is not unhealthy or still starting, and it has been up for 20s:
+    # a crash loop never stays up that long, even when it is caught in the
+    # moment between two restarts. Retries give slow starters ~2 minutes.
+
+    - name: "Gate: every container is running and stable"
+      ansible.builtin.shell:
+        executable: /bin/bash
+        cmd: |
+          {% raw %}
+          set -o pipefail
+          ids=$(docker compose --project-name haven -f "$HAVEN_COMPOSE" ps -aq)
+          [ -n "$ids" ] || { echo "NOT READY: no containers in project haven"; exit 1; }
+          now=$(date +%s)
+          bad=0
+          while read -r name status health started; do
+            age=$(( now - $(date -d "$started" +%s) ))
+            if [ "$status" != running ] || [ "$health" = unhealthy ] \
+               || [ "$health" = starting ] || [ "$age" -lt 20 ]; then
+              echo "NOT READY ${name#/} status=$status health=$health up=${age}s"
+              bad=1
+            fi
+          done < <(docker inspect -f '{{.Name}} {{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} {{.State.StartedAt}}' $ids)
+          exit $bad
+          {% endraw %}
+      environment:
+        HAVEN_COMPOSE: "{{ haven_install_path }}/etc/docker-compose.yml"
+      register: container_gate
+      until: container_gate.rc == 0
+      retries: 12
+      delay: 10
+      changed_when: false
+      failed_when: false
+
+    - name: "Gate: logs of the containers that are not ready"
+      ansible.builtin.shell:
+        executable: /bin/bash
+        cmd: |
+          for name in {{ container_gate.stdout_lines | select('match', '^NOT READY ') | map('split', ' ') | map(attribute=2) | map('quote') | join(' ') }}; do
+            echo "--- $name"
+            docker inspect -f '{% raw %}restarts={{.RestartCount}} exit={{.State.ExitCode}} error={{.State.Error}}{% endraw %}' "$name" 2>&1
+            docker logs --tail 50 "$name" 2>&1
+          done
+      register: container_gate_logs
+      changed_when: false
+      failed_when: false
+      when: container_gate.rc != 0
+
+    - name: "Gate: show those logs"
+      ansible.builtin.debug:
+        var: container_gate_logs.stdout_lines
+      when: container_gate.rc != 0
+
+    - name: "Gate: fail the deploy when a container is not ready"
+      ansible.builtin.fail:
+        msg: "{{ container_gate.stdout_lines | join('; ') }}"
+      when: container_gate.rc != 0

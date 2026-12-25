@@ -16,6 +16,9 @@
 # reboots, so kernel/libc/systemd fixes wait for a manual reboot; and it
 # never updates Docker CE (not from the Ubuntu security origin).
 #
+# On-demand fixes (postgres-reindex, ...) are in hearth-operations.yml
+# ("26 - Hearth - Operations").
+#
 # Needs no strata and no application secrets: only the Hetzner token (for the
 # temporary SSH rule) and the deploy SSH key.
 # ==============================================================================

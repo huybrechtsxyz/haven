@@ -116,7 +116,7 @@
       ansible.builtin.debug:
         msg:
           - "Action: {{ maintenance_action }}"
-          - "Running kernel: {{ ansible_kernel }} — up {{ (ansible_uptime_seconds / 86400) | round(1) }} days"
+          - "Running kernel: {{ ansible_facts['kernel'] }} — up {{ (ansible_facts['uptime_seconds'] / 86400) | round(1) }} days"
           - >-
             Pending updates: {{ pending_updates.stdout_lines | length }}
             ({{ pending_updates.stdout_lines | select('search', '-security') | list | length }} from the security origin)
@@ -133,6 +133,28 @@
     - name: Report — disk usage
       ansible.builtin.debug:
         msg: "{{ disk_usage.stdout_lines }}"
+
+    # k3s is not an apt package, so nothing above upgrades it; it bundles
+    # Traefik, CoreDNS, local-path-provisioner and metrics-server, which move
+    # with it. Report what runs, to plan k3s upgrades (one minor at a time).
+    - name: Read the k3s and bundled component versions
+      ansible.builtin.shell: |
+        echo "k3s binary: $(k3s --version 2>&1 | head -n 1)"
+        echo "--- node (kubelet, OS, kernel, container runtime)"
+        kubectl get nodes --no-headers \
+          -o custom-columns='NAME:.metadata.name,KUBELET:.status.nodeInfo.kubeletVersion,OS:.status.nodeInfo.osImage,KERNEL:.status.nodeInfo.kernelVersion,RUNTIME:.status.nodeInfo.containerRuntimeVersion'
+        echo "--- kube-system deployments (bundled components)"
+        kubectl get deployments -n kube-system --no-headers \
+          -o custom-columns='NAME:.metadata.name,IMAGE:.spec.template.spec.containers[*].image'
+      args:
+        executable: /bin/bash
+      register: cluster_versions
+      changed_when: false
+      failed_when: false
+
+    - name: Report — k3s and bundled component versions
+      ansible.builtin.debug:
+        msg: "{{ cluster_versions.stdout_lines + (cluster_versions.stderr_lines | default([])) }}"
 
     # =========================================================================
     # Upgrade
@@ -222,7 +244,8 @@
         that:
           - node_status.rc == 0
           - (node_status.stdout_lines | length) > 0
-          - (node_status.stdout_lines | reject('search', ': Ready$') | list | length) == 0
+          # Quoted: unquoted, YAML reads the ': ' in the regex as a mapping key.
+          - "(node_status.stdout_lines | reject('search', ': Ready$') | list | length) == 0"
         fail_msg: "The Forge node is not Ready — see 'Report — node' above."
         quiet: true
 
@@ -249,6 +272,43 @@
         msg: "{{ pods_not_ready.stdout_lines }}"
       when: pods_not_ready.stdout_lines | default([]) | length > 0
 
+    # Why each pod is not ready, so a failed run can be diagnosed from the
+    # workflow log alone (there is no SSH access outside the workflows):
+    # per container its restarts and how it last ended, the pod's recent
+    # events (failed probes, pulls, mounts), and the tail of its logs — the
+    # previous container's too when it restarted. Reads only. Capped at the
+    # first 5 pods to keep the log readable.
+    - name: Diagnose the pods that are not ready
+      ansible.builtin.shell: |
+        ns={{ item.split(':')[0].split('/')[0] | quote }}
+        pod={{ item.split(':')[0].split('/')[1] | quote }}
+        echo "===== $ns/$pod"
+        echo "--- containers (restarts, last termination)"
+        kubectl get pod -n "$ns" "$pod" -o jsonpath='{range .status.containerStatuses[*]}{.name}: image={.image} digest={.imageID} ready={.ready} restarts={.restartCount} last={.lastState.terminated.reason} exit={.lastState.terminated.exitCode} at={.lastState.terminated.finishedAt}{"\n"}  waiting: {.state.waiting.reason} {.state.waiting.message}{"\n"}  last message: {.lastState.terminated.message}{"\n"}{end}'
+        echo "--- recent events"
+        kubectl get events -n "$ns" --field-selector involvedObject.name="$pod" --sort-by=.lastTimestamp | tail -n 15
+        echo "--- logs (current container, last 50 lines)"
+        kubectl logs -n "$ns" "$pod" --all-containers --prefix --tail=50
+        echo "--- logs (previous container, last 50 lines)"
+        kubectl logs -n "$ns" "$pod" --all-containers --prefix --tail=50 --previous 2>&1 || true
+      args:
+        executable: /bin/bash
+      loop: "{{ (pods_not_ready.stdout_lines | default([]) | select('search', '/') | list)[:5] }}"
+      loop_control:
+        label: "{{ item.split(':')[0] }}"
+      register: pod_diagnostics
+      changed_when: false
+      failed_when: false
+      when: pods_not_ready.stdout_lines | default([]) | length > 0
+
+    - name: Report — pod diagnostics
+      ansible.builtin.debug:
+        msg: "{{ item.stdout_lines + (item.stderr_lines | default([])) }}"
+      loop: "{{ pod_diagnostics.results | default([]) | selectattr('stdout_lines', 'defined') | list }}"
+      loop_control:
+        label: "{{ item.item.split(':')[0] }}"
+      when: pods_not_ready.stdout_lines | default([]) | length > 0
+
     - name: Fail if a pod is not ready
       ansible.builtin.assert:
         that:
@@ -257,9 +317,17 @@
         fail_msg: "Not every pod is ready — see 'Report — pods not ready' above."
         quiet: true
 
+    # Facts were gathered before the reboot, so read the kernel again.
+    - name: Read the running kernel
+      ansible.builtin.command: uname -r
+      register: kernel_after
+      changed_when: false
+      when: maintenance_action != 'check'
+
     - name: Report — after maintenance
       ansible.builtin.debug:
         msg:
+          - "Running kernel: {{ kernel_after.stdout }} (was {{ ansible_facts['kernel'] }})"
           - "Updates installed: {{ 'yes' if (apt_upgrade is changed) else 'no' }}"
           - "Rebooted: {{ 'yes' if (forge_reboot.rebooted | default(false)) else 'no' }}"
           - "Reboot still pending: {{ 'yes' if ((reboot_flag_after.stat.exists | default(false)) and not (forge_reboot.rebooted | default(false))) else 'no' }}"

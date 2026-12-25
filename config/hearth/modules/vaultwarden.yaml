@@ -13,14 +13,13 @@ spec:
     source_path: services/hearth
   services:
     - name: vaultwarden
-      # Pinned to 1.37.2 (2026-08-22) - 1.36.0 no longer syncs with Bitwarden
-      # clients v2026.8.0+ (iOS app, browser extensions); the 1.37.2 release
-      # notes state this explicitly: "This update is required for support
-      # with clients with version 2026.8.0+". See
+      # The tag is pinned in config/versions.yaml; keep this line in step.
+      # 1.38.0 (2026-12-24) is required by Bitwarden clients 2026.12.0+, as
+      # 1.37.2 was for 2026.8.0+: when a client update breaks sync, check
+      # the latest release notes first. See
       # https://github.com/dani-garcia/vaultwarden/discussions/7615 for the
-      # full client-compatibility writeup if a future client update breaks
-      # sync again.
-      image: vaultwarden/server:1.37.2-alpine
+      # client-compatibility writeup.
+      image: vaultwarden/server:1.38.0-alpine
       restart: unless-stopped
       environment:
         - key: SIGNUPS_ALLOWED

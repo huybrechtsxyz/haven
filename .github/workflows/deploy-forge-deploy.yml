@@ -216,12 +216,18 @@ jobs:
       # release here: revision, last update, status and chart version show
       # which ones this run changed (UPDATED = now) and that none is left
       # failed or pending. Runs after a failed deploy too, for the same reason.
+      # Helm 4 has no `helm list --all`: the plain list shows deployed and
+      # failed releases, `--pending` the stuck ones. Report only: it never
+      # fails the job (the deploy step above already decided that).
       - name: List Helm releases
         if: ${{ !cancelled() && inputs.dry_run != true }}
+        continue-on-error: true
         env:
           KUBECONFIG: /tmp/forge-kubeconfig.yaml
         run: |
-          helm list --all-namespaces --all
+          helm list --all-namespaces
+          echo "--- pending (stuck) releases — expected: none"
+          helm list --all-namespaces --pending
 
       # =========================================================================
       # Jellyfin SSO — (re-)register the Authentik OIDC provider with the

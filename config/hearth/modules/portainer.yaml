@@ -13,7 +13,8 @@ spec:
     source_path: services/hearth
   services:
     - name: portainer
-      image: portainer/portainer-ce:2.39.3-alpine
+      # The tag is pinned in config/versions.yaml; keep this line in step.
+      image: portainer/portainer-ce:2.45.6-alpine
       restart: unless-stopped
       command: ["--http-disabled"]
       # Edge tunnel port for Kubernetes/Docker Edge Agents (Forge) - NOT proxied
@@ -25,8 +26,10 @@ spec:
       environment:
         - key: TZ
           value: Europe/Brussels
+        # Must be scheme://host: since 2.45 Portainer refuses to start on a
+        # bare hostname ("invalid trusted origin: must be scheme://host").
         - key: TRUSTED_ORIGINS
-          value: portainer.huybrechts.xyz
+          value: https://portainer.huybrechts.xyz
       mounts:
         - name: data
           type: bind

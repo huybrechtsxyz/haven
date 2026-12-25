@@ -3,11 +3,10 @@
 # carries the non-secret knobs below.
 
 image:
-  # Verified by user against Docker Hub directly (2026-09-16): official
-  # alpine/kubectl image, tag 1.37.0 exists. Confirmed working, no further
-  # verification needed.
+  # The module (config/forge/modules/nextcloud-scan-cron.yaml) sets the tag;
+  # keep this default in step. On the cluster's minor (k3s 1.36).
   repository: alpine/kubectl
-  tag: "1.37.0"
+  tag: "1.36.8"
 
 # Standard cron syntax. Every 15 minutes is a reasonable default for "family
 # member uploads a file via FileBrowser, wants it to show up in Nextcloud

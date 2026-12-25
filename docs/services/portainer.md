@@ -12,11 +12,7 @@ Reachable at `https://portainer.huybrechts.xyz`, reverse-proxied by Caddy (`serv
 
 ## Initial Setup
 
-Portainer bootstraps its own local admin account on first launch — there is no cloud account or SSO involved. 
-
-Portainer stays on local auth, not SSO. Portainer is **intentionally not** wired through Authentik SSO. Portainer exists to check on and recover other containers (including Authentik itself), so it must stay reachable even when Authentik is down, misconfigured, or mid-upgrade, putting it behind the identity provider it may need to fix would defeat that purpose. Portainer uses its own local admin account instead (create it + enable MFA on first login).
-
-As a secondary consideration, Portainer CE (the free edition used here) doesn't support OAuth/OIDC at all. SSO would require upgrading to Portainer Business Edition (free up to 3 nodes / 5 users). Not a blocker either way, since local auth is the deliberate choice regardless of edition.
+Portainer bootstraps its own local admin account on first launch. That account stays the break-glass login after SSO is turned on (see [Authentication](#authentication)).
 
 ### Initial Admin Account Setup
 
@@ -29,7 +25,7 @@ As a secondary consideration, Portainer CE (the free edition used here) doesn't 
    - Confirm with a generated code
 4. Store the admin username, password, and TOTP seed/recovery code in **Bitwarden cloud** (not Vaultwarden)
 
-> **Local auth by design.** Portainer intentionally stays on local credentials + TOTP MFA instead of Authentik SSO — it's an admin tool that must remain accessible for diagnosing/recovering the platform even if Authentik itself is down.
+> **Keep this account.** It is the break-glass login once SSO is on: Portainer always accepts the initial admin's own password, so you can still get in when Authentik is down.
 
 ### Service Setup
 
@@ -38,9 +34,43 @@ As a secondary consideration, Portainer CE (the free edition used here) doesn't 
 3. Under **Stacks**, confirm the Compose stack is visible (read-only view unless Portainer itself manages the deploy — Haven deploys via the pipeline/Ansible, not through Portainer's stack editor)
 4. Optional: create additional restricted users/teams if more than one admin needs access, each with their own TOTP MFA
 
+## Authentication
+
+Since 2026-12-24 Portainer signs in through **Authentik SSO** (Portainer CE's "Custom" OAuth provider), limited to the Authentik `admins` group. Earlier it stayed on local login so it would remain usable if Authentik was down; that is still covered, see Break-glass below.
+
+**Authentik side** (declarative): the `Portainer` OAuth2 provider + `portainer` application in [authentik-blueprint.yaml.j2](../../deploy/ansible-hearth/templates/authentik-blueprint.yaml.j2), client secret `PORTAINER_SSO_CLIENT_SECRET` in Infisical, applied by `22 - Hearth - Config`.
+
+**Portainer side** (once, by hand: Portainer stores it in its own database, so redeploys don't change it and the Portainer backup includes it):
+
+1. Generate the secret: `strata values set haven_deploy_prd --key PORTAINER_SSO_CLIENT_SECRET --generate`, then run `22 - Hearth - Config` so Authentik gets the provider.
+2. Create your own Portainer user first (**Users → Add user**), named exactly as your Authentik **email**, and make it an administrator. Portainer CE cannot map Authentik groups to admin rights.
+3. **Settings → Authentication → OAuth → Custom**:
+
+   | Field | Value |
+   | --- | --- |
+   | Use SSO | on |
+   | Automatic user provisioning | **off** (only users you created can sign in) |
+   | Client ID | `portainer` |
+   | Client secret | `PORTAINER_SSO_CLIENT_SECRET` from Infisical |
+   | Authorization URL | `https://auth.huybrechts.xyz/application/o/authorize/` |
+   | Access token URL | `https://auth.huybrechts.xyz/application/o/token/` |
+   | Resource URL | `https://auth.huybrechts.xyz/application/o/userinfo/` |
+   | Redirect URL | `https://portainer.huybrechts.xyz` |
+   | Logout URL | `https://auth.huybrechts.xyz/application/o/portainer/end-session/` |
+   | User identifier | `email` |
+   | Scopes | `openid email profile` |
+
+4. Sign out, then **Login with OAuth**: Authentik, then back into Portainer as your email user with admin rights.
+
+**Break-glass (Authentik down):** on the login page choose **Use internal authentication** and sign in as the **initial admin account** with its password and TOTP. Portainer (2.45.6, `api/http/handler/auth/authenticate.go`) always accepts the initial admin's password with OAuth on; every other user is refused without OAuth. Keep that account and its credentials in Bitwarden cloud. To go back to local login for everyone, sign in that way and switch **Settings → Authentication** to **Internal**.
+
+The Forge Edge Agent is not affected: it authenticates with its own Edge key, not a browser login.
+
 ### Verification checklist
 
 - [ ] `https://portainer.huybrechts.xyz` loads and presents the login page (not the first-run setup wizard)
 - [ ] Admin login works with MFA prompt
 - [ ] Home dashboard lists all running Hearth containers
 - [ ] Credentials + TOTP recovery code stored in Bitwarden cloud
+- [ ] **Login with OAuth** signs in through Authentik as your email user, with admin rights
+- [ ] **Use internal authentication** still signs in the initial admin (break-glass)

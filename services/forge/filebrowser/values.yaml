@@ -2,17 +2,18 @@
 # config/forge/modules/filebrowser.yaml).
 image:
   repository: gtstef/filebrowser
-  # FileBrowser Quantum v2.0.0 line. Upstream README currently marks v2.0.0
-  # as "beta" (latest STABLE release is v1.5.6-stable) — this chart's
-  # config.yaml shape below matches v2's schema (confirmed 2026-09-11 from
-  # main branch's frontend/public/config.generated.yaml). Do NOT retag to a
-  # v1.x image without also rewriting templates/configmap.yaml — v1.x uses
-  # an older/deprecated flat config format that this chart does not emit.
+  # FileBrowser Quantum 2.x, stable line (2.1.1-stable, 2026-12-24). The
+  # module (config/forge/modules/filebrowser.yaml) sets the tag; keep this
+  # default in step. templates/configmap.yaml matches the 2.x schema
+  # (checked against 2.1.1-stable's frontend/public/config.generated.yaml).
+  # Do NOT retag to a v1.x image without also rewriting
+  # templates/configmap.yaml — v1.x uses an older flat config format that
+  # this chart does not emit.
   # CONFIRMED directly against Docker Hub's tag list (2026-09-14): tags here
   # have NO "v" prefix, unlike GitHub's release tags ("v2.0.6-beta" on
   # GitHub -> "2.0.6-beta" on Docker Hub). Two earlier guesses ("v2.0.5",
   # "v2.0.5-beta") both 404'd with ErrImagePull in real CI runs.
-  tag: 2.0.6-beta
+  tag: 2.1.1-stable
 
 # Credentials (FILEBROWSER_ADMIN_PASSWORD / FILEBROWSER_OIDC_CLIENT_ID /
 # FILEBROWSER_OIDC_CLIENT_SECRET) MUST be declared here as placeholders so

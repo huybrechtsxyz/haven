@@ -9,6 +9,23 @@ Newest entries first.
 
 ---
 
+## 2026-12-24 — Portainer moves behind Authentik SSO
+
+**What**: Portainer now signs in through Authentik (Portainer CE's "Custom" OAuth provider), limited
+to the `admins` group. Before, it was deliberately left on local login + TOTP.
+
+**Why the old decision changed**: local login was kept so Portainer would stay usable when Authentik
+is down. Portainer itself covers that: with OAuth on, it still accepts the **initial admin
+account's** own password ("Use internal authentication"), and refuses every other user without OAuth
+(checked in the 2.45.6 source). The old docs also said CE has no OAuth; it does (the "Custom"
+provider).
+
+**How**: Authentik provider/application in the blueprint (`PORTAINER_SSO_CLIENT_SECRET`); the
+Portainer side is set once in its UI, see [portainer.md](services/portainer.md#authentication).
+To undo: sign in as the initial admin and switch Settings → Authentication back to Internal.
+
+---
+
 ## 2026-09-27 — RPGKeeper decommissioned
 
 **What**: RPGKeeper (self-hosted TTRPG campaign manager) was deployed to Forge's `gaming` namespace
@@ -26,3 +43,11 @@ confirmed. FoundryVTT, added to the same namespace the same day, was unaffected 
 
 **Outcome**: the `gaming` namespace now hosts FoundryVTT only — see
 [foundryvtt.md](services/foundryvtt.md).
+
+**Follow-up (2026-12-24)**: the Helm release itself had never been uninstalled — strata deploys
+what is configured and does not remove what is no longer listed — so RPGKeeper kept running for
+three months, with its Authentik outpost Service and Ingress still in place. It was removed with the
+`36 - Forge - Operations` action now called `helm-uninstall`: `helm uninstall` (Deployment, Services,
+Ingresses, Certificate and the `rpgkeeper-data` volume), then the leftover `rpgkeeper-tls` secret.
+Lesson: decommissioning an app also needs a `helm uninstall` — run that `helm-uninstall` action after
+the module is removed.

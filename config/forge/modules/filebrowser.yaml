@@ -29,7 +29,10 @@ spec:
       # (e.g. GitHub "v2.0.6-beta" -> Docker Hub "2.0.6-beta"/"2.0.6-beta-slim").
       # Two earlier guesses ("v2.0.5", then "v2.0.5-beta") both 404'd in CI
       # with ErrImagePull before this was verified against the real registry.
-      tag: 2.0.6-beta
+      # 2.1.1-stable (2026-12-24): moved from the beta to the stable line,
+      # ~35 security fixes since 2.0.6-beta; config keys and FILEBROWSER_* env
+      # vars unchanged. Keep services/forge/filebrowser/values.yaml in step.
+      tag: 2.1.1-stable
 
     # FileBrowser Quantum supports supplying its admin password and OIDC client
     # id/secret via FILEBROWSER_ADMIN_PASSWORD / FILEBROWSER_OIDC_CLIENT_ID /

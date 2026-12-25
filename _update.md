@@ -1,0 +1,286 @@
+# Haven — update plan
+
+Step-by-step plan to bring every app and the system to the latest versions
+known on 2026-12-23.
+
+Two version files, two roles:
+
+- **`config/versions.yaml` (`prd`) is the active set:** what production runs.
+  Only this file is deployed.
+- **`config/versions-latest.yaml` (`prd-latest`) is the target set:** the new
+  versions we found, with the upgrade notes each one needs. No deployment
+  uses it.
+
+An update is always **find, then promote**: record a new version in
+`versions-latest.yaml`, then move it into `versions.yaml` one component at a
+time, deploying and checking after each. Forge images set in Helm values are
+the exception for now: a version pin cannot reach them, so their active
+version is the tag in `config/forge/modules/<module>.yaml`, and
+`versions-latest.yaml` tracks them in its reference table.
+
+Do the phases in order. Inside a phase, the steps are independent unless a
+step says otherwise. Tick each box when it is done.
+
+---
+
+## How to update, by kind
+
+Every update follows the same loop:
+
+1. **Find.** The target version and its upgrade notes are in
+   `config/versions-latest.yaml`. If it is not there yet, look it up and add
+   it there first (version, `reviewed` date, what the upgrade needs).
+2. **Branch.** Workflows refuse to run from `main`. Work on a branch, for
+   example `update-<component>`.
+3. **Backup.** Check that last night's Borg backup of that server succeeded
+   (Healthchecks ping, or `/var/log/haven-backup-*.log`). For a database
+   migration or a major version, make sure a backup exists from *after* the
+   last change of data.
+4. **Promote one component.** Copy its version from `versions-latest.yaml`
+   into `versions.yaml` (or into the module file for a Forge image — see the
+   table). Set `reviewed` to today, and drop `status: held` and `available`.
+   One component per deploy, so a failure has one cause. For a big jump, the
+   upgrade notes may name an intermediate version: promote that first.
+5. **Validate.** `strata validate --deployment haven_deploy_prd --strict`.
+6. **Deploy** with the workflow named below.
+7. **Check.** The app loads, Authentik sign-in works, the data is there, and
+   `25 - Hearth - Maintenance` or `35 - Forge - Maintenance` with `check` is
+   green.
+8. **Close the loop.** In `versions-latest.yaml`, update the `prd:` note (or
+   the `prd` column) so both files agree on what runs now.
+9. **PR** the branch into `main`.
+
+Where each kind of version lives:
+
+| Kind | Target (find) | Active (promote into) | Deploy with |
+| --- | --- | --- | --- |
+| Hearth image (authentik, caddy, portainer, vaultwarden, wud) | `versions-latest.yaml` → `pins.images.<service>` | `versions.yaml` → `pins.images.<service>` | `23 - Hearth - Deploy` |
+| Forge third-party chart (cert-manager, gatus, homarr, immich, jellyfin, nextcloud) | `versions-latest.yaml` → `pins.charts.<module>` | `versions.yaml` → `pins.charts.<module>` | `33 - Forge - Deploy` |
+| Forge image in Helm values | `versions-latest.yaml` → reference table | `config/forge/modules/<module>.yaml` → `configuration.image` | `33 - Forge - Deploy` |
+| Ubuntu and Docker packages | nothing to edit | `25` / `35` Maintenance, `upgrade-reboot` |
+| k3s (and the Traefik / CoreDNS it bundles) | not managed yet — see Phase 3 | manual for now |
+| Tools (strata, Terraform, Helm, Ansible) | `VERSIONS.env` | the next run of any workflow |
+
+**Rollback.** Put the previous version back and deploy again. That works for
+image-only changes. It does **not** work after a database migration: an app
+that migrated its database can only go back by restoring the backup
+(`24 - Hearth - Restore`, `34 - Forge - Restore`). Those steps are marked
+**One-way** below.
+
+**Pin, don't float.** Replace `latest` and bare major tags (`2-alpine`,
+`7-alpine`) with an exact version when you touch a component. A floating tag
+pulls a new release on every pod restart or reboot, without a deploy. That is
+how Grimoire broke after the 2026-12-23 reboot.
+
+---
+
+## Phase 0 — Finish the work in progress (branch `reboot`)
+
+- [x] **Grimoire — running again (2026-12-24).** The container failed to
+      *start* after the reboot: `books/ttrpg` is mounted at `/library/books`
+      inside the read-only `ttrpg` mount, and the empty `ttrpg/books`
+      mountpoint folder had gone. `forge-config.yml` now ensures it. The
+      `latest` it pulled was 1.12.1, which started without a `SECRET_KEY`
+      change.
+- [x] **Grimoire pin (2026-12-24).** `hunterreadca/grimoire:1.12.1` and
+      `WORKERS: "1"` (1.9.1 note), deployed with `33`; runs 1.12.1.
+- [ ] **Firefly pins.** `version-6.7.23` deployed with `33` and running
+      (2026-12-24), importer `version-2.3.12` with it. Left: the next morning,
+      check that a file dropped in `import/firefly` reached Firefly: that
+      proves the 04:00 auto-import CronJob runs on the normal importer image.
+- [x] **k3s version.** k3s `v1.36.3+k3s1`, Traefik 3.7.8, CoreDNS 1.14.6,
+      containerd 2.3.2 (2026-12-24 `check`). Current; see Phase 3.
+- [ ] **PR `reboot` into `main`.**
+
+---
+
+## Phase 1 — Security patches, low risk
+
+Small steps, no data migrations unless noted. Do these first: they close
+known security issues on internet-facing apps.
+
+- [x] **Vaultwarden** `1.37.2-alpine` → `1.38.0-alpine` (Hearth image `vaultwarden`).
+      Deployed with `23` and checked (2026-12-24).
+      Needed by Bitwarden clients 2026.12.0+. Note:
+      `ENFORCE_SINGLE_ORG_WITH_RESET_PW_POLICY` now defaults to `true`.
+      Check: sign in from the web vault and a phone client.
+- [x] **FileBrowser** `gtstef/filebrowser:2.0.6-beta` → `2.1.1-stable`
+      Deployed with `33` and checked (2026-12-24).
+      (`config/forge/modules/filebrowser.yaml`). Moves from a beta to the
+      stable line, with security fixes. Read the 2.1 release notes for
+      config changes before deploying. Check: sign in, browse both shares.
+- [x] **Portainer** `2.39.3-alpine` → `2.45.6-alpine` (Hearth image
+      `portainer`; 2.45 is the current LTS). Check: sign in with TOTP, the
+      Forge edge environment is connected. Server deployed 2026-12-24
+      (`TRUSTED_ORIGINS` needed a scheme). Then the Forge Edge Agent:
+      `portainer_agent_image` in `deploy/ansible-forge/vars/main.yml`,
+      applied by `32 - Forge - Config` (2.39.7 → 2.45.6, checked 2026-12-24).
+      SSO through Authentik (admins only) active and checked 2026-12-24;
+      the initial admin's password is the break-glass login.
+- [x] **Caddy** `2-alpine` → `2.11.9-alpine` (Hearth image `caddy`). Pins
+      the floating tag. Check: every site still gets its certificate.
+      Deployed with `23` and checked (2026-12-24).
+- [x] **Jellyfin init container** `alpine:3.20` (end of life 2026-04-01) →
+      `alpine:3.25.1` (`config/forge/modules/jellyfin.yaml`,
+      `extraInitContainers`).
+- [x] **pgAdmin** `dpage/pgadmin4:9.14` → `9.20`
+      (`config/forge/modules/pgadmin.yaml`). Supports PostgreSQL 15–19.
+- [x] **Nextcloud scan cron** `alpine/kubectl:1.37.0` → a `1.36.x` or
+      `1.37.x` tag (`config/forge/modules/nextcloud-scan-cron.yaml`). kubectl
+      supports one minor either side of the cluster (k3s 1.36), so 1.38 would
+      be out of range until k3s moves to 1.37.
+      All three deployed with `33` and checked (2026-12-24); kubectl 1.36.8.
+- [ ] **PostgreSQL / Redis patch pins** (same major, no migration):
+      - [ ] Authentik `db` `postgres:16-alpine` → `16.16-alpine` (Hearth image `db`)
+      - [ ] `firefly-postgres` `postgres:16-alpine` → `16.16-alpine`
+      - [ ] `nextcloud-postgres` `postgres:16-alpine` → `16.16-alpine`
+      - [ ] `nextcloud-redis` `redis:7-alpine` → `7.4.12-alpine`
+      - [ ] Rebuild the indexes: `36` → `postgres-reindex` (Nextcloud,
+            Firefly) and `26` → `postgres-reindex` (Authentik). 16.16 fixes
+            index corruption bugs (bpchar B-tree, GIN, `gist_trgm_ops`, VACUUM)
+            and asks for a REINDEX. Forge's DBs ran an older cached 16.x
+            (`IfNotPresent`), so for them this is a real minor update.
+- [ ] **Pin the remaining floating Forge images** to their current release.
+      Check each project's tag format before pinning, as Firefly uses
+      `version-x.y.z`:
+      - [ ] Kavita `lscr.io/linuxserver/kavita:latest` → `v0.9.2`
+      - [ ] FoundryVTT `ghcr.io/felddy/foundryvtt:14` → `v14.371.1`
+      - [ ] Yuvomi `ghcr.io/ulsklyc/yuvomi:sha-e69964d` → `v2.101.1`
+            (semver releases now exist; **API token scopes changed** — read
+            the release notes first)
+
+---
+
+## Phase 2 — Authentik (the front door)
+
+Authentik signs everyone in to every app, so it gets its own phase and a
+quiet moment: while it is down, nobody can sign in anywhere.
+
+- [ ] **Read the release notes** for every line between `2026.5` and
+      `2026.11` (2026.8, 2026.11). Upgrade through each line in order, not in
+      one jump: `2026.5.2` → latest `2026.8.x` → `2026.11.1`.
+- [ ] **Backup.** Confirm last night's Hearth backup holds the Authentik
+      database. **One-way:** each Authentik release migrates its database.
+- [ ] **Step 1:** `server` and `worker` → latest `2026.8.x` (Hearth images
+      `server` and `worker` — always the same version). Deploy `23`. Check:
+      sign in to Authentik, then to two apps through SSO.
+- [ ] **Step 2:** `server` and `worker` → `2026.11.1`. Deploy `23`. Same check.
+- [ ] **Remove Redis.** Authentik stopped using Redis in 2025.10. Remove the
+      `redis` service and `AUTHENTIK_REDIS__HOST` from the authentik module
+      and the `redis` pin from `config/versions.yaml`. Deploy `23`.
+- [ ] **Later, its own task:** PostgreSQL 16 → 17/18 for Authentik
+      (dump/restore). Authentik publishes no supported range; stay on 16
+      until one is confirmed.
+
+---
+
+## Phase 3 — System: k3s, cert-manager, Ubuntu
+
+### k3s (with Traefik, CoreDNS, local-path-provisioner, metrics-server)
+
+k3s is installed unpinned. On 2026-12-24 Forge ran k3s `v1.36.3+k3s1` with
+Traefik 3.7.8 (v3, so the v2 → v3 move is behind us), CoreDNS 1.14.6,
+local-path-provisioner v0.0.36, metrics-server v0.9.0 and containerd 2.3.2:
+current. The risk is not age but drift: a rerun of the installer takes the
+newest release, unannounced. Pin it, then upgrade on purpose.
+
+- [x] **Current version:** k3s `v1.36.3+k3s1` (see above).
+- [ ] **Pin it.** Add `K3S_VERSION=<current>` to `VERSIONS.env` and pass
+      `INSTALL_K3S_VERSION` in both installer calls in
+      `deploy/ansible-forge/forge-init.yml` (the first install and the
+      "re-run to enable Traefik" step), so a rerun can never jump versions.
+- [ ] **Add an upgrade action.** A `k3s-upgrade` action for
+      `35 - Forge - Maintenance` that re-runs the installer with
+      `INSTALL_K3S_VERSION=$K3S_VERSION`, then waits for the node, the mounts
+      and the pods (the checks the playbook already has).
+- [ ] **Upgrade one minor at a time** (Kubernetes does not support skipping
+      minors): set `K3S_VERSION` to the latest patch of the next minor, run the
+      action, check, repeat until current. At each step:
+      - read the k3s release notes for that minor (bundled Traefik and
+        CoreDNS versions, removed flags);
+      - when the bundled Traefik changes major, check the `HelmChartConfig`
+        that forge-init writes for Traefik, and the `traefik.io` middlewares
+        the Forge charts use (forward auth);
+      - bump `alpine/kubectl` in `nextcloud-scan-cron` to the same minor.
+
+### cert-manager
+
+- [ ] `v1.16.2` → `v1.21.4` (Forge chart `cert-manager`). v1.21 removes the
+      tokenrequest RBAC and renames the metrics port in the chart values:
+      review the chart's `values.yaml` diff first. Check: every Forge
+      certificate stays `Ready` (`kubectl get certificate -A`).
+- [ ] `v1.21.4` → `v1.22.0`. v1.22 makes ECDSA P-384 the default curve and
+      validates more strictly. Confirm the chart version in the registry first
+      (marked `unverified`).
+
+### Ubuntu 24.04 (both servers)
+
+- [ ] **Monthly:** `25 - Hearth - Maintenance` and `35 - Forge - Maintenance`
+      with `check`; run `upgrade-reboot` when a reboot is pending. Daily
+      security updates already install on their own, without reboots.
+- [ ] **Never** change `image: ubuntu-24.04` in `config/*/vm.yaml`:
+      Terraform would replace the server and wipe it. 24.04 is supported until
+      2029; an in-place move to 26.04 is optional and a separate project.
+
+---
+
+## Phase 4 — Major app migrations
+
+Each item is its own project: a branch, a fresh backup, a quiet moment, and
+time to restore if it goes wrong. All are **One-way**.
+
+- [ ] **Homarr** chart `8.29.0` → `8.47.1` (Homarr v2.17.1). Lowest risk of
+      this phase; review the chart `values.yaml` diff.
+- [ ] **Gatus** chart `1.0.0` → `1.5.0` (Gatus v5.34.0). Confirm the chart
+      in the `twin` index first (marked `unverified`). The build warns that
+      `persistence.storageClassName`, `ingress.ingressClassName` and
+      `config.*` are not in the chart's values: check they still take effect.
+- [ ] **Nextcloud** chart `9.2.6` → `9.4.7` (Nextcloud 34.0.3 → 35.0.4).
+      One major, which Nextcloud allows. PostgreSQL 16 is supported (14–18).
+      Disable third-party apps that do not support 35 first. Check: sign in
+      through SSO, the Haven / Media / Books external storages, the
+      `files:scan` cron. The build warns that `ingress.className/hosts/tls`
+      and `persistence.storageClass` are not chart values: check them here.
+- [ ] **Jellyfin** chart `3.2.0` → `3.7.0` (Jellyfin 10.11.11 → 12.4). No
+      rollback without a full restore. Remove third-party repository plugins
+      first, and **check that the SSO plugin (K0lin/jellyfin-plugin-sso)
+      supports 12.x** — sign-in depends on it.
+- [ ] **Immich** chart `0.13.1` → `0.14.0` (Immich v3.2.2 → v4.0.1). The
+      biggest one; follow https://immich.app/blog/v4-migration:
+      - [ ] `immich-postgres` → `ghcr.io/immich-app/postgres:19-vectorchord1.5.0-upgrade`,
+            deploy, then the same tag without `-upgrade`;
+      - [ ] `IMMICH_VERSION=v4` and a `/cache` mount;
+      - [ ] Redis → `valkey/valkey:9` (what v4 ships);
+      - [ ] drop the ML URLs from the module: the chart sets them now.
+- [ ] **WUD** `fmartinou/whats-up-docker:6.6.1` → `getwud/wud:9.11.0`. The
+      project was renamed: change the wud module's `image` (a pin can only
+      move the tag), then pin it. Label-defined exec hooks are blocked by
+      default now.
+- [ ] **Later, own tasks:** Nextcloud PostgreSQL 16 → 18, Firefly PostgreSQL
+      16 → newer (Firefly's supported range not confirmed), Redis 7 → 8.
+
+---
+
+## Phase 5 — Tools
+
+`VERSIONS.env` pins the CLIs the workflows install. Bump one, run
+`CI - Build` and a dry run of the workflows that use it:
+
+- [ ] **strata** — `STRATA_VERSION`, then `strata sln update` and commit the
+      regenerated skill and schemas.
+- [ ] **Terraform** — `TERRAFORM_VERSION`; then a `10 - Infra` plan, which
+      must show no changes.
+- [ ] **Helm** — `HELM_VERSION` (strata needs Helm 4).
+- [ ] **ansible-core** — `ANSIBLE_CORE_VERSION`; read the porting guide
+      (2.22 made broken conditionals errors; 2.24 stops injecting `ansible_*`
+      facts).
+
+---
+
+## Keep it current
+
+- Monthly: both maintenance workflows with `check`.
+- Quarterly: refresh `config/versions-latest.yaml` (latest version and the
+  upgrade notes per component), then pick the next steps from this file.
+- Firefly removes old `version-x.y.z` tags after about 6 months: bump its pins
+  at least that often.

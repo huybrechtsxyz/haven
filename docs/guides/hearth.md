@@ -124,7 +124,7 @@ All secrets referenced by `deploy-hearth-deploy.yml` are declared in [setup.md](
 
 ### Portainter setup
 
-Setup [Portainer](../services/portainer.md##initial-setup) to Create local admin account, configure MFA (local auth by design, not SSO).
+Setup [Portainer](../services/portainer.md#initial-setup): create the local admin account (it stays the break-glass login) and configure MFA, then turn on SSO as described in [portainer.md → Authentication](../services/portainer.md#authentication).
 
 ### Authentik setup
 

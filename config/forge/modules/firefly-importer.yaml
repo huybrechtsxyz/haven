@@ -16,13 +16,20 @@ spec:
     source_path: services/forge/firefly-importer
   kubernetes_namespace: finance
   configuration:
+    # Pinned (was `latest` / `latest-cli`, which pulled whatever was newest on
+    # every pod restart or reboot). version-x.y.z is Firefly's release tag
+    # scheme; old version tags are removed after about 6 months. Latest
+    # known: versions-latest.yaml.
     image:
       repository: fireflyiii/data-importer
-      tag: latest
+      tag: version-2.3.12
+    # The CronJob sets its own command (`php artisan importer:auto-import
+    # /import`, WEB_SERVER=false), so it runs on the same release image; no
+    # pinned "-cli" tag is published.
     cli:
       image:
         repository: fireflyiii/data-importer
-        tag: latest-cli
+        tag: version-2.3.12
     env:
       APP_ENV: production
       APP_DEBUG: "false"

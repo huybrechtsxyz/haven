@@ -18,9 +18,24 @@
 # up as a ghost entry, or a new External Storage mount (Media/Books) showing
 # empty until scanned.
 #
-# These are all read/rescan/cleanup-orphaned-entries operations — safe by
-# design (no destructive "type RESTORE" confirmation gate needed, unlike
-# restore-forge.yml, which actually overwrites live data).
+# The nextcloud-* actions are read/rescan/cleanup-orphaned-entries
+# operations: safe by design, no confirmation needed.
+#
+# helm-uninstall is the exception: it removes a retired app's Helm release
+# and the data it leaves behind. strata deploys what is configured; it does
+# not remove what is no longer listed, so retiring an app is two steps:
+# delete its module from config/forge (and its namespace document's list),
+# merge, then run this with the release and namespace. It refuses to run
+# while a module of that name still exists, in kube-system (k3s's own
+# Traefik/CoreDNS charts) or without `confirm` = UNINSTALL. First used for
+# RPGKeeper (2026-12-24, see docs/history.md).
+#
+# postgres-reindex rebuilds every index of the Nextcloud and Firefly
+# databases (reindexdb --all --concurrently: the apps keep running). Run it
+# after a PostgreSQL minor update whose release notes ask for a REINDEX, as
+# 16.16 does. Immich's database is left out: it runs its own image
+# (VectorChord) and is not on that update path. Authentik's database is on
+# Hearth: "26 - Hearth - Operations" has the same action.
 # ==============================================================================
 
 name: 36 - Forge - Operations
@@ -39,6 +54,23 @@ on:
           - nextcloud-files-scan
           - nextcloud-files-cleanup
           - nextcloud-files-scan-and-cleanup
+          - helm-uninstall
+          - postgres-reindex
+      release:
+        description: "helm-uninstall only: Helm release name (= the retired strata module's name)"
+        type: string
+        required: false
+        default: ""
+      namespace:
+        description: "helm-uninstall only: namespace of the release"
+        type: string
+        required: false
+        default: ""
+      confirm:
+        description: "Destructive actions only (helm-uninstall): type UNINSTALL"
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -76,6 +108,28 @@ jobs:
             echo "::error::Branch input '${{ inputs.branch }}' does not match the running branch '${{ github.ref_name }}'. Re-run from the correct branch."
             exit 1
           fi
+
+      # Runs before SSH opens, so a bad input never reaches Forge.
+      - name: Check helm-uninstall inputs
+        if: ${{ inputs.action == 'helm-uninstall' }}
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+          RELEASE: ${{ inputs.release }}
+          NS: ${{ inputs.namespace }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+          [ "$CONFIRM" = "UNINSTALL" ] \
+            || fail "helm-uninstall deletes an app and its data volumes. Re-run with confirm = UNINSTALL."
+          dns='^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+          [[ "$RELEASE" =~ $dns ]] || fail "release '$RELEASE' is not a valid Helm release name."
+          [[ "$NS" =~ $dns ]] || fail "namespace '$NS' is not a valid namespace name."
+          [ "$NS" != "kube-system" ] \
+            || fail "kube-system holds k3s's own charts (Traefik, CoreDNS): not uninstallable here."
+          if grep -lE "^  name: ['\"]?${RELEASE}['\"]?\s*$" config/forge/modules/*.yaml; then
+            fail "'$RELEASE' is still a strata module (file above): the next deploy would reinstall it. Remove the module first."
+          fi
+          echo "OK: will uninstall release '$RELEASE' in namespace '$NS'."
 
       # ------------------------------------------------------------------
       # Network setup — get IP, open SSH on Forge firewall
@@ -122,6 +176,146 @@ jobs:
           ssh -i ~/.ssh/haven_ed25519 -o StrictHostKeyChecking=no \
             root@${{ steps.ssh.outputs.server_ip }} \
             "kubectl exec -n documents deploy/nextcloud -c nextcloud -- php occ files:cleanup"
+
+      # ------------------------------------------------------------------
+      # PostgreSQL — rebuild every index
+      # ------------------------------------------------------------------
+      # Per database: show the server version, run reindexdb on every
+      # database of the server, then fail if an invalid index is left (a
+      # concurrent rebuild that fails leaves an invalid *_ccnew index).
+      # System catalogs cannot be rebuilt concurrently: reindexdb skips them
+      # with a warning, which is expected.
+      - name: PostgreSQL — reindex Nextcloud and Firefly
+        if: ${{ inputs.action == 'postgres-reindex' }}
+        run: |
+          ssh -i ~/.ssh/haven_ed25519 -o StrictHostKeyChecking=no \
+            root@${{ steps.ssh.outputs.server_ip }} 'bash -s' <<'EOF'
+          set -euo pipefail
+          rc=0
+          # <namespace>|<deployment>|<postgres user>, as in the Forge backup.
+          for target in "documents|nextcloud-postgres|nextcloud" "finance|firefly-postgres|firefly"; do
+            IFS='|' read -r ns deploy user <<< "$target"
+            pg() { kubectl exec -n "$ns" "deploy/$deploy" -- "$@" </dev/null; }
+            echo "=== $ns/$deploy: $(pg psql -U "$user" -d postgres -Atc 'SHOW server_version')"
+            pg reindexdb -U "$user" --all --concurrently
+            for db in $(pg psql -U "$user" -d postgres -Atc \
+                "SELECT datname FROM pg_database WHERE datallowconn"); do
+              bad=$(pg psql -U "$user" -d "$db" -Atc \
+                "SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid")
+              if [ -n "$bad" ]; then
+                echo "::error::$ns/$deploy database $db has invalid indexes: $bad"
+                rc=1
+              fi
+            done
+            echo "$ns/$deploy: done"
+          done
+          exit $rc
+          EOF
+
+      # ------------------------------------------------------------------
+      # Helm uninstall — remove a retired app
+      # ------------------------------------------------------------------
+      # 1. Show the release and every object it labels or owns.
+      # 2. Note what Helm will leave behind: PVCs labelled with the release
+      #    (StatefulSet volume templates) and the TLS secrets cert-manager
+      #    made for the release's Ingresses.
+      # 3. helm uninstall, then delete those leftovers.
+      # 4. Show the namespace afterwards; fail if the release or a labelled
+      #    object remains.
+      - name: Helm uninstall — set up Helm
+        if: ${{ inputs.action == 'helm-uninstall' }}
+        uses: ./.github/actions/setup-tools
+        with:
+          strata: "false"
+          helm: "true"
+
+      # Forge's k3s API is only reachable on the node: fetch its kubeconfig
+      # and tunnel 6443, as 33 - Forge - Deploy does.
+      - name: Helm uninstall — open the k3s API tunnel
+        if: ${{ inputs.action == 'helm-uninstall' }}
+        run: |
+          scp -o StrictHostKeyChecking=no -i ~/.ssh/haven_ed25519 \
+            root@${{ steps.ssh.outputs.server_ip }}:/etc/rancher/k3s/k3s.yaml \
+            /tmp/forge-kubeconfig.yaml
+          chmod 600 /tmp/forge-kubeconfig.yaml
+          ssh -f -N -L 6443:127.0.0.1:6443 \
+            -o StrictHostKeyChecking=no -o ExitOnForwardFailure=yes \
+            -i ~/.ssh/haven_ed25519 root@${{ steps.ssh.outputs.server_ip }}
+          for attempt in $(seq 1 12); do
+            kubectl --kubeconfig /tmp/forge-kubeconfig.yaml --request-timeout=10s \
+              get --raw='/readyz' >/dev/null 2>&1 && exit 0
+            sleep 5
+          done
+          echo "::error::Forge Kubernetes API not reachable through the tunnel."
+          exit 1
+
+      - name: Helm uninstall — uninstall the release
+        if: ${{ inputs.action == 'helm-uninstall' }}
+        env:
+          KUBECONFIG: /tmp/forge-kubeconfig.yaml
+          RELEASE: ${{ inputs.release }}
+          NS: ${{ inputs.namespace }}
+          KINDS: deployment,statefulset,daemonset,replicaset,pod,service,ingress,configmap,secret,pvc,certificate,job,cronjob
+        run: |
+          set -euo pipefail
+
+          # Objects Helm owns (annotation) or that carry the release's label.
+          labelled() {
+            kubectl get "$KINDS" -n "$NS" -o json | jq -r --arg r "$RELEASE" '
+              .items[]
+              | select(.metadata.annotations["meta.helm.sh/release-name"] == $r
+                       or .metadata.labels["app.kubernetes.io/instance"] == $r
+                       or .metadata.labels["release"] == $r)
+              | "\(.kind | ascii_downcase)/\(.metadata.name)"'
+          }
+
+          echo "=== Before ==="
+          helm list -n "$NS"
+          if ! helm status "$RELEASE" -n "$NS" >/dev/null 2>&1; then
+            echo "::error::No Helm release '$RELEASE' in namespace '$NS'."
+            exit 1
+          fi
+          echo "--- objects of release $RELEASE"
+          labelled
+
+          # Leftovers Helm does not delete.
+          PVCS=$(kubectl get pvc -n "$NS" -o json | jq -r --arg r "$RELEASE" '
+            .items[]
+            | select(.metadata.labels["app.kubernetes.io/instance"] == $r
+                     or .metadata.labels["release"] == $r
+                     or .metadata.annotations["meta.helm.sh/release-name"] == $r)
+            | "pvc/\(.metadata.name)"')
+          TLS=$(kubectl get ingress -n "$NS" -o json | jq -r --arg r "$RELEASE" '
+            .items[]
+            | select(.metadata.annotations["meta.helm.sh/release-name"] == $r)
+            | .spec.tls[]?.secretName // empty
+            | "secret/\(.)"' | sort -u)
+
+          echo "=== helm uninstall $RELEASE -n $NS"
+          helm uninstall "$RELEASE" -n "$NS" --wait --timeout 5m
+
+          LEFT=$(printf '%s\n%s\n' "$PVCS" "$TLS" | sed '/^$/d' | sort -u)
+          if [ -n "$LEFT" ]; then
+            echo "=== Deleting what Helm left (volumes, TLS secrets)"
+            echo "$LEFT"
+            echo "$LEFT" | xargs kubectl delete -n "$NS" --ignore-not-found --wait=true --timeout=5m
+          fi
+
+          echo "=== After ==="
+          helm list -n "$NS"
+          kubectl get pods,pvc,ingress -n "$NS"
+          REST=$(labelled)
+          if helm status "$RELEASE" -n "$NS" >/dev/null 2>&1 || [ -n "$REST" ]; then
+            echo "::error::Release '$RELEASE' or some of its objects are still present:"
+            echo "$REST"
+            exit 1
+          fi
+          OTHER=$(kubectl get "$KINDS" -n "$NS" -o name | grep -E "/${RELEASE}(-|$)" || true)
+          if [ -n "$OTHER" ]; then
+            echo "::warning::Objects named like '$RELEASE' remain but are not labelled with it (left alone; check by hand):"
+            echo "$OTHER"
+          fi
+          echo "Release '$RELEASE' is gone. The local-path provisioner deletes released volumes' folders."
 
       # ------------------------------------------------------------------
       # Cleanup — always remove temporary SSH rule
