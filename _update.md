@@ -169,11 +169,11 @@ quiet moment: while it is down, nobody can sign in anywhere.
 - [x] **Read the release notes** for every line between `2026.5` and
       `2026.11` (2026.8, 2026.11). Upgrade through each line in order, not in
       one jump: `2026.5.2` → `2026.8.7` → `2026.11.1`. Read 2026-12-25.
-- [ ] **Prepare on 2026.5.2** (release notes read 2026-12-25):
-      - [ ] Blueprint: the `groups` scope mapping returns a dict (2026.11 logs
+- [x] **Prepare on 2026.5.2** (release notes read 2026-12-25):
+      - [x] Blueprint: the `groups` scope mapping returns a dict (2026.11 logs
             an error event for a list), and `user.groups` replaces the
             deprecated `user.ak_groups`. Apply with `22`.
-      - [ ] `AUTHENTIK_WEB__BASE_URL=https://auth.huybrechts.xyz` on `server`
+      - [x] `AUTHENTIK_WEB__BASE_URL=https://auth.huybrechts.xyz` on `server`
             and `worker`: 2026.11 does not start without a base URL. Deploy
             `23`. Check System → Settings → Base URL.
       - Not needed: trusted proxies (Caddy reaches authentik over the Docker
@@ -182,7 +182,8 @@ quiet moment: while it is down, nobody can sign in anywhere.
         no SAML, RAC, Entra ID, tenants or API scripts.
       - Check Directory → Roles → authentik Read-only: from 2026.11 its
         members can open the Admin interface.
-- [ ] **Backup.** Confirm last night's Hearth backup holds the Authentik
+      Applied with `22` and `23` and checked (2026-12-25).
+- [x] **Backup.** Confirm last night's Hearth backup holds the Authentik
       database. **One-way:** each Authentik release migrates its database.
 - [ ] **Step 1:** `server` and `worker` → `2026.8.7` (Hearth images
       `server` and `worker` — always the same version). Deploy `23`. Check:
