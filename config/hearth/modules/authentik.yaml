@@ -63,6 +63,10 @@ spec:
       environment:
         - key: AUTHENTIK_HOST
           value: https://auth.huybrechts.xyz
+        # Base URL system setting (2026.8+). Required from 2026.11: without
+        # it authentik does not start. Scheme and host only.
+        - key: AUTHENTIK_WEB__BASE_URL
+          value: https://auth.huybrechts.xyz
         - key: AUTHENTIK_REDIS__HOST
           value: authentik-redis
         - key: AUTHENTIK_POSTGRESQL__HOST
@@ -93,6 +97,9 @@ spec:
         # - key: AUTHENTIK_EMAIL__FROM
         #   value: authentik@huybrechts.xyz
       mounts:
+        # Since 2025.12 authentik stores files under /data/media. The image
+        # links /data/media to /media (checked up to 2026.11.1), so this
+        # mount still holds them: no move needed.
         - name: media
           type: bind
           source_path: /opt/haven/var/data/authentik/media
@@ -116,6 +123,10 @@ spec:
       environment:
         - key: AUTHENTIK_HOST
           value: https://auth.huybrechts.xyz
+        # Base URL system setting (2026.8+). Required from 2026.11: without
+        # it authentik does not start. Scheme and host only.
+        - key: AUTHENTIK_WEB__BASE_URL
+          value: https://auth.huybrechts.xyz
         - key: AUTHENTIK_REDIS__HOST
           value: authentik-redis
         - key: AUTHENTIK_POSTGRESQL__HOST
@@ -130,6 +141,9 @@ spec:
           value: "${secret:AUTHENTIK_SECRET_KEY}"
         # SMTP - enable after Infomaniak migration (same block as `server` above)
       mounts:
+        # Since 2025.12 authentik stores files under /data/media. The image
+        # links /data/media to /media (checked up to 2026.11.1), so this
+        # mount still holds them: no move needed.
         - name: media
           type: bind
           source_path: /opt/haven/var/data/authentik/media

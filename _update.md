@@ -166,14 +166,28 @@ known security issues on internet-facing apps.
 Authentik signs everyone in to every app, so it gets its own phase and a
 quiet moment: while it is down, nobody can sign in anywhere.
 
-- [ ] **Read the release notes** for every line between `2026.5` and
+- [x] **Read the release notes** for every line between `2026.5` and
       `2026.11` (2026.8, 2026.11). Upgrade through each line in order, not in
-      one jump: `2026.5.2` → latest `2026.8.x` → `2026.11.1`.
+      one jump: `2026.5.2` → `2026.8.7` → `2026.11.1`. Read 2026-12-25.
+- [ ] **Prepare on 2026.5.2** (release notes read 2026-12-25):
+      - [ ] Blueprint: the `groups` scope mapping returns a dict (2026.11 logs
+            an error event for a list), and `user.groups` replaces the
+            deprecated `user.ak_groups`. Apply with `22`.
+      - [ ] `AUTHENTIK_WEB__BASE_URL=https://auth.huybrechts.xyz` on `server`
+            and `worker`: 2026.11 does not start without a base URL. Deploy
+            `23`. Check System → Settings → Base URL.
+      - Not needed: trusted proxies (Caddy reaches authentik over the Docker
+        network, in the default trusted ranges); the compose file is the same
+        up to 2026.11.1; `/media` stays (the image links `/data/media` to it);
+        no SAML, RAC, Entra ID, tenants or API scripts.
+      - Check Directory → Roles → authentik Read-only: from 2026.11 its
+        members can open the Admin interface.
 - [ ] **Backup.** Confirm last night's Hearth backup holds the Authentik
       database. **One-way:** each Authentik release migrates its database.
-- [ ] **Step 1:** `server` and `worker` → latest `2026.8.x` (Hearth images
+- [ ] **Step 1:** `server` and `worker` → `2026.8.7` (Hearth images
       `server` and `worker` — always the same version). Deploy `23`. Check:
-      sign in to Authentik, then to two apps through SSO.
+      sign in to Authentik, then to two apps through SSO (one forward-auth:
+      Firefly or FoundryVTT). System Tasks may now show errors that 2026.5 hid.
 - [ ] **Step 2:** `server` and `worker` → `2026.11.1`. Deploy `23`. Same check.
 - [ ] **Remove Redis.** Authentik stopped using Redis in 2025.10. Remove the
       `redis` service and `AUTHENTIK_REDIS__HOST` from the authentik module

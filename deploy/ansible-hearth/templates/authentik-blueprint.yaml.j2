@@ -234,7 +234,10 @@ entries:
       name: haven-group-membership
       scope_name: groups
       description: Exposes the user's Authentik group names for RBAC-capable OIDC clients (e.g. Jellyfin)
-      expression: "return [group.name for group in user.ak_groups.all()]"
+      # A scope mapping must return a dict (or None): authentik ignored the
+      # bare list this returned before, and from 2026.11 logs an error event
+      # for it. user.groups replaces the deprecated user.ak_groups.
+      expression: "return {'groups': [group.name for group in user.groups.all()]}"
 
   # ---------------------------------------------------------------------------
   # Custom scope mappings — Grimoire role/permission claims
@@ -259,7 +262,7 @@ entries:
       scope_name: groups
       description: Maps grimoire-admin/grimoire-gm/grimoire-player (and this repo's admins group) to Grimoire's admin/gm/player roles
       expression: |
-        groups = [group.name for group in user.ak_groups.all()]
+        groups = [group.name for group in user.groups.all()]
         grimoire_groups = []
         # Household Authentik admins are automatically Grimoire admins too —
         # no separate grimoire-admin group membership required for them.
@@ -281,7 +284,7 @@ entries:
       scope_name: permissions
       description: Grants Grimoire's viewNSFW permission to grimoire-admin/admins or nsfw group members
       expression: |
-        groups = [group.name for group in user.ak_groups.all()]
+        groups = [group.name for group in user.groups.all()]
         if "grimoire-admin" in groups or "admins" in groups:
             return {"permissions": {"viewNSFW": True}}
         explicit = "nsfw" in groups
