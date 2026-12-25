@@ -302,6 +302,126 @@ time to restore if it goes wrong. All are **One-way**.
 
 ---
 
+## Phase 6 — Security hardening
+
+From a security review of the repo on 2026-12-25 (the live servers, GitHub
+settings and Authentik's database were not checked). The base is sound: SSH
+only from the private network or a per-run CI rule, deny-by-default
+firewalls, MFA in Authentik, Vaultwarden sign-ups off, encrypted Borg
+backups. These steps limit what one compromised app or server can reach.
+Each is its own branch, like any update. Start with 6.1, 6.2 and 6.4.
+
+### 6.1 Backups a compromised server cannot delete
+
+Each server holds a full-access Borg key and runs `borg prune` / `compact`
+itself (`deploy/ansible-*/templates/backup.sh.j2`), so an intruder or
+ransomware on Hearth or Forge can wipe its own backup history.
+
+- [ ] Restrict each server's Borg key on the Storage Box to append-only.
+- [ ] Move `prune` / `compact` out of the nightly script into a job with
+      its own key (for example the `25` / `35` Maintenance workflows).
+- [ ] Turn on Storage Box snapshots; the Borg key cannot delete them.
+- [ ] A second copy outside Hetzner: today one Hetzner account or token
+      reaches both the servers and their backups.
+- [ ] Monthly `borg check --verify-data`; a test restore of Authentik to a
+      scratch server once a quarter.
+
+### 6.2 Forge: kubeconfig readable by every user
+
+- [ ] `--write-kubeconfig-mode=644` in both k3s installer calls in
+      `deploy/ansible-forge/forge-init.yml` lets any local process read the
+      kubeconfig and act as cluster-admin. Set `600` (or `640` with a
+      dedicated group) and `chmod` the existing
+      `/etc/rancher/k3s/k3s.yaml`. Do it with the k3s pin (Phase 3).
+- [ ] With the same change: `--secrets-encryption` (Secrets encrypted at
+      rest) and `--protect-kernel-defaults`. Check the k3s docs for the
+      sysctls that `protect-kernel-defaults` expects first.
+
+### 6.3 Docker socket on Hearth
+
+Access to `/var/run/docker.sock` is root on Hearth.
+
+- [ ] WUD (internet-facing) mounts the socket directly. Put a read-only
+      `tecnativa/docker-socket-proxy` in front of it (containers and images,
+      no exec, no POST). Do it with the move to `getwud/wud` (Phase 4).
+- [ ] Portainer needs full access: keep it, but take it off the internet
+      (6.4).
+
+### 6.4 Admin consoles off the public internet
+
+Public today: Portainer, WUD, pgAdmin, Vaultwarden `/admin`, the Authentik
+admin interface.
+
+- [ ] Vaultwarden: block `/admin` in the Caddyfile (`respond 404`), or
+      remove `ADMIN_TOKEN` until it is needed.
+- [ ] Portainer, WUD (Caddy) and pgAdmin (Traefik): an Authentik
+      forward-auth for `admins` or an IP allow-list in front of their own
+      login.
+- [ ] Better: reach admin tools only over Tailscale / Headscale (see
+      `docs/future.md`), and close their public hostnames.
+
+### 6.5 Security headers
+
+Neither Caddy (`services/hearth/caddy/Caddyfile`) nor Traefik sets any.
+
+- [ ] A Caddy snippet imported by every site: `Strict-Transport-Security`,
+      `X-Content-Type-Options: nosniff`, `Referrer-Policy`, and
+      `X-Frame-Options` / `frame-ancestors` where the app allows it.
+- [ ] A Traefik `headers` middleware with the same, added per ingress.
+      One app at a time: Nextcloud, Jellyfin and FoundryVTT have their own
+      framing and CSP needs. Check each with securityheaders.com.
+
+### 6.6 Forge: contain one compromised pod
+
+Today any pod can reach every PostgreSQL (Nextcloud, Firefly, Immich).
+
+- [ ] NetworkPolicies (k3s enforces them out of the box): default-deny
+      ingress per namespace, then allow Traefik → app and app → its own
+      database / Redis. One namespace at a time, checking the app after each.
+- [ ] Pod Security Admission labels per namespace: `enforce: baseline`
+      (`restricted` where it fits), `warn: restricted` to see what is left.
+- [ ] Where the chart allows: `runAsNonRoot`, `allowPrivilegeEscalation:
+      false`, `capabilities.drop: [ALL]`.
+- [ ] `readOnly: true` on `hostPath` media mounts the app only reads
+      (Jellyfin, Kavita, Grimoire).
+
+### 6.7 Detection and alerts
+
+- [ ] fail2ban is installed but guards only SSH, which is closed to the
+      internet. Point it (or CrowdSec) at the Caddy and Authentik logs.
+- [ ] Authentik: check that a reputation policy is bound to the
+      authentication flow.
+- [ ] Authentik notification rules (email, later ntfy): bursts of failed
+      logins, admin sign-ins, new MFA devices, new users.
+- [ ] Authentik: require WebAuthn / passkeys (not TOTP) for `admins`.
+- [ ] After 2026.11 (Phase 2): review the members of the authentik
+      Read-only role, who can then open the Admin interface.
+
+### 6.8 Supply chain and CI
+
+- [ ] Pin GitHub Actions to commit SHAs (`actions/checkout@<sha> # v6`);
+      Dependabot keeps SHA pins current.
+- [ ] Pin images by digest (`tag@sha256:…`) so a re-pushed tag cannot
+      change what runs. Renovate with a regex manager for the strata YAML
+      (see `.github/dependabot.yml`) would keep tags and digests current.
+- [ ] The k3s installer runs as `curl get.k3s.io | sh`: pin it with the k3s
+      version (Phase 3) and verify the script's checksum.
+- [ ] GitHub: the `production` environment requires your approval and
+      deploys only from protected branches.
+- [ ] Hetzner: the API token in GitHub is scoped to the haven project only.
+
+### 6.9 Small items
+
+- [ ] Firewalls (`config/*/firewall.yaml`): drop the outbound FTP `20/21`
+      and GPG keyserver `11371` rules; apt uses HTTP(S). Deploy with
+      `10 - Infra` (the plan should change only the firewall rules).
+- [ ] Ubuntu Pro Livepatch (free for personal use, up to 5 machines):
+      kernel fixes without waiting for the monthly reboot.
+- [ ] DMARC: move from `p=none` to `quarantine`, then `reject`, once the
+      reports are clean (`docs/services/infomaniak.md`).
+
+---
+
 ## Keep it current
 
 - Monthly: both maintenance workflows with `check`.
