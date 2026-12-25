@@ -90,7 +90,8 @@ how Grimoire broke after the 2026-12-23 reboot.
       proves the 04:00 auto-import CronJob runs on the normal importer image.
 - [x] **k3s version.** k3s `v1.36.3+k3s1`, Traefik 3.7.8, CoreDNS 1.14.6,
       containerd 2.3.2 (2026-12-24 `check`). Current; see Phase 3.
-- [ ] **PR `reboot` into `main`.**
+- [x] **PR `reboot` into `main`.** Squash-merged as #40 "Pin dependencies"
+      (2026-12-25); the work continues on `pin`.
 
 ---
 
