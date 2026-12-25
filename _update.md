@@ -136,7 +136,7 @@ known security issues on internet-facing apps.
       - [ ] `nextcloud-postgres` `postgres:16-alpine` → `16.16-alpine`
       - [ ] `nextcloud-redis` `redis:7-alpine` → `7.4.12-alpine`
       - [ ] Rebuild the indexes: `36` → `postgres-reindex` (Nextcloud,
-            Firefly) and `25` → `postgres-reindex` (Authentik). 16.16 fixes
+            Firefly) and `26` → `postgres-reindex` (Authentik). 16.16 fixes
             index corruption bugs (bpchar B-tree, GIN, `gist_trgm_ops`, VACUUM)
             and asks for a REINDEX. Forge's DBs ran an older cached 16.x
             (`IfNotPresent`), so for them this is a real minor update.

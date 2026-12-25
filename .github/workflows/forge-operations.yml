@@ -35,7 +35,7 @@
 # after a PostgreSQL minor update whose release notes ask for a REINDEX, as
 # 16.16 does. Immich's database is left out: it runs its own image
 # (VectorChord) and is not on that update path. Authentik's database is on
-# Hearth: "25 - Hearth - Maintenance" has the same action.
+# Hearth: "26 - Hearth - Operations" has the same action.
 # ==============================================================================
 
 name: 36 - Forge - Operations
