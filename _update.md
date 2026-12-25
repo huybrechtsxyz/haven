@@ -145,7 +145,9 @@ known security issues on internet-facing apps.
 - [ ] **Pin the remaining floating Forge images** to their current release.
       Check each project's tag format before pinning, as Firefly uses
       `version-x.y.z`:
-      - [ ] Kavita `lscr.io/linuxserver/kavita:latest` → `v0.9.2`
+      - [x] Kavita `lscr.io/linuxserver/kavita:latest` → `v0.9.2-ls137`
+            (LinuxServer tags: `v<version>-ls<build>`). Deployed with `33`
+            and checked (2026-12-25).
       - [ ] FoundryVTT `ghcr.io/felddy/foundryvtt:14` → `v14.371.1`
       - [ ] Yuvomi `ghcr.io/ulsklyc/yuvomi:sha-e69964d` → `v2.101.1`
             (semver releases now exist; **API token scopes changed** — read
