@@ -130,16 +130,18 @@ known security issues on internet-facing apps.
       supports one minor either side of the cluster (k3s 1.36), so 1.38 would
       be out of range until k3s moves to 1.37.
       All three deployed with `33` and checked (2026-12-24); kubectl 1.36.8.
-- [ ] **PostgreSQL / Redis patch pins** (same major, no migration):
-      - [ ] Authentik `db` `postgres:16-alpine` → `16.16-alpine` (Hearth image `db`)
-      - [ ] `firefly-postgres` `postgres:16-alpine` → `16.16-alpine`
-      - [ ] `nextcloud-postgres` `postgres:16-alpine` → `16.16-alpine`
-      - [ ] `nextcloud-redis` `redis:7-alpine` → `7.4.12-alpine`
-      - [ ] Rebuild the indexes: `36` → `postgres-reindex` (Nextcloud,
+- [x] **PostgreSQL / Redis patch pins** (same major, no migration):
+      - [x] Authentik `db` `postgres:16-alpine` → `16.16-alpine` (Hearth image `db`)
+      - [x] `firefly-postgres` `postgres:16-alpine` → `16.16-alpine`
+      - [x] `nextcloud-postgres` `postgres:16-alpine` → `16.16-alpine`
+      - [x] `nextcloud-redis` `redis:7-alpine` → `7.4.12-alpine`
+      - [x] Rebuild the indexes: `36` → `postgres-reindex` (Nextcloud,
             Firefly) and `26` → `postgres-reindex` (Authentik). 16.16 fixes
             index corruption bugs (bpchar B-tree, GIN, `gist_trgm_ops`, VACUUM)
             and asks for a REINDEX. Forge's DBs ran an older cached 16.x
             (`IfNotPresent`), so for them this is a real minor update.
+      Deployed with `33` and `23`, re-indexed with `36` and `26`; all green
+      (2026-12-25).
 - [ ] **Pin the remaining floating Forge images** to their current release.
       Check each project's tag format before pinning, as Firefly uses
       `version-x.y.z`:
