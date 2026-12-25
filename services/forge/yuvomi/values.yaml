@@ -6,16 +6,15 @@
 # time, never written here.
 image:
   repository: ghcr.io/ulsklyc/yuvomi
-  # CONFIRMED directly against GHCR's package page (2026-09-29) — this
-  # project does NOT publish semver tags (no "v2.69.1"-style tag exists
-  # upstream, despite matching a real GitHub Release). Only `main` (moving,
-  # overwritten on every merge), per-commit `sha-<hash>` tags (immutable),
-  # and cosign `.sig` signature tags are actually published. Pin to a
-  # `sha-<hash>` tag, never `main`/`latest` — re-verify against
-  # https://github.com/ulsklyc/yuvomi/pkgs/container/yuvomi before bumping.
-  # A first deploy attempt using "v2.69.1" failed: ImagePullBackOff ->
-  # `helm upgrade --wait` hung waiting for readiness -> killed (returncode -9).
-  tag: "sha-e69964d"
+  # Each GitHub release vX.Y.Z publishes the image tags `X.Y.Z` and `X.Y`
+  # WITHOUT the `v` (docker/metadata-action's semver {{version}} pattern in
+  # upstream's .github/workflows/docker-publish.yml), plus `latest`, `main`
+  # and per-commit `sha-<hash>`. A deploy with "v2.69.1" (2026-09-29) failed
+  # with ImagePullBackOff for that reason, which is why this was pinned to a
+  # sha- tag until 2026-12-25. Pin an exact `X.Y.Z`, never main/latest, and
+  # keep it in step with config/forge/modules/yuvomi.yaml. Every release
+  # migrates the SQLite database one way: the way back is the backup.
+  tag: "2.101.1"
 
 env:
   TZ: Europe/Brussels

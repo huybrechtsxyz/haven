@@ -122,4 +122,4 @@ spec:
 #   nextcloud-redis      redis:7.4.12-alpine                  7.4.12; 8.12.2 newest, Nextcloud's Redis range not confirmed
 #   nextcloud-scan-cron  alpine/kubectl:1.36.8                1.36.8 (cluster minor; 1.37.x when k3s is 1.37)
 #   pgadmin              dpage/pgadmin4:9.20                  9.20 (supports PostgreSQL 15-19)
-#   yuvomi               ghcr.io/ulsklyc/yuvomi:sha-e69964d   v2.101.1 (semver releases now exist; token scopes changed)
+#   yuvomi               ghcr.io/ulsklyc/yuvomi:2.101.1       2.101.1 (image tags have no v prefix)

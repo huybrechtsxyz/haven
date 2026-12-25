@@ -150,9 +150,11 @@ known security issues on internet-facing apps.
             and checked (2026-12-25).
       - [ ] FoundryVTT `ghcr.io/felddy/foundryvtt:14` → `14.371.2` (image tags
             have no `v`; the image pins the Foundry build it downloads)
-      - [ ] Yuvomi `ghcr.io/ulsklyc/yuvomi:sha-e69964d` → `v2.101.1`
-            (semver releases now exist; **API token scopes changed** — read
-            the release notes first)
+      - [ ] Yuvomi `ghcr.io/ulsklyc/yuvomi:sha-e69964d` → `2.101.1` (image tags
+            have no `v`). Release notes 2.70–2.101.1 read (2026-12-25):
+            token scopes only changed for new tokens made in the UI (existing
+            tokens and the API unchanged; nothing in haven uses one). 1187
+            commits and many one-way migrations: the way back is the backup.
 
 ---
 
