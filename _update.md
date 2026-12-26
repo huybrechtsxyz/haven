@@ -448,7 +448,33 @@ Order, lowest risk first:
             `/config/plugins/SSO-Auth` exists, so after the upgrade the old
             plugin would stay and sign-in would likely break. Make it compare
             versions (or pin the plugin release) and replace an older one.
-      - [ ] Read the Jellyfin 12.0 release notes (10.11 → 12 is a big jump).
+      - [x] Read the Jellyfin 12.0 release notes (10.11 → 12 is a big jump).
+            Read 2026-12-26 (12.0–12.4, chart 3.2.0 → 3.7.0, SSO 5.1.0/5.1.1):
+            - Direct 10.11.x → 12.x is supported (no stop at 12.0). DB
+              migrations: no rollback without a full restore. Remove
+              third-party plugins first. **Full library scan required
+              after** (alternate versions are dropped until then).
+              Usernames differing only by case must be fixed first.
+              `/emby/*` routes removed (old third-party clients).
+            - **Legacy authorization is disabled**, so `?api_key=` gets
+              401. The deploy step that registers SSO used it.
+            - Chart: only additions (volume `type`, nfs, labels,
+              `ingress.service`, `service.portName`); our values unchanged.
+            - SSO 5.1.x: .NET 10, `targetAbi` 12.0.0.0 (12+ only), seals
+              SSO accounts against empty-password login.
+      - [ ] **Step 1 (on 10.11.11):** the SSO registration step in
+            `deploy-forge-deploy.yml` sends `Authorization: MediaBrowser
+            Token="…"` instead of `?api_key=` (works on 10.11 and 12).
+            Deploy `33`; the log must still show "Jellyfin SSO provider
+            registered successfully (HTTP 200)".
+      - [ ] **Step 2 (one-way):** chart `3.7.0`, drop `image.tag`; the
+            initContainer pins SSO **5.1.1** (URL + manifest MD5
+            `844bcd039954994abdef9ec4f08ce434`) and reinstalls when
+            `meta.json`'s version differs. Before: remove other repository
+            plugins, check usernames, confirm the 02:30 UTC Forge backup.
+            After: Dashboard 12.4, Plugins shows SSO 5.1.1 active, SSO
+            registered (HTTP 200), SSO login as admin and member, **full
+            library scan**, playback in the family's apps.
 - [ ] **6. Immich** chart `0.13.1` → `0.14.0` (Immich v3.2.2 → v4.0.1). The
       biggest one; follow https://immich.app/blog/v4-migration (not yet
       read: it did not load from the dev box; read it in a browser).

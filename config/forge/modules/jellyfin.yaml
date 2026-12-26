@@ -144,6 +144,7 @@ spec:
   #     deploy; POSTs to /sso/OID/Add/authentik using JELLYFIN_API_KEY +
   #     JELLYFIN_SSO_CLIENT_SECRET — safe to re-run, Add always overwrites):
   #      curl -X POST -H "Content-Type: application/json" \
+  #        -H 'Authorization: MediaBrowser Token="<JELLYFIN_API_KEY>"' \
   #        -d '{
   #              "oidEndpoint": "https://auth.huybrechts.xyz/application/o/jellyfin/",
   #              "oidClientId": "jellyfin",
@@ -156,7 +157,9 @@ spec:
   #              "roles": ["admins", "parents", "members"],
   #              "schemeOverride": "https"
   #            }' \
-  #        "https://media.huybrechts.xyz/sso/OID/Add/authentik?api_key=<JELLYFIN_API_KEY>"
+  #        "https://media.huybrechts.xyz/sso/OID/Add/authentik"
+  #    The key goes in the Authorization header: Jellyfin 12 disables legacy
+  #    authorization, which is what accepted ?api_key= (2026-12-26).
   #    schemeOverride is required: Traefik terminates TLS and forwards plain
   #    HTTP to the pod, so the plugin's own scheme detection would otherwise
   #    build an http:// redirect_uri and fail Authentik's strict redirect_uri

@@ -284,10 +284,14 @@ jobs:
 
           for i in 1 2 3 4 5; do
             set +e
+            # The key goes in the Authorization header, not ?api_key=: Jellyfin
+            # 12 disables legacy authorization, which is what accepts api_key
+            # (and the X-Emby-* headers). This header works on 10.11 and 12.
             HTTP=$(curl -s -o /tmp/sso_add.json -w "%{http_code}" -X POST \
               -H "Content-Type: application/json" \
+              -H "Authorization: MediaBrowser Token=\"$JELLYFIN_API_KEY\"" \
               -d "$PAYLOAD" \
-              "https://media.huybrechts.xyz/sso/OID/Add/authentik?api_key=$JELLYFIN_API_KEY")
+              "https://media.huybrechts.xyz/sso/OID/Add/authentik")
             CURL_STATUS=$?
             set -e
             if [ $CURL_STATUS -eq 0 ] && [ "$HTTP" -lt 400 ]; then
