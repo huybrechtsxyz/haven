@@ -6,7 +6,7 @@ meta:
 spec:
   description: >-
     A single VM running Docker Compose (Hearth - Caddy, Authentik, Vaultwarden,
-    Portainer, WUD).
+    Portainer).
   additional_components: false
   components:
     - role: node

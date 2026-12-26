@@ -54,7 +54,7 @@ Where each kind of version lives:
 
 | Kind | Target (find) | Active (promote into) | Deploy with |
 | --- | --- | --- | --- |
-| Hearth image (authentik, caddy, portainer, vaultwarden, wud) | `versions-latest.yaml` → `pins.images.<service>` | `versions.yaml` → `pins.images.<service>` | `23 - Hearth - Deploy` |
+| Hearth image (authentik, caddy, portainer, vaultwarden) | `versions-latest.yaml` → `pins.images.<service>` | `versions.yaml` → `pins.images.<service>` | `23 - Hearth - Deploy` |
 | Forge third-party chart (cert-manager, gatus, homarr, immich, jellyfin, nextcloud) | `versions-latest.yaml` → `pins.charts.<module>` | `versions.yaml` → `pins.charts.<module>` | `33 - Forge - Deploy` |
 | Forge image in Helm values | `versions-latest.yaml` → reference table | `config/forge/modules/<module>.yaml` → `configuration.image` | `33 - Forge - Deploy` |
 | Ubuntu and Docker packages | nothing to edit | `25` / `35` Maintenance, `upgrade-reboot` |
@@ -346,10 +346,29 @@ Order, lowest risk first:
       admins / parents / members each see what they should; app links and
       widgets load. Done 2026-12-26: deploy `33` from `homarr` ok (release
       rev 52, `homarr-8.47.1` / v2.17.1); all four checks ok.
-- [ ] **2. WUD** (Hearth) `fmartinou/whats-up-docker:6.6.1` →
-      `getwud/wud:9.11.0`. The project was renamed: change the wud module's
-      `image` (a pin can only move the tag), then pin it. Label-defined exec
-      hooks are blocked by default now.
+- [ ] **2. WUD: remove it** (decided 2026-12-26, instead of moving to
+      `getwud/wud:9.11.0`). WUD watched only Hearth's 5 containers, not
+      Forge; every version is pinned in `config/versions.yaml` and changed
+      through this repo, so WUD only told us what we already track. It was
+      public with the Docker socket (root on Hearth), and v9 would have
+      needed an admin group, a `/store` volume and mandatory login. The
+      weekly version check (Phase 7) replaces it for both servers.
+      Branch `wud` removes: the module and its namespace entry, the Caddy
+      site and alias, the Gatus endpoint, `WUD_SSO_CLIENT_SECRET` (prd.yaml
+      and workflow `22`), the WUD tasks in `hearth-deploy.yml`, the pins,
+      `docs/services/wud.md` and the doc mentions. The Authentik blueprint
+      marks the WUD application and provider `absent` (leaving them out
+      would not delete them).
+      Deploy: `22 - Hearth - Config` (blueprint: deletes the WUD app and
+      provider), `23 - Hearth - Deploy` (`--remove-orphans` removes
+      `haven-wud-1`; Caddy drops the site), `33 - Forge - Deploy` (Gatus).
+      Check: no `haven-wud-1` in the container list; WUD gone from Authentik
+      (Applications and Providers) and from Gatus; the other Hearth sites
+      still load. By hand afterwards:
+      - [ ] Delete the `wud` A record at INWX and the UptimeRobot WUD
+            monitor.
+      - [ ] Delete `WUD_SSO_CLIENT_SECRET` in Infisical.
+      - [ ] Remove the two `absent` WUD entries from the blueprint.
 - [ ] **3. Gatus** chart `1.0.0` → `1.5.0` (Gatus v5.34.0). The chart
       (2026-02-10) is still the newest but lags the app (v5.38.0). Confirm
       the chart in the `twin` index first (marked `unverified`). The build
@@ -456,20 +475,19 @@ ransomware on Hearth or Forge can wipe its own backup history.
 
 Access to `/var/run/docker.sock` is root on Hearth.
 
-- [ ] WUD (internet-facing) mounts the socket directly. Put a read-only
-      `tecnativa/docker-socket-proxy` in front of it (containers and images,
-      no exec, no POST). Do it with the move to `getwud/wud` (Phase 4).
+- [x] WUD (internet-facing) mounted the socket directly. Resolved by
+      removing WUD (Phase 4, item 2) instead of adding a socket proxy.
 - [ ] Portainer needs full access: keep it, but take it off the internet
       (6.4).
 
 ### 6.4 Admin consoles off the public internet
 
-Public today: Portainer, WUD, pgAdmin, Vaultwarden `/admin`, the Authentik
-admin interface.
+Public today: Portainer, pgAdmin, Vaultwarden `/admin`, the Authentik
+admin interface (WUD is being removed, Phase 4).
 
 - [ ] Vaultwarden: block `/admin` in the Caddyfile (`respond 404`), or
       remove `ADMIN_TOKEN` until it is needed.
-- [ ] Portainer, WUD (Caddy) and pgAdmin (Traefik): an Authentik
+- [ ] Portainer (Caddy) and pgAdmin (Traefik): an Authentik
       forward-auth for `admins` or an IP allow-list in front of their own
       login.
 - [ ] Better: reach admin tools only over Tailscale / Headscale (see
@@ -579,6 +597,30 @@ the playbooks differ (Docker vs k3s) anyway. Fix the gaps instead:
       Ready, unhealthy container) then shows as a failed run and its email.
       Afterwards "Keep it current" says: read the weekly check, run
       `upgrade-reboot` when a reboot is pending.
+- [ ] **Weekly version check** (replaces WUD, for both servers). A new
+      read-only workflow, e.g. `05 - Versions - Check`: no SSH, no servers,
+      no secrets beyond `GITHUB_TOKEN`. Weekly `schedule` plus
+      `workflow_dispatch`; like the scheduled `check` above it runs on
+      `main`, which is safe here because it deploys nothing. Steps:
+      1. `strata version update prd --check`: every pin still names a real
+         target and every image, chart and artifact has a pin (a stale pin,
+         like WUD's would have been, fails the run).
+      2. For each pin in `config/versions.yaml` (`strata version show prd
+         --output json`), look up what is newest: image tags from the
+         registry (`crane ls` or `skopeo list-tags`, Docker Hub / ghcr /
+         lscr / quay), chart versions from each Helm repo's `index.yaml`,
+         k3s from its GitHub releases. Respect the tag shape of each pin
+         (`-alpine`, `-ls<build>`, `v` prefix, `-k3s1`) and ignore
+         pre-releases.
+      3. Report per component: pinned, newest patch, newest minor, newest
+         major, and the `versions-latest.yaml` target if it differs, to
+         `$GITHUB_STEP_SUMMARY`. Mark `status: held` pins as held.
+      4. Optional: keep one GitHub issue ("Version check") updated with the
+         table, so a change shows up as a notification, not a red run.
+      Newer versions are information, not a failure; only step 1 and a
+      lookup error fail the run. Later, if the report proves too manual,
+      Renovate with a regex manager on `config/versions.yaml` (see
+      `.github/dependabot.yml`) can open the PRs instead.
 - [ ] **Shared steps.** All 12 server workflows repeat the branch guard,
       the SSH key write/remove and the SSH rule open/close. Move the branch
       guard into a composite action (`.github/actions/branch-guard`) and
@@ -592,6 +634,7 @@ the playbooks differ (Docker vs k3s) anyway. Fix the gaps instead:
 
 ## Keep it current
 
+- Weekly: read the version check report (Phase 7, once it exists).
 - Monthly: both maintenance workflows with `check`.
 - Quarterly: refresh `config/versions-latest.yaml` (latest version and the
   upgrade notes per component), then pick the next steps from this file.

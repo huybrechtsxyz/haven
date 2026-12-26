@@ -73,8 +73,3 @@ portainer.huybrechts.xyz {
         header_up Origin {scheme}://{host}
     }
 }
-
-# WUD — Container Update Notifications
-wud.huybrechts.xyz {
-    reverse_proxy wud:3000
-}

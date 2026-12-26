@@ -193,15 +193,6 @@ spec:
         type: urlsafe
         length: 48
 
-    # Application secrets — WUD
-    - key: WUD_SSO_CLIENT_SECRET
-      store: infisical
-      value: WUD_SSO_CLIENT_SECRET
-      description: OIDC client secret for WUD SSO via Authentik
-      generate:
-        type: urlsafe
-        length: 48
-
     # Application secrets — Portainer (OAuth via Authentik; the same value is
     # typed once into Portainer's Settings -> Authentication -> OAuth)
     - key: PORTAINER_SSO_CLIENT_SECRET

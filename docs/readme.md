@@ -35,7 +35,7 @@ Follow [guides/index.md](./guides/index.md) for the full deployment walkthrough 
 
 ## What's included
 
-- **Docker Compose stack on Hearth** — Authentik (server + worker + Redis + PostgreSQL), Vaultwarden, Caddy, Portainer, WUD
+- **Docker Compose stack on Hearth** — Authentik (server + worker + Redis + PostgreSQL), Vaultwarden, Caddy, Portainer
 - **k3s cluster on Forge** — Immich (photos), Jellyfin (media streaming), Nextcloud (document archive), Kavita (EPUB/PDF library)
 - **Cloud services** — Bitwarden Cloud (deployment credentials), Infisical Cloud (app secrets), Terraform Cloud (state)
 - **Two Hetzner Storage Boxes** — `haven-backup` (Hearth + Forge BorgBackup repos, `repokey-blake2` encrypted) and `haven-data` (Immich/Jellyfin/Nextcloud/Kavita live data via SMB, split into `media` and `docs` sub-accounts) — kept separate so backups and live media/documents scale independently
@@ -63,7 +63,6 @@ Follow [guides/index.md](./guides/index.md) for the full deployment walkthrough 
 | Vaultwarden | `https://vault.{domain}`     | Password manager (Bitwarden-compatible) |
 | Caddy       | `:443` (all subdomains)      | Reverse proxy + automatic TLS           |
 | Portainer   | `https://portainer.{domain}` | Docker container management             |
-| WUD         | `https://wud.{domain}`       | Container update notifications          |
 
 ### Forge services
 
@@ -97,7 +96,7 @@ See [guides/hearth.md](./guides/hearth.md) and [guides/forge.md](./guides/forge.
 | [guides/setup.md](./guides/setup.md)                         | Secrets and credential management (Bitwarden, Infisical, Terraform Cloud) |
 | [guides/domains.md](./guides/domains.md)                     | DNS and domain configuration                                              |
 | [guides/infrastructure.md](./guides/infrastructure.md)       | Infrastructure provisioning                                               |
-| [guides/hearth.md](./guides/hearth.md)                       | Hearth deployment — Authentik, Vaultwarden, Portainer, WUD, BorgBackup    |
+| [guides/hearth.md](./guides/hearth.md)                       | Hearth deployment — Authentik, Vaultwarden, Portainer, BorgBackup    |
 | [guides/forge.md](./guides/forge.md)                         | Forge deployment — Immich, Jellyfin, Nextcloud, Kavita, Storage Box       |
 | [guides/onboarding.md](./guides/onboarding.md)               | Family onboarding                                                         |
 | [services/bitwarden.md](./services/bitwarden.md)             | Bitwarden Cloud + Vaultwarden setup                                       |

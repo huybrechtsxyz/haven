@@ -48,7 +48,6 @@ with Infomaniak kSuite for email and files, and INWX for DNS.
 
    healthchecks-io
    uptimerobot
-   wud
 
 .. toctree::
    :maxdepth: 1

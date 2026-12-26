@@ -38,6 +38,5 @@ spec:
           default:
             aliases:
               - auth.huybrechts.xyz
-              - wud.huybrechts.xyz
               - vault.huybrechts.xyz
               - portainer.huybrechts.xyz

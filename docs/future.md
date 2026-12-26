@@ -6,7 +6,7 @@ This is a parking lot for ideas, not a roadmap. Nothing here is committed — wh
 deployed, move it into [architecture.md](architecture.md) / [design.md](design.md) and the relevant
 [guides](guides/index.md), then remove it from this list (or strike it through with a note).
 
-Already-deployed services (Authentik, Vaultwarden, Caddy, Portainer, WUD, Immich, Jellyfin, Kavita,
+Already-deployed services (Authentik, Vaultwarden, Caddy, Portainer, Immich, Jellyfin, Kavita,
 Nextcloud, Healthchecks-io, UptimeRobot, Gatus) are **not** repeated here — see the `docs/services/`
 folder for those.
 

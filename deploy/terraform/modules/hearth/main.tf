@@ -2,7 +2,7 @@
 # Module: Hearth — Hetzner Cloud Resources
 # =============================================================================
 # Provisions the Hearth VPS: CX23 running the Docker Compose stack
-# (Caddy, Authentik, Vaultwarden, Portainer, WUD).
+# (Caddy, Authentik, Vaultwarden, Portainer).
 # =============================================================================
 
 locals {

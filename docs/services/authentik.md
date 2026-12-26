@@ -71,7 +71,6 @@ Application access is gated by binding the appropriate policy to each applicatio
 | Application | Bound policy           | Who can log in                                                                                                         |
 | ----------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | Vaultwarden | `policy-group-members` | Everyone (all groups)                                                                                                  |
-| WUD         | `policy-group-admins`  | Admins only                                                                                                            |
 | Immich      | `policy-group-members` | Everyone (all groups)                                                                                                  |
 | Jellyfin    | `policy-group-members` | Everyone (all groups)                                                                                                  |
 | Nextcloud   | `policy-group-members` | Everyone (all groups)                                                                                                  |
@@ -109,7 +108,6 @@ Not all services use Authentik SSO. SSO creates a dependency — if Authentik is
 | Service         | Auth method                                     | Reason                                                                                                                                  |
 | --------------- | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | **Vaultwarden** | Authentik SSO (OIDC)                            | Family-facing — ease of access for all users                                                                                            |
-| **WUD**         | Authentik SSO (OIDC)                            | Admin tool, already working and low-friction                                                                                            |
 | **Immich**      | Authentik SSO (OIDC)                            | Family photo library — family members need access                                                                                       |
 | **Jellyfin**    | Authentik SSO (OIDC, plugin)                    | Family media — family members need access                                                                                               |
 | **Nextcloud**   | Authentik SSO (OIDC)                            | Family file sync — family members need access                                                                                           |
@@ -118,7 +116,7 @@ Not all services use Authentik SSO. SSO creates a dependency — if Authentik is
 | **Homarr**      | Authentik SSO (OIDC)                            | Family-facing dashboard/landing page — per-user boards synced from Authentik groups                                                     |
 | **FileBrowser** | Authentik SSO (OIDC)                            | Family-facing Storage Box browser — everyone needs direct file access                                                                   |
 | **Yuvomi**      | Authentik SSO (OIDC, OIDC-only, no local login) | Family organizer — tasks, calendar, shopping, meals, budget, documents                                                                  |
-| **pgAdmin**     | Authentik SSO (OIDC, native)                    | Admin tool — direct Postgres access, same trust tier as WUD (own built-in admin account is break-glass, not a fallback for regular use) |
+| **pgAdmin**     | Authentik SSO (OIDC, native)                    | Admin tool — direct Postgres access, same trust tier as Portainer (own built-in admin account is break-glass, not a fallback for regular use) |
 | **Portainer**   | Authentik SSO (OAuth, admins only)              | Admin tool — the initial admin's own password + TOTP stays as break-glass when Authentik is down                                       |
 
 > ⚠️ **Portainer break-glass.** With OAuth on, Portainer still accepts the **initial admin account's** password
@@ -134,7 +132,6 @@ Full SSO configuration details live in each service's own doc. This table summar
 | App         | `issuer_mode`      | Auth method                          | Secret in Infisical                  | Doc                              |
 | ----------- | ------------------ | ------------------------------------ | ------------------------------------ | -------------------------------- |
 | Vaultwarden | `per_provider`     | OIDC                                 | `VAULTWARDEN_SSO_CLIENT_SECRET`      | [vaultwarden.md](vaultwarden.md) |
-| WUD         | `global`           | OIDC                                 | `WUD_SSO_CLIENT_SECRET`              | [wud.md](wud.md)                 |
 | Portainer   | `per_provider`     | OAuth (CE "Custom", set in its UI)   | `PORTAINER_SSO_CLIENT_SECRET`        | [portainer.md](portainer.md)     |
 | Immich      | `per_provider`     | OIDC (native)                        | `IMMICH_OAUTH_CLIENT_SECRET`         | [immich.md](immich.md)           |
 | Jellyfin    | `per_provider`     | OIDC (plugin)                        | `JELLYFIN_SSO_CLIENT_SECRET`         | [jellyfin.md](jellyfin.md)       |
@@ -151,7 +148,6 @@ Full SSO configuration details live in each service's own doc. This table summar
 
 **`issuer_mode` guidance:**
 - Use `per_provider` for every OIDC app. Authentik does not expose a global `/.well-known/openid-configuration` endpoint; per-app discovery URLs (`https://auth.huybrechts.xyz/application/o/<slug>/`) always work.
-- WUD uses `global` and is confirmed working — do not change it. Every other OIDC app uses `per_provider`.
 - Firefly III and FoundryVTT have no native OIDC support at all, so they use an `authentik_providers_proxy.proxyprovider` (`mode: forward_single`) instead — `issuer_mode` doesn't apply to that provider type. See [firefly.md](firefly.md) and [foundryvtt.md](foundryvtt.md) for the Traefik-forwardAuth wiring.
 
 ---

@@ -24,8 +24,7 @@ haven (workspace)
 │   ├── Caddy          — reverse proxy + auto-TLS
 │   ├── Authentik      — SSO / identity    → auth.{domain}
 │   ├── Vaultwarden    — passwords         → vault.{domain}
-│   ├── Portainer      — container mgmt    → portainer.{domain}
-│   └── WUD            — update notifier   → wud.{domain}
+│   └── Portainer      — container mgmt    → portainer.{domain}
 │
 ├── forge (VPS — k3s)                      ← Workload: Immich, Jellyfin, Nextcloud, Kavita, apps
 │   ├── Immich         — photo library     → photos.{domain}
@@ -88,7 +87,6 @@ graph TB
         Authentik[Authentik<br/>Identity / SSO / 2FA]
         Vaultwarden[Vaultwarden<br/>Password Manager]
         Portainer[Portainer<br/>Container Management]
-        WUD[WUD<br/>Update Notifier]
     end
 
     subgraph WorkloadVPS["⚙️ Workload VPS — Hetzner CPX41 🇩🇪 (k3s)"]
@@ -201,7 +199,6 @@ graph TB
 | DNS registration   | INWX                                  | INWX (DE 🇩🇪)                                                       | Domain registration for active domains                                                                                                                                                                                                                                                                                                             |
 | DNS hosting        | INWX built-in NS                      | INWX (DE 🇩🇪)                                                       | MX, SPF, DKIM, DMARC, A/CNAME records per domain                                                                                                                                                                                                                                                                                                   |
 | Container mgmt     | Portainer                             | Hetzner VPS (DE 🇩🇪)                                                | Web UI for Docker Compose container management and monitoring                                                                                                                                                                                                                                                                                      |
-| Update notifier    | WUD                                   | Hetzner VPS (DE 🇩🇪)                                                | Watches for container image updates; notifies of newer versions available                                                                                                                                                                                                                                                                          |
 | Cert management    | cert-manager                          | Hetzner CPX41 VPS (DE 🇩🇪)                                          | Kubernetes-native Let's Encrypt integration; automatic renewal; ACME challenges                                                                                                                                                                                                                                                                    |
 | Deployment         | strata (via GitHub Actions)           | Runs from CI, targets Forge over an SSH tunnel                    | `strata deploy run haven_deploy_prd --stage applications_forge` drives `helm upgrade --install` per module declared in `haven`'s config; not GitOps/sync-based (ArgoCD/Flux were considered and deliberately deferred as overkill for a single-node family cluster)                                                                                                                            |
 | Secrets resolution | strata (Infisical Cloud client)       | Runs from CI                                                      | Resolves `${secret:KEY}` tokens against Infisical Cloud at deploy time and hands the secret values to Helm on stdin (`-f -`), to Terraform as `TF_VAR_<KEY>` — no in-cluster secrets operator/CRDs; secrets never touch git or disk between resolution and use                                                                                                                          |
@@ -226,7 +223,6 @@ graph TB
 | `auth.{domain}`      | Authentik       | Hearth     | N/A (identity provider)                                        | SSO / OIDC provider; 2FA enrollment            |
 | `vault.{domain}`     | Vaultwarden     | Hearth     | Bitwarden extension                                            | Password manager                               |
 | `portainer.{domain}` | Portainer       | Hearth     | SSO (admins); initial admin password is break-glass            | Docker Compose container management UI         |
-| `wud.{domain}`       | WUD             | Hearth     | Authentik OIDC                                                 | Container image update notifications           |
 | app.infisical.com    | Infisical Cloud | ☁️ Cloud    | Infisical account                                              | Application secrets management (cloud-hosted)  |
 | app.terraform.io     | Terraform Cloud | ☁️ Cloud    | Terraform account                                              | Remote state backend (cloud-hosted)            |
 | `photos.{domain}`    | Immich          | Forge      | Authentik OIDC                                                 | Photo library, face recognition, shared albums |
@@ -286,7 +282,7 @@ Runs identity and secrets infrastructure. Boring by design — deployed once, ne
 | SSD           | 40 GB                                                                   |
 | Network       | 20 TB/mo included                                                       |
 | Orchestration | Docker Compose + systemd                                                |
-| Services      | Caddy, Authentik, Vaultwarden, Portainer, WUD                           |
+| Services      | Caddy, Authentik, Vaultwarden, Portainer                                |
 | Cost          | ~€4/mo                                                                  |
 | IaC secrets   | **Bitwarden Cloud** (deployment credentials stored before infra exists) |
 
@@ -322,7 +318,7 @@ Runs all family apps. Can be destroyed and rebuilt at any time without affecting
 
 | Comparison point | Core VPS (Docker Compose)                                | Workload VPS (k3s)                                                                                |
 | ---------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| Services         | Caddy, Authentik, Vaultwarden, Portainer, WUD            | Immich, Jellyfin, Nextcloud, Kavita, Grimoire, FoundryVTT, Firefly III, Gatus, apps, cert-manager |
+| Services         | Caddy, Authentik, Vaultwarden, Portainer                 | Immich, Jellyfin, Nextcloud, Kavita, Grimoire, FoundryVTT, Firefly III, Gatus, apps, cert-manager |
 | Stability goal   | Never breaks                                             | Expendable — rebuild freely                                                                       |
 | Secrets source   | Bitwarden Cloud (deploy creds) → Infisical Cloud runtime | Infisical Cloud, resolved by strata at deploy time                                                |
 | Upgrade strategy | `docker compose pull && up -d`                           | `helm upgrade`, rolling restarts                                                                  |

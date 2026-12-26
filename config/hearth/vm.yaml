@@ -3,7 +3,7 @@ kind: resource
 meta:
   name: hearth-vm
   annotations:
-    description: Hetzner CX23 - Hearth VPS (Docker Compose - Caddy, Authentik, Vaultwarden, Portainer, WUD)
+    description: Hetzner CX23 - Hearth VPS (Docker Compose - Caddy, Authentik, Vaultwarden, Portainer)
   tags: [haven, hetzner, vm, hearth, family]
 spec:
   provider_type: hetzner

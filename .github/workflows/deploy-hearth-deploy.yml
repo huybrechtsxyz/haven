@@ -2,7 +2,7 @@
 # Workflow: Hearth — Deploy (Docker Compose services)
 # ==============================================================================
 # Deploys/updates the Hearth Docker Compose stack (Caddy, Authentik,
-# Vaultwarden, Portainer, WUD). Run after deploy-hearth-config.yml on every
+# Vaultwarden, Portainer). Run after deploy-hearth-config.yml on every
 # routine deploy.
 #
 # Prerequisites: deploy-hearth-init.yml and deploy-hearth-config.yml must
