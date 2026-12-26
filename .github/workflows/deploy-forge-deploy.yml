@@ -240,6 +240,13 @@ jobs:
           INFISICAL_CLIENT_ID: ${{ secrets.INFISICAL_CLIENT_ID }}
           INFISICAL_CLIENT_SECRET: ${{ secrets.INFISICAL_CLIENT_SECRET }}
           INFISICAL_PROJECT_ID: ${{ vars.INFISICAL_PROJECT_ID }}
+          # Each `helm upgrade` may take this long (strata's default is 600 s);
+          # Helm's own --timeout gets half (15m here, default 5m), after which
+          # it rolls the release back. A Postgres major upgrade or a long app
+          # migration must not be rolled back halfway: that restarts the old
+          # image on a half-migrated volume. A failing release now takes up
+          # to 15 minutes to fail.
+          STRATA_TIMEOUT_APPLICATIONS_FORGE_APPLY: "1800"
         run: |
           strata deploy run "$DEPLOYMENT" --stage applications_forge --verbose
 

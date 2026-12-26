@@ -514,21 +514,84 @@ Order, lowest risk first:
             database kept) as the "forgot admin password" fix.
       - [ ] Stale clients from the old database log "Invalid token" on
             `/socket`: sign out or clear site data on those devices.
+      - [ ] Forge backup (first run 2026-12-26, archive
+            `forge-2026-12-26T20:17`): `system/pgadmin-data` is skipped with
+            "tar: ./sessions: file changed as we read it". In
+            `backup.sh.j2`, accept tar exit code 1 (files changed, archive
+            still written) and fail only on 2.
+      - [ ] Forge backup: every log line shows the start time (20:17:27);
+            the timestamp is taken once. Take it per line in `backup.sh.j2`.
+      - [ ] Remove the stray `/opt/haven/{var` directory on Forge (an
+            unexpanded `{...}` pattern somewhere).
 - [ ] **6. Immich** chart `0.13.1` → `0.14.0` (Immich v3.2.2 → v4.0.1). The
-      biggest one; follow https://immich.app/blog/v4-migration (not yet
-      read: it did not load from the dev box; read it in a browser).
-      - [ ] **Yuvomi first.** Yuvomi calls Immich's API
-            (`YUVOMI_IMMICH_API_KEY`). v4 removes `asset.replace` from API
-            keys, removes `deviceId` / `deviceAssetId`, drops albums and
-            facets from search responses, and rejects cross-origin requests
-            that use the session cookie. Confirm Yuvomi works with v4.
-      - [ ] From the guide: whether the last v3 (v3.4.3) is required first,
-            the database steps, Redis vs Valkey, and anything for the chart.
-      - [ ] `immich-postgres` → `ghcr.io/immich-app/postgres:19-vectorchord1.5.0-upgrade`,
-            deploy, then the same tag without `-upgrade`;
-      - [ ] `IMMICH_VERSION=v4` and a `/cache` mount;
-      - [ ] Redis → `valkey/valkey:9` (what v4 ships);
-      - [ ] drop the ML URLs from the module: the chart sets them now.
+      biggest one; follow https://immich.app/blog/v4-migration.
+      - [x] **Yuvomi first.** Checked 2026-12-26 against the v3.2.2 and
+            v4.0.1 API specs: Yuvomi 2.101.1 only calls `POST
+            /api/search/random` and `GET /api/assets/{id}/thumbnail?size=preview`
+            from its server with the API key (`server/routes/screensaver.js`).
+            Request, response fields and key permissions (`asset.read`,
+            `asset.view`) are unchanged in v4: it keeps working, no Yuvomi
+            upgrade needed. (`type` on the random search is deprecated since
+            v3.2, still present in v4.)
+      - [x] Read the guide and release notes (2026-12-26, from GitHub:
+            immich-app/static-pages, the v4.0.0/v4.0.1 releases):
+            - Straight from v3.2.2; no stop at the last v3. **v3.4.3 fixed a
+              critical exiftool RCE on upload**: v3.2.2 is exposed.
+            - Postgres 19 is optional for v4 (deprecated below 18 in v5).
+              v4 needs VectorChord >= 0.4; we run 0.4.3.
+            - ML defaults to the v2 models (downloaded once); helmet headers
+              on by default (nothing frames Immich); mobile apps must be v3
+              or v4; form bodies rejected (send JSON).
+            - Chart 0.14.0: appVersion v4.0.0, sets
+              `IMMICH_CONFIG_MACHINE_LEARNING_URLS`, `/cache` emptyDir on the
+              server, valkey 9.2.2.
+      - [x] **Step 1 (one-way):** chart `0.14.0`, image `v4.0.1`, the
+            chart's Valkey instead of the `redis:7-alpine` override (and its
+            `redis-cli` probes). Postgres stays on 14. Before: family apps on
+            Immich v3+, the 02:30 UTC Forge backup ran. Deploy `33`. After:
+            the server logs v4.0.1 and no migration errors, photos load,
+            smart search returns results, "Login with OAuth" works, a mobile
+            app uploads, Yuvomi's Immich "Test" shows a photo.
+            Done 2026-12-26: deploy `33` from `immich` (`23c35f3`), release
+            rev 85 `immich-0.14.0` (image v4.0.1); all checks ok.
+      - [x] **Step 2a:** Postgres 14 → 19 with
+            `ghcr.io/immich-app/postgres:19-vectorchord1.5.0-upgrade`. It
+            upgrades in place: PG19 in `data/19`, PG14 kept in `data/14.bak`
+            (same volume), vchord indexes dropped for Immich to rebuild.
+            With it: a `startupProbe` in `services/forge/immich-postgres`
+            (up to 30 min; the liveness probe restarted Postgres after about
+            75 s) and `STRATA_TIMEOUT_APPLICATIONS_FORGE_APPLY=1800` in `33`
+            (Helm waits 15m, not 5m, before it rolls back). Before: the
+            02:30 UTC backup ran, nobody uploading. Deploy `33`. After: the
+            Postgres log shows "Major upgrade 14 -> 19 complete"; the Immich
+            server log "Reindexed clip_index", "Reindexed face_index", "No
+            schema drift detected"; photos load, smart search and face
+            search work.
+            Done 2026-12-26. Forge had never run a Borg backup (`32` had
+            never run with `configure_borg`): installed it with `32`
+            (`configure_borg`), then the first archive with `35` `backup`
+            (`forge-2026-12-26T20:17`, 2.00 GB). Deploy `33` from `immich`
+            (`495872d`): immich-postgres rev 98, "Major upgrade 14 -> 19
+            complete" (14.bak 415 MB, 19 203 MB). The Immich server was not
+            restarted by the deploy, so vchord and the indexes were missing
+            until `36` `immich-restart` (new): "Reindexed clip_index",
+            "Reindexed face_index", "No schema drift detected"; `vchord
+            1.5.0`, both indexes `vchordrq`, no invalid indexes, row counts
+            unchanged (1716 assets, 1121 smart_search, 3603 face_search).
+            Photos, smart search and faces ok.
+      - [x] **Step 2b:** the same tag without `-upgrade`
+            (`19-vectorchord1.5.0`); deploy `33`; then `36` `immich-check`
+            (the warning "only for upgrading" gone, no restart needed: the
+            extension and indexes stay) and Immich still works.
+            Done 2026-12-26: deploy `33` from `immich` (`c162b05`); new
+            Postgres pod on `19-vectorchord1.5.0`, log only "ready to
+            accept connections"; `immich-check` ok (PG 19.0 on `data/19`,
+            `vchord 1.5.0`, both indexes `vchordrq`, none invalid). Photos,
+            smart search and faces ok.
+      - [ ] **Later**, after some weeks on 19 and a few nightly backups:
+            delete `data/14.bak` (415 MB) on the immich-postgres volume.
+            From then on, rollback to 14 is only by restoring the Postgres
+            dump from Borg.
 - [ ] **Later, own tasks:** PostgreSQL for Nextcloud and Firefly, and Redis
       for Nextcloud. Rule: each service runs the image and major its own
       project ships. Check what Nextcloud's and Firefly's official
@@ -744,6 +807,10 @@ the playbooks differ (Docker vs k3s) anyway. Fix the gaps instead:
       Phase 4 migration then starts from a backup taken minutes before,
       not the 02:30 UTC run. Shares the maintenance lock, so it cannot
       overlap a deploy or reboot.
+      - [x] Forge: `backup` in `35` (2026-12-26, for Immich step 2a): runs
+            `/opt/haven/scripts/backup.sh` over SSH, output also to the cron
+            log. The archive's listing is the script's own `--stats`.
+      - [ ] Hearth: the same in `25`.
 - [ ] **Shared steps.** All 12 server workflows repeat the branch guard,
       the SSH key write/remove and the SSH rule open/close. Move the branch
       guard into a composite action (`.github/actions/branch-guard`) and

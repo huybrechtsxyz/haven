@@ -1,0 +1,49 @@
+name: "Ansible - Install collections"
+description: >
+  Installs the collections in requirements.yml into ./collections of the
+  given directory. Tries Ansible Galaxy three times; when Galaxy stays down
+  (it returned HTTP 503 for a whole evening on 2026-12-26), installs each
+  collection from its GitHub release tag instead.
+
+inputs:
+  working-directory:
+    description: "Directory holding requirements.yml (for example deploy/ansible-forge)"
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Install Ansible collections (Galaxy, GitHub fallback)
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: |
+        for attempt in 1 2 3; do
+          if ansible-galaxy collection install -r requirements.yml -p ./collections; then
+            exit 0
+          fi
+          echo "::warning::Ansible Galaxy install failed (attempt $attempt of 3)"
+          [ "$attempt" -lt 3 ] && sleep $((attempt * 20))
+        done
+
+        echo "::warning::Ansible Galaxy is unavailable; installing the collections from GitHub release tags"
+        # Release tags on github.com/ansible-collections, checked 2026-12-26.
+        # Every collection in a requirements.yml needs an entry here. Keep
+        # them at or above the minimum versions in requirements.yml.
+        names=$(python -c 'import yaml; print(" ".join(c["name"] for c in yaml.safe_load(open("requirements.yml"))["collections"]))')
+        # --no-deps: dependency resolution would ask Galaxy again, so the
+        # one dependency (community.general needs
+        # community.library_inventory_filtering_v1) is listed explicitly.
+        from_github() {
+          ansible-galaxy collection install --no-deps -p ./collections \
+            "git+https://github.com/ansible-collections/$1.git,$2"
+        }
+        for name in $names; do
+          case "$name" in
+            community.general)
+              from_github community.general 14.1.0
+              from_github community.library_inventory_filtering 1.1.5 ;;
+            community.crypto) from_github community.crypto 3.7.0 ;;
+            ansible.posix)    from_github ansible.posix 2.2.2 ;;
+            *) echo "::error::No GitHub fallback for collection $name; add it to .github/actions/ansible-collections"; exit 1 ;;
+          esac
+        done

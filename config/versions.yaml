@@ -90,8 +90,11 @@ spec:
         version: 8.47.1
         reviewed: 2026-12-26
       immich:
-        version: 0.13.1
-        reviewed: 2026-09-08
+        # 2026-12-26: 0.13.1 -> 0.14.0 = Immich v3.2.2 -> v4.0.1 (major,
+        # one-way: v4 migrates the database at startup). Postgres stays on
+        # 14 (VectorChord 0.4.3 meets v4's minimum); 19 is the next step.
+        version: 0.14.0
+        reviewed: 2026-12-26
       jellyfin:
         # 2026-12-26: 3.2.0 -> 3.7.0 = Jellyfin 10.11.11 -> 12.4 (major,
         # one-way). The SSO plugin pinned in the module (5.1.1) moves with it.
