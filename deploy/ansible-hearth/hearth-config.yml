@@ -125,6 +125,18 @@
         name: "{{ haven_timezone }}"
 
     # =========================================================================
+    # Stray first-boot folder
+    # =========================================================================
+    # The first-boot mkdir in deploy/terraform/modules/hearth/main.tf used
+    # {a,b}, which the cloud-init shell does not expand: it created a
+    # literal "{etc,var" folder tree. Fixed there for new servers (Terraform
+    # ignores user_data on the live one); removed here.
+    - name: Remove the stray "{etc,var" folder from first boot
+      ansible.builtin.file:
+        path: "{{ haven_install_path }}/{etc,var"
+        state: absent
+
+    # =========================================================================
     # Unattended security upgrades
     # =========================================================================
 

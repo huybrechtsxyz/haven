@@ -17,7 +17,8 @@ set -uo pipefail
 # occurred, so a real problem still surfaces via the dead-man's switch.
 
 HEALTHCHECK_URL="{{ healthcheck_ping_url_ksuite | default('') }}"
-LOG_PREFIX="[$(date --utc +%Y-%m-%dT%H:%M:%SZ)] ksuite-backup"
+# Timestamp per line: the backup can run for minutes.
+log() { echo "[$(date --utc +%Y-%m-%dT%H:%M:%SZ)] ksuite-backup — $*"; }
 FAILED=0
 
 if [[ -n "$HEALTHCHECK_URL" ]]; then
@@ -27,9 +28,9 @@ fi
 # =============================================================================
 # Email — mbsync (isync)
 # =============================================================================
-echo "$LOG_PREFIX — starting mbsync (email)"
+log "starting mbsync (email)"
 if mbsync -c {{ haven_install_path }}/etc/ksuite/mbsyncrc -a; then
-  echo "$LOG_PREFIX — mbsync completed"
+  log "mbsync completed"
 else
   echo "WARNING: mbsync exited non-zero — email mirror may be incomplete" >&2
   FAILED=1
@@ -45,17 +46,17 @@ export VDIRSYNCER_CONFIG="{{ haven_install_path }}/etc/ksuite/vdirsyncer.conf"
 # A discovery failure here (e.g. a mailbox whose DAV URL genuinely differs
 # from the configured default) is exactly the kind of problem that must NOT
 # be silently swallowed — see the config template's verification note.
-echo "$LOG_PREFIX — starting vdirsyncer discover"
+log "starting vdirsyncer discover"
 if vdirsyncer discover; then
-  echo "$LOG_PREFIX — vdirsyncer discover completed"
+  log "vdirsyncer discover completed"
 else
   echo "WARNING: vdirsyncer discover failed — DAV URL may need to be corrected in ksuite_dav_url (see vdirsyncer.conf.j2 template comment)" >&2
   FAILED=1
 fi
 
-echo "$LOG_PREFIX — starting vdirsyncer sync"
+log "starting vdirsyncer sync"
 if vdirsyncer sync; then
-  echo "$LOG_PREFIX — vdirsyncer sync completed"
+  log "vdirsyncer sync completed"
 else
   echo "WARNING: vdirsyncer sync exited non-zero — calendar/contacts mirror may be incomplete" >&2
   FAILED=1
@@ -66,17 +67,17 @@ fi
 # =============================================================================
 if [[ -d "{{ haven_install_path }}/var/backup/ksuite" ]]; then
   TOTAL_SIZE=$(du -sh "{{ haven_install_path }}/var/backup/ksuite" 2>/dev/null | cut -f1)
-  echo "$LOG_PREFIX — mirror size: ${TOTAL_SIZE:-unknown}"
+  log "mirror size: ${TOTAL_SIZE:-unknown}"
 fi
 
 if [[ "$FAILED" -eq 0 ]]; then
-  echo "$LOG_PREFIX — completed successfully"
+  log "completed successfully"
   if [[ -n "$HEALTHCHECK_URL" ]]; then
     curl -fsS -m 10 --retry 3 "$HEALTHCHECK_URL" >/dev/null 2>&1 || true
   fi
   exit 0
 else
-  echo "$LOG_PREFIX — completed with warnings, see above" >&2
+  log "completed with warnings, see above" >&2
   if [[ -n "$HEALTHCHECK_URL" ]]; then
     curl -fsS -m 10 --retry 3 "${HEALTHCHECK_URL}/fail" >/dev/null 2>&1 || true
   fi

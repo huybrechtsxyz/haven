@@ -82,7 +82,7 @@ resource "hcloud_server" "hearth" {
   user_data = <<-EOF
     #cloud-config
     runcmd:
-      - mkdir -p ${var.install_path}/{etc,var/data,var/logs,var/certs}
+      - mkdir -p ${var.install_path}/etc ${var.install_path}/var/data ${var.install_path}/var/logs ${var.install_path}/var/certs
   EOF
 
   lifecycle {

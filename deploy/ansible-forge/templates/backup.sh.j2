@@ -47,7 +47,8 @@ export BORG_RSH="ssh -i {{ haven_install_path }}/.ssh/borg_ed25519 -p 23 -o Stri
 export BORG_REPO="{{ storagebox_backup_subaccount }}@{{ storagebox_backup_host }}:./forge"
 
 ARCHIVE="forge-$(date --utc +%Y-%m-%dT%H:%M)"
-LOG_PREFIX="[$(date --utc +%Y-%m-%dT%H:%M:%SZ)] haven-backup-forge"
+# Timestamp per line: the backup can run for minutes.
+log() { echo "[$(date --utc +%Y-%m-%dT%H:%M:%SZ)] haven-backup-forge — $*"; }
 
 # Staging area for everything this script materialises before handing it to
 # borg. Deliberately NOT /tmp — these files contain full database contents
@@ -59,7 +60,7 @@ PG_DUMP_DIR="$STAGE_DIR/postgres"
 PVC_DATA_DIR="$STAGE_DIR/pvc"
 K3S_SERVER_DIR="/var/lib/rancher/k3s/server"
 
-echo "$LOG_PREFIX — starting archive $ARCHIVE"
+log "starting archive $ARCHIVE"
 
 # Recreate the staging tree from scratch each run so a previously-failed run
 # can't leave a stale dump behind that silently gets archived again as if it
@@ -98,16 +99,16 @@ trap cleanup EXIT
 # is ever rebuilt as an etcd-backed server.
 
 if [[ -d "$K3S_SERVER_DIR/db/etcd" ]]; then
-  echo "$LOG_PREFIX — datastore is embedded etcd, taking etcd snapshot"
+  log "datastore is embedded etcd, taking etcd snapshot"
   if k3s etcd-snapshot save --dir "$DATASTORE_DIR"; then
-    echo "$LOG_PREFIX — etcd snapshot written to $DATASTORE_DIR"
+    log "etcd snapshot written to $DATASTORE_DIR"
   else
     echo "WARNING: k3s etcd-snapshot save failed" >&2
   fi
 elif [[ -f "$K3S_SERVER_DIR/db/state.db" ]]; then
-  echo "$LOG_PREFIX — datastore is SQLite (kine), taking online sqlite3 backup"
+  log "datastore is SQLite (kine), taking online sqlite3 backup"
   if sqlite3 "$K3S_SERVER_DIR/db/state.db" ".backup '$DATASTORE_DIR/state.db'"; then
-    echo "$LOG_PREFIX — SQLite datastore backed up to $DATASTORE_DIR/state.db"
+    log "SQLite datastore backed up to $DATASTORE_DIR/state.db"
   else
     echo "WARNING: sqlite3 .backup of the k3s datastore failed" >&2
   fi
@@ -122,7 +123,7 @@ fi
 for ITEM in token tls; do
   if [[ -e "$K3S_SERVER_DIR/$ITEM" ]]; then
     cp -a "$K3S_SERVER_DIR/$ITEM" "$DATASTORE_DIR/" &&
-      echo "$LOG_PREFIX — captured $K3S_SERVER_DIR/$ITEM" ||
+      log "captured $K3S_SERVER_DIR/$ITEM" ||
       echo "WARNING: failed to copy $K3S_SERVER_DIR/$ITEM" >&2
   else
     echo "WARNING: $K3S_SERVER_DIR/$ITEM not found, skipping" >&2
@@ -148,11 +149,11 @@ PG_TARGETS=(
 for TARGET in "${PG_TARGETS[@]}"; do
   IFS='|' read -r PG_NS PG_DEPLOY PG_USER <<< "$TARGET"
   DUMP_FILE="$PG_DUMP_DIR/${PG_DEPLOY}.sql"
-  echo "$LOG_PREFIX — dumping $PG_NS/$PG_DEPLOY"
+  log "dumping $PG_NS/$PG_DEPLOY"
   if kubectl exec -n "$PG_NS" "deploy/$PG_DEPLOY" -- \
        pg_dumpall -U "$PG_USER" > "$DUMP_FILE" 2>/dev/null; then
     chmod 0600 "$DUMP_FILE"
-    echo "$LOG_PREFIX — dumped $PG_NS/$PG_DEPLOY ($(du -h "$DUMP_FILE" | cut -f1))"
+    log "dumped $PG_NS/$PG_DEPLOY ($(du -h "$DUMP_FILE" | cut -f1))"
   else
     # Remove the partial/empty file so a failed dump can never be mistaken
     # for a good one at restore time.
@@ -175,7 +176,7 @@ done
 # a torn/inconsistent copy for no benefit. Everything else with local-path
 # storage is plain app config/state, safe to tar directly.
 
-echo "$LOG_PREFIX — discovering local-path PVCs to back up"
+log "discovering local-path PVCs to back up"
 if ! kubectl get pv -o json 2>/dev/null |
   jq -r '.items[]
     | select(.spec.storageClassName == "local-path")
@@ -198,12 +199,21 @@ while IFS=$'\t' read -r NAMESPACE PVC_NAME HOST_PATH; do
     continue
   fi
   ARCHIVE_FILE="$PVC_DATA_DIR/${NAMESPACE}_${PVC_NAME}.tar.gz"
-  if tar czf "$ARCHIVE_FILE" -C "$HOST_PATH" .; then
+  # GNU tar exits 1 when a file changed while it was read (a live app
+  # writing, such as pgAdmin's sessions): the archive is still written and
+  # complete, so keep it. Only 2 is a real failure.
+  TAR_RC=0
+  tar czf "$ARCHIVE_FILE" --warning=no-file-changed -C "$HOST_PATH" . || TAR_RC=$?
+  if [[ "$TAR_RC" -le 1 ]]; then
     chmod 0600 "$ARCHIVE_FILE"
-    echo "$LOG_PREFIX — tarred $NAMESPACE/$PVC_NAME ($HOST_PATH)"
+    if [[ "$TAR_RC" -eq 1 ]]; then
+      log "tarred $NAMESPACE/$PVC_NAME ($HOST_PATH; files changed while reading)"
+    else
+      log "tarred $NAMESPACE/$PVC_NAME ($HOST_PATH)"
+    fi
   else
     rm -f "$ARCHIVE_FILE"
-    echo "WARNING: failed to tar $NAMESPACE/$PVC_NAME ($HOST_PATH)" >&2
+    echo "WARNING: failed to tar $NAMESPACE/$PVC_NAME ($HOST_PATH, tar exit $TAR_RC)" >&2
   fi
 done < "$PV_LIST"
 
@@ -223,7 +233,7 @@ borg create \
   /etc/rancher/k3s \
   "$STAGE_DIR"
 
-echo "$LOG_PREFIX — pruning old archives"
+log "pruning old archives"
 borg prune \
   --list \
   --glob-archives "forge-*" \
@@ -233,12 +243,12 @@ borg prune \
   --keep-monthly {{ borg_keep_monthly }} \
   "$BORG_REPO"
 
-echo "$LOG_PREFIX — compacting repository"
+log "compacting repository"
 borg compact "$BORG_REPO"
 
 # The staging tree (Postgres dumps, datastore snapshot, PVC tars) is removed
 # by the EXIT trap installed above — on success and on failure alike.
-echo "$LOG_PREFIX — completed successfully"
+log "completed successfully"
 
 # Signal success to healthchecks.io
 if [[ -n "$HEALTHCHECK_URL" ]]; then
