@@ -326,35 +326,68 @@ while cert-manager upgrades.
 Each item is its own project: a branch, a fresh backup, a quiet moment, and
 time to restore if it goes wrong. All are **One-way**.
 
-- [ ] **Homarr** chart `8.29.0` → `8.47.1` (Homarr v2.17.1). Lowest risk of
-      this phase; review the chart `values.yaml` diff.
-- [ ] **Gatus** chart `1.0.0` → `1.5.0` (Gatus v5.34.0). Confirm the chart
-      in the `twin` index first (marked `unverified`). The build warns that
-      `persistence.storageClassName`, `ingress.ingressClassName` and
-      `config.*` are not in the chart's values: check they still take effect.
-- [ ] **Nextcloud** chart `9.2.6` → `9.4.7` (Nextcloud 34.0.3 → 35.0.4).
-      One major, which Nextcloud allows. PostgreSQL 16 is supported (14–18).
-      Disable third-party apps that do not support 35 first. Check: sign in
-      through SSO, the Haven / Media / Books external storages, the
-      `files:scan` cron. The build warns that `ingress.className/hosts/tls`
-      and `persistence.storageClass` are not chart values: check them here.
-- [ ] **Jellyfin** chart `3.2.0` → `3.7.0` (Jellyfin 10.11.11 → 12.4). No
+- [ ] **First: merge `pin` into `main`** (PR). It holds Phases 1–3
+      (Authentik, k3s, cert-manager). Each migration below then starts from
+      a clean `main` on its own branch, so a rollback never mixes with the
+      system work.
+
+Targets re-checked 2026-12-26 (all still the latest, except where noted).
+Order, lowest risk first:
+
+- [ ] **1. Homarr** chart `8.29.0` → `8.47.1` (Homarr v2.17.1). Lowest risk
+      of this phase; review the chart `values.yaml` diff.
+- [ ] **2. WUD** (Hearth) `fmartinou/whats-up-docker:6.6.1` →
+      `getwud/wud:9.11.0`. The project was renamed: change the wud module's
+      `image` (a pin can only move the tag), then pin it. Label-defined exec
+      hooks are blocked by default now.
+- [ ] **3. Gatus** chart `1.0.0` → `1.5.0` (Gatus v5.34.0). The chart
+      (2026-02-10) is still the newest but lags the app (v5.38.0). Confirm
+      the chart in the `twin` index first (marked `unverified`). The build
+      warns that `persistence.storageClassName`, `ingress.ingressClassName`
+      and `config.storage/ui/security/alerting` are not in the chart's
+      values: check they still take effect.
+- [ ] **4. Nextcloud** 34.0.3 → 35.0.4, in two steps. Nextcloud wants the
+      newest point release of the current major before the next major.
+      Disable third-party apps that do not support 35 first. Check after
+      each step: sign in through SSO, the Haven / Media / Books external
+      storages, the `files:scan` cron. The build warns that
+      `ingress.className/hosts/tls` and `persistence.storageClass` are not
+      chart values: check them here.
+      - [ ] 34.0.3 → 34.0.7: `image.tag: 34.0.7` on chart `9.2.6` (no chart
+            ships 34.0.7; the newest 34 chart, `9.3.0`, ships 34.0.4).
+      - [ ] chart `9.2.6` → `9.4.7` (35.0.4), dropping the `image.tag`
+            override. PostgreSQL 16 is supported (14–18).
+- [ ] **5. Jellyfin** chart `3.2.0` → `3.7.0` (Jellyfin 10.11.11 → 12.4). No
       rollback without a full restore. Remove third-party repository plugins
-      first, and **check that the SSO plugin (K0lin/jellyfin-plugin-sso)
-      supports 12.x** — sign-in depends on it.
-- [ ] **Immich** chart `0.13.1` → `0.14.0` (Immich v3.2.2 → v4.0.1). The
-      biggest one; follow https://immich.app/blog/v4-migration:
+      first.
+      - [ ] **Replace the SSO plugin with the server.** K0lin's SSO plugin
+            v5.1.x targets Jellyfin 12.0 (installed: v5.0.0.0, targetAbi
+            10.11.11). The `install-sso-plugin` initContainer in
+            `config/forge/modules/jellyfin.yaml` skips the install whenever
+            `/config/plugins/SSO-Auth` exists, so after the upgrade the old
+            plugin would stay and sign-in would likely break. Make it compare
+            versions (or pin the plugin release) and replace an older one.
+      - [ ] Read the Jellyfin 12.0 release notes (10.11 → 12 is a big jump).
+- [ ] **6. Immich** chart `0.13.1` → `0.14.0` (Immich v3.2.2 → v4.0.1). The
+      biggest one; follow https://immich.app/blog/v4-migration (not yet
+      read: it did not load from the dev box; read it in a browser).
+      - [ ] **Yuvomi first.** Yuvomi calls Immich's API
+            (`YUVOMI_IMMICH_API_KEY`). v4 removes `asset.replace` from API
+            keys, removes `deviceId` / `deviceAssetId`, drops albums and
+            facets from search responses, and rejects cross-origin requests
+            that use the session cookie. Confirm Yuvomi works with v4.
+      - [ ] From the guide: whether the last v3 (v3.4.3) is required first,
+            the database steps, Redis vs Valkey, and anything for the chart.
       - [ ] `immich-postgres` → `ghcr.io/immich-app/postgres:19-vectorchord1.5.0-upgrade`,
             deploy, then the same tag without `-upgrade`;
       - [ ] `IMMICH_VERSION=v4` and a `/cache` mount;
       - [ ] Redis → `valkey/valkey:9` (what v4 ships);
       - [ ] drop the ML URLs from the module: the chart sets them now.
-- [ ] **WUD** `fmartinou/whats-up-docker:6.6.1` → `getwud/wud:9.11.0`. The
-      project was renamed: change the wud module's `image` (a pin can only
-      move the tag), then pin it. Label-defined exec hooks are blocked by
-      default now.
-- [ ] **Later, own tasks:** Nextcloud PostgreSQL 16 → 18, Firefly PostgreSQL
-      16 → newer (Firefly's supported range not confirmed), Redis 7 → 8.
+- [ ] **Later, own tasks:** PostgreSQL for Nextcloud and Firefly, and Redis
+      for Nextcloud. Rule: each service runs the image and major its own
+      project ships. Check what Nextcloud's and Firefly's official
+      compose files / charts ship, then match it (newest minor of that
+      major).
 
 ---
 
