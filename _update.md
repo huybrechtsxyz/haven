@@ -368,8 +368,8 @@ Order, lowest risk first:
       and Gatus.
       By hand afterwards:
       - [x] Delete the `wud` A record at INWX (done 2026-12-26).
-      - [ ] Delete the UptimeRobot WUD monitor.
-      - [ ] Delete `WUD_SSO_CLIENT_SECRET` in Infisical.
+      - [x] Delete the UptimeRobot WUD monitor (done 2026-12-26).
+      - [x] Delete `WUD_SSO_CLIENT_SECRET` in Infisical (done 2026-12-26).
       - [x] Remove the two `absent` WUD entries from the blueprint (done;
             Authentik showed the WUD application and provider gone).
 - [ ] **3. Gatus** chart `1.0.0` → `1.5.0` (Gatus v5.34.0). The chart
