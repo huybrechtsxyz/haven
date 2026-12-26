@@ -536,13 +536,15 @@ Order, lowest risk first:
             - Chart 0.14.0: appVersion v4.0.0, sets
               `IMMICH_CONFIG_MACHINE_LEARNING_URLS`, `/cache` emptyDir on the
               server, valkey 9.2.2.
-      - [ ] **Step 1 (one-way):** chart `0.14.0`, image `v4.0.1`, the
+      - [x] **Step 1 (one-way):** chart `0.14.0`, image `v4.0.1`, the
             chart's Valkey instead of the `redis:7-alpine` override (and its
             `redis-cli` probes). Postgres stays on 14. Before: family apps on
             Immich v3+, the 02:30 UTC Forge backup ran. Deploy `33`. After:
             the server logs v4.0.1 and no migration errors, photos load,
             smart search returns results, "Login with OAuth" works, a mobile
             app uploads, Yuvomi's Immich "Test" shows a photo.
+            Done 2026-12-26: deploy `33` from `immich` (`23c35f3`), release
+            rev 85 `immich-0.14.0` (image v4.0.1); all checks ok.
       - [ ] **Step 2:** Postgres 14 → 19. First a `startupProbe` in
             `services/forge/immich-postgres` (the liveness probe restarts
             Postgres after about 75 s, too short for `pg_upgrade`). Then
