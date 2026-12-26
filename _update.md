@@ -234,7 +234,7 @@ newest release, unannounced.
       pin. Refuses a downgrade and a skipped minor; does nothing when Forge
       already runs the pin. Check: run it now on `v1.36.3-k3s1` (no-op).
       Ran 2026-12-26: no-op, node, mounts and pods all ready.
-- [ ] **Upgrade one minor at a time** (Kubernetes does not support skipping
+- [x] **Upgrade one minor at a time** (Kubernetes does not support skipping
       minors): set the `k3s` pin in `config/versions.yaml` to the next step,
       push, run `35` with `k3s-upgrade`, check, repeat until current:
       - [x] `v1.36.3-k3s1` → `v1.36.8-k3s1` (patch). Ran 2026-12-26: Traefik
@@ -256,7 +256,7 @@ newest release, unannounced.
               exists in 42.4.1.
             - Check after: Firefly forward-auth (needs that value), one
               other app over HTTPS.
-      - [ ] Then `alpine/kubectl` in `nextcloud-scan-cron` 1.36.8 → 1.37.4
+      - [x] Then `alpine/kubectl` in `nextcloud-scan-cron` 1.36.8 → 1.37.4
             (deploy `33`). 1.36.8 keeps working against 1.37 (kubectl
             supports one minor either side); confirm the tag on Docker Hub
             first (not reachable from the dev box). The image is rebuilt
@@ -269,6 +269,12 @@ newest release, unannounced.
             Complete, its pod ran `alpine/kubectl:1.37.4`, and its log ends
             with the `files:scan` table (a missing tag shows as
             `ImagePullBackOff`; Nextcloud itself is unaffected).
+            Done 2026-12-26: deploy `33` from `kubectl` (`9ec987c`),
+            nextcloud-scan-cron rev 45; the next run used
+            `alpine/kubectl:1.37.4`, Complete, `files:scan` table in the log.
+      Current on 2026-12-26 (k3s `v1.37.4+k3s1`). k3s 1.38 is still a
+      release candidate: when it is released, the same steps (pin, `35`
+      `k3s-upgrade`, then `alpine/kubectl` 1.38.x).
       At each step: when the bundled Traefik changes major, check the
       `HelmChartConfig` that forge-init writes for Traefik, and the
       `traefik.io` middlewares the Forge charts use (forward auth).
