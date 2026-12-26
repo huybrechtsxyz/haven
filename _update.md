@@ -485,10 +485,19 @@ Order, lowest risk first:
             - [ ] `deploymentStrategy: Recreate` in the jellyfin module.
             - [ ] Run `36` `jellyfin-db-check` (read-only: files, free
                   space, kernel I/O errors, `quick_check` on a copy, logs).
-            - [ ] quick_check ok: deploy `33` and restart Jellyfin once.
-                  Not ok: restore `media_jellyfin-config` from the
-                  2026-12-26 02:30 Borg archive (pre-upgrade 10.11.11
-                  state), then deploy `33` with Recreate.
+            - [x] Ran the check: `quick_check` fails ("malformed"); disk
+                  fine (13% used, no kernel I/O errors). Events show the
+                  12.4 container started before the 10.11 pod was killed.
+                  The library is empty, so the database is recreated
+                  rather than restored from Borg.
+            - [ ] Run `36` `jellyfin-db-recreate` (confirm `RECREATE`):
+                  old database kept in `data/db-replaced-<time>/`, wizard
+                  reset. Finish the wizard at once (admin name and
+                  password).
+            - [ ] Dashboard → API Keys → new key; store it as
+                  `JELLYFIN_API_KEY` in Infisical; deploy `33` (applies
+                  Recreate, re-registers SSO with the new key).
+            - [ ] `36` `jellyfin-db-check` reports ok.
             - [ ] Then the "After" checks above.
             - [ ] Recreate for the other SQLite apps (Homarr, Gatus,
                   Kavita).
