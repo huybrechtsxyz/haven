@@ -326,16 +326,25 @@ while cert-manager upgrades.
 Each item is its own project: a branch, a fresh backup, a quiet moment, and
 time to restore if it goes wrong. All are **One-way**.
 
-- [ ] **First: merge `pin` into `main`** (PR). It holds Phases 1–3
+- [x] **First: merge `pin` into `main`** (PR). It holds Phases 1–3
       (Authentik, k3s, cert-manager). Each migration below then starts from
       a clean `main` on its own branch, so a rollback never mixes with the
-      system work.
+      system work. Merged as #41 (2026-12-26).
 
 Targets re-checked 2026-12-26 (all still the latest, except where noted).
 Order, lowest risk first:
 
-- [ ] **1. Homarr** chart `8.29.0` → `8.47.1` (Homarr v2.17.1). Lowest risk
-      of this phase; review the chart `values.yaml` diff.
+- [ ] **1. Homarr** chart `8.29.0` → `8.47.1` (Homarr v1.77.0 → v2.17.1, a
+      major). Branch `homarr`. Read 2026-12-26: the chart's `values.yaml`
+      differs only in the image tag, so our module is unchanged apart from
+      `chart_version`. v2 rebuilds board editing (Containers replace Groups
+      and dynamic sections) and migrates the SQLite database on first start;
+      the MySQL/MariaDB data-move warning does not apply. **One-way:** a
+      rollback is a restore of the homarr PVC from the nightly Forge backup
+      (it covers every local-path volume). Deploy `33`. Check: sign in with
+      the Authentik button; boards still there (groups now containers);
+      admins / parents / members each see what they should; app links and
+      widgets load.
 - [ ] **2. WUD** (Hearth) `fmartinou/whats-up-docker:6.6.1` →
       `getwud/wud:9.11.0`. The project was renamed: change the wud module's
       `image` (a pin can only move the tag), then pin it. Label-defined exec
