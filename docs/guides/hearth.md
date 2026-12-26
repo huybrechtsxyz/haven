@@ -112,9 +112,9 @@ All secrets referenced by `deploy-hearth-deploy.yml` are declared in [setup.md](
 | `haven-vaultwarden-1`      | Vaultwarden          | (behind Caddy) |
 | `haven-portainer-1`        | Portainer            | (behind Caddy) |
 
-**Save the BorgBackup repokey** — in the workflow log, find the task **"Show BorgBackup repokey"** → copy the key block and save to Bitwarden as "Haven BorgBackup repo key".
+**Save the BorgBackup repokey** in Infisical (off-site: Vaultwarden runs on Hearth, the server it would help restore). The workflows no longer print it (this repository and its Actions logs are public): export it on the server as the haven user, as the comment in `deploy/ansible-hearth/hearth-init.yml` describes, and copy it from the terminal.
 
-> ⚠️ Without this key + `BORG_PASSPHRASE`, backups **cannot be restored**. The repokey is shown on every `configure_borg: true` run, so it can be retrieved again later if needed.
+> ⚠️ Without this key + `BORG_PASSPHRASE`, backups **cannot be restored**. The key also lives inside the Borg repository; the Infisical copy is for when that copy is damaged.
 
 ---
 

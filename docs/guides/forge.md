@@ -167,7 +167,7 @@ Per-app secrets (e.g. `IMMICH_DB_PASSWORD`, `JELLYFIN_SSO_CLIENT_SECRET`) are in
 - [ ] `kubectl get nodes` shows the Forge node `Ready`
 - [ ] `kubectl get pods -A` shows Traefik and cert-manager running in `kube-system`
 - [ ] `haven-data` Storage Box SMB shares mounted on the host (`mount | grep haven-data`)
-- [ ] BorgBackup repokey saved to Bitwarden (from the Forge Init workflow log)
+- [ ] BorgBackup repokey saved to Infisical: export it on the server (see the comment in `deploy/ansible-forge/forge-init.yml`), never from a workflow log (the repository and its logs are public)
 - [ ] `/etc/hosts` on Forge maps `auth.{domain}` to Hearth's private IP
 - [ ] Forge environment shows as connected (not pending) in Portainer's Environments list
 

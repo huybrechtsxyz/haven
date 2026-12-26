@@ -373,31 +373,17 @@
         ansible_ssh_pipelining: false
       when: configure_borg | bool and borg_info.rc != 0
 
-    - name: Export and display BorgBackup repokey (store this in Vaultwarden!)
-      ansible.builtin.command:
-        cmd: borg key export "{{ storagebox_subaccount }}@{{ storagebox_host }}:./hearth" -
-      environment:
-        BORG_PASSPHRASE: "{{ borg_passphrase | default('') }}"
-        BORG_RSH: "ssh -i {{ haven_install_path }}/.ssh/borg_ed25519 -p 23 -o StrictHostKeyChecking=yes -o ConnectTimeout=30"
-      become: true
-      become_user: "{{ haven_user }}"
-      vars:
-        ansible_ssh_pipelining: false
-      register: borg_key_export
-      changed_when: false
-      when: configure_borg | bool
-
-    - name: Show BorgBackup repokey (save this in Vaultwarden immediately)
-      ansible.builtin.debug:
-        msg: |
-          ============================================================
-          BORG REPOKEY — store this in Vaultwarden under "BorgBackup Hearth":
-
-          {{ borg_key_export.stdout }}
-
-          Without this key + the passphrase, backups cannot be restored.
-          ============================================================
-      when: configure_borg | bool
+    # The Borg repository key is NOT exported or printed here: this
+    # repository is public and so are its Actions logs (until 2026-12-26 the
+    # key was printed on every run with configure_borg). The key lives inside
+    # the repository (repokey mode), encrypted with the passphrase; a copy
+    # outside it is only needed when that copy is damaged. That copy is in
+    # Infisical (off-site, unlike Vaultwarden on Hearth). To export it again,
+    # on the server as the haven user, with BORG_PASSPHRASE and BORG_RSH
+    # set as in
+    # scripts/backup.sh:
+    #   borg key export <sub-account>@<storage box>:./hearth /dev/stdout
+    # and copy it from the terminal, never through a workflow log.
 
   # ===========================================================================
   # Handlers

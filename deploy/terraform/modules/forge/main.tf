@@ -79,7 +79,7 @@ resource "hcloud_server" "forge" {
   user_data = <<-EOF
     #cloud-config
     runcmd:
-      - mkdir -p ${var.install_path}/{var/data,var/logs}
+      - mkdir -p ${var.install_path}/var/data ${var.install_path}/var/logs
       - mkdir -p /mnt/haven-data-media
       - mkdir -p /mnt/haven-data-docs
   EOF
