@@ -35,16 +35,19 @@ spec:
         timeout: 5s
         retries: 5
 
-    - name: redis
-      image: docker.io/library/redis:7-alpine
-      restart: unless-stopped
-      healthcheck:
-        name: redis-ping
-        type: command
-        command: ["redis-cli", "ping"]
-        interval: 30s
-        timeout: 3s
-        retries: 5
+    # Redis removed 2026-12-26: authentik has not used it since 2025.10.
+    # Deploy runs `up -d --remove-orphans`, which removes the old
+    # haven-authentik-redis-1 container. Delete this block once that ran.
+    # - name: redis
+    #   image: docker.io/library/redis:7-alpine
+    #   restart: unless-stopped
+    #   healthcheck:
+    #     name: redis-ping
+    #     type: command
+    #     command: ["redis-cli", "ping"]
+    #     interval: 30s
+    #     timeout: 3s
+    #     retries: 5
 
     - name: server
       image: ghcr.io/goauthentik/server:2026.11.1
@@ -52,7 +55,7 @@ spec:
       command: ["server"]
       depends_on:
         - db
-        - redis
+        # - redis
       healthcheck:
         name: authentik-ready
         type: command
@@ -67,8 +70,9 @@ spec:
         # it authentik does not start. Scheme and host only.
         - key: AUTHENTIK_WEB__BASE_URL
           value: https://auth.huybrechts.xyz
-        - key: AUTHENTIK_REDIS__HOST
-          value: authentik-redis
+        # Redis removed 2026-12-26 (unused since 2025.10).
+        # - key: AUTHENTIK_REDIS__HOST
+        #   value: authentik-redis
         - key: AUTHENTIK_POSTGRESQL__HOST
           value: authentik-db
         - key: AUTHENTIK_POSTGRESQL__USER
@@ -119,7 +123,7 @@ spec:
       command: ["worker"]
       depends_on:
         - db
-        - redis
+        # - redis
       environment:
         - key: AUTHENTIK_HOST
           value: https://auth.huybrechts.xyz
@@ -127,8 +131,9 @@ spec:
         # it authentik does not start. Scheme and host only.
         - key: AUTHENTIK_WEB__BASE_URL
           value: https://auth.huybrechts.xyz
-        - key: AUTHENTIK_REDIS__HOST
-          value: authentik-redis
+        # Redis removed 2026-12-26 (unused since 2025.10).
+        # - key: AUTHENTIK_REDIS__HOST
+        #   value: authentik-redis
         - key: AUTHENTIK_POSTGRESQL__HOST
           value: authentik-db
         - key: AUTHENTIK_POSTGRESQL__USER

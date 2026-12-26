@@ -193,7 +193,8 @@ quiet moment: while it is down, nobody can sign in anywhere.
       2024.12.3": a stray 2024.12.3 start on 2026-06-06 left the newest
       version-history row); fixed with `26` authentik-version-history-fix.
       Deployed with `23` and checked (2026-12-26).
-- [ ] **Step 2:** `server` and `worker` → `2026.11.1`. Deploy `23`. Same check.
+- [x] **Step 2:** `server` and `worker` → `2026.11.1`. Deploy `23`. Same check.
+      Deployed with `23` and checked (2026-12-26).
 - [ ] **Remove Redis.** Authentik stopped using Redis in 2025.10. Remove the
       `redis` service and `AUTHENTIK_REDIS__HOST` from the authentik module
       and the `redis` pin from `config/versions.yaml`. Deploy `23`.
