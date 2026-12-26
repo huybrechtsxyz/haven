@@ -438,6 +438,59 @@ Today any pod can reach every PostgreSQL (Nextcloud, Firefly, Immich).
 
 ---
 
+## Phase 7 — Maintenance and operations workflows
+
+Four workflows today (2026-12-26):
+
+| Workflow | Kind | How | Actions |
+|---|---|---|---|
+| `25 - Hearth - Maintenance` | routine | Ansible playbook | check, upgrade, upgrade-reboot |
+| `26 - Hearth - Operations` | on demand | shell over SSH | postgres-reindex, authentik-version-history, authentik-version-history-fix |
+| `35 - Forge - Maintenance` | routine | Ansible playbook | check, upgrade, upgrade-reboot, k3s-upgrade |
+| `36 - Forge - Operations` | on demand | shell over SSH | nextcloud-files-scan / -cleanup / -scan-and-cleanup, helm-uninstall, postgres-reindex |
+
+**Decision: keep them separate** (maintenance and operations, per server).
+Maintenance is the same routine on both servers, safe to repeat and the
+thing to schedule; operations are app-specific, some destructive, and grow
+one action at a time. Merged, one dropdown would mix a monthly check with
+`helm-uninstall`, and every action's inputs (`confirm`, `release`,
+`namespace`) would show for all. Merging Hearth and Forge into one workflow
+with a `server` input saves files but adds a way to hit the wrong server;
+the playbooks differ (Docker vs k3s) anyway. Fix the gaps instead:
+
+- [ ] **One lock per server.** `36 - Forge - Operations` has no
+      `concurrency` group and no `timeout-minutes`: it can run during a Forge
+      reboot or `k3s-upgrade`. Give it `group: forge-maintenance` and a
+      timeout, as `26` already does with `hearth-maintenance`.
+- [ ] **Retire the one-off.** Remove `authentik-version-history-fix` from
+      `26` (its guard makes it a no-op now; authentik runs 2026.11.1). Keep
+      the read-only `authentik-version-history`. Note it in `docs/history.md`.
+- [ ] **One confirm rule.** Destructive actions need `confirm` = the action
+      name (today: `FIX`, `UNINSTALL`). Say in each input's description
+      which actions read it.
+- [ ] **Job summary.** Write the report (pending updates and how many are
+      security, reboot pending and why, disk, versions, containers/pods not
+      ready) to `$GITHUB_STEP_SUMMARY` as well as the log, so a run can be
+      read on its summary page without scrolling the log.
+- [ ] **Hearth versions in `check`.** Like Forge's k3s report: Docker
+      Engine, containerd, Compose plugin, and each container's image tag.
+- [ ] **Scheduled `check`.** Weekly, both maintenance workflows, report
+      only. Schedules run on `main`, which every workflow blocks: allow
+      `main` for `check` on a `schedule` event only. A failed check (node not
+      Ready, unhealthy container) then shows as a failed run and its email.
+      Afterwards "Keep it current" says: read the weekly check, run
+      `upgrade-reboot` when a reboot is pending.
+- [ ] **Shared steps.** All 12 server workflows repeat the branch guard,
+      the SSH key write/remove and the SSH rule open/close. Move the branch
+      guard into a composite action (`.github/actions/branch-guard`) and
+      the key write/remove into `hetzner-ssh-open` / `hetzner-ssh-close`.
+      Then the four workflows are only their actions.
+- [ ] **Naming.** Same step names in all four ("Block run from main
+      branch", not "Block deployment ..." in `36`); headers list every
+      action the same way.
+
+---
+
 ## Keep it current
 
 - Monthly: both maintenance workflows with `check`.
