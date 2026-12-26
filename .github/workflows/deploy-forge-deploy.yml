@@ -198,6 +198,37 @@ jobs:
             esac
           done
 
+      # =========================================================================
+      # Single-pod apps on SQLite run with strategy Recreate (set in each
+      # module), so two pods never open the database at once. Moving a live
+      # Deployment from RollingUpdate to Recreate fails under Helm's
+      # server-side apply: the live object keeps spec.strategy.rollingUpdate,
+      # which Recreate forbids, and a chart cannot send a null to clear it.
+      # So switch it here first with a merge patch (null deletes the block);
+      # Helm then applies the same type and goes through. The strategy is not
+      # part of the pod template: no pod restarts. A no-op once switched.
+      # Add namespace/deployment here when a module gets Recreate.
+      # =========================================================================
+      - name: Switch single-pod Deployments to Recreate
+        if: ${{ inputs.dry_run != true }}
+        env:
+          KUBECONFIG: /tmp/forge-kubeconfig.yaml
+        run: |
+          set -euo pipefail
+          for item in media/jellyfin; do
+            ns=${item%%/*}; name=${item#*/}
+            type=$(kubectl get deployment "$name" -n "$ns" -o jsonpath='{.spec.strategy.type}' 2>/dev/null || true)
+            if [ -z "$type" ]; then
+              echo "$ns/$name: not deployed yet, nothing to switch."
+            elif [ "$type" = "Recreate" ]; then
+              echo "$ns/$name: already Recreate."
+            else
+              echo "$ns/$name: $type -> Recreate"
+              kubectl patch deployment "$name" -n "$ns" --type=merge \
+                -p '{"spec":{"strategy":{"type":"Recreate","rollingUpdate":null}}}'
+            fi
+          done
+
       - name: Deploy Forge Helm apps
         if: ${{ inputs.dry_run != true }}
         env:
@@ -267,6 +298,9 @@ jobs:
             exit 0
           fi
 
+          # enableAllFolders: every SSO user sees every library (family
+          # decision 2026-12-26). Without it the plugin gives new users no
+          # library access. The plugin applies it at each SSO login.
           PAYLOAD=$(jq -n \
             --arg secret "$JELLYFIN_SSO_SECRET" \
             '{
@@ -279,15 +313,20 @@ jobs:
               oidScopes: ["groups"],
               adminRoles: ["admins"],
               roles: ["admins", "parents", "members"],
+              enableAllFolders: true,
               schemeOverride: "https"
             }')
 
           for i in 1 2 3 4 5; do
             set +e
+            # The key goes in the Authorization header, not ?api_key=: Jellyfin
+            # 12 disables legacy authorization, which is what accepts api_key
+            # (and the X-Emby-* headers). This header works on 10.11 and 12.
             HTTP=$(curl -s -o /tmp/sso_add.json -w "%{http_code}" -X POST \
               -H "Content-Type: application/json" \
+              -H "Authorization: MediaBrowser Token=\"$JELLYFIN_API_KEY\"" \
               -d "$PAYLOAD" \
-              "https://media.huybrechts.xyz/sso/OID/Add/authentik?api_key=$JELLYFIN_API_KEY")
+              "https://media.huybrechts.xyz/sso/OID/Add/authentik")
             CURL_STATUS=$?
             set -e
             if [ $CURL_STATUS -eq 0 ] && [ "$HTTP" -lt 400 ]; then
