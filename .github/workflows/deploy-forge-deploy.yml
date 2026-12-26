@@ -215,7 +215,7 @@ jobs:
           KUBECONFIG: /tmp/forge-kubeconfig.yaml
         run: |
           set -euo pipefail
-          for item in media/jellyfin; do
+          for item in media/jellyfin system/homarr system/gatus; do
             ns=${item%%/*}; name=${item#*/}
             type=$(kubectl get deployment "$name" -n "$ns" -o jsonpath='{.spec.strategy.type}' 2>/dev/null || true)
             if [ -z "$type" ]; then
