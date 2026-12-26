@@ -12,23 +12,24 @@ spec:
     # Immich), so this one is unaffected by the strata OCI gap.
     chart_repository: https://jellyfin.github.io/jellyfin-helm
     chart_name: jellyfin
-    chart_version: "3.2.0"
+    # 3.2.0 -> 3.7.0 (2026-12-26) = Jellyfin 10.11.11 -> 12.4 (major,
+    # one-way: database migrations, no rollback without a full restore).
+    # Chart diff: only additions (volume type/nfs, labels, ingress.service,
+    # service.portName); our values are unchanged.
+    chart_version: "3.7.0"
   kubernetes_namespace: media
   # Raw passthrough — same reasoning as the immich module: this chart's
   # top-level keys (persistence/service/ingress/jellyfin) are fixed by the
   # chart itself, so spec.configuration (no module-name prefixing) is used
   # instead of spec.services.
   configuration:
-    # image.tag pinned explicitly (chart 3.2.0's default appVersion is
-    # 10.11.8, which is BELOW the targetAbi (10.11.11.0) required by the
-    # SSO-Auth plugin version installed by the initContainer below — Jellyfin
-    # silently disables any plugin whose targetAbi exceeds the running
-    # server version, which is why /sso/OID/Add/... 404'd (confirmed via
-    # pod logs: "Skipping disabled plugin 5.0.0.0 of SSO Authentication").
-    # Pin >= 10.11.11 to keep the plugin loadable; bump alongside future
-    # plugin manifest updates.
-    image:
-      tag: "10.11.11"
+    # No image override: chart 3.7.0's appVersion (12.4) sets the tag.
+    # Jellyfin disables any plugin whose targetAbi exceeds the running
+    # server version ("Skipping disabled plugin ..."), and a plugin built
+    # for an older major does not load either, so the server version and
+    # the SSO plugin pinned in the initContainer below move together. (Up
+    # to 2026-12-26 this pinned 10.11.11 for SSO 5.0.0.0, targetAbi
+    # 10.11.11.0, because chart 3.2.0 shipped 10.11.8.)
     persistence:
       config:
         enabled: true
@@ -83,19 +84,21 @@ spec:
           value: https://media.huybrechts.xyz
 
     # =========================================================================
-    # SSO plugin auto-install (K0lin/jellyfin-plugin-sso — see file-level
-    # comment below for why this fork). Idempotent initContainer: downloads
-    # the plugin's manifest, grabs the latest release zip, and unpacks it into
-    # the "config" PVC's plugins/ dir — skipped entirely once already present,
-    # so it's a no-op on every restart/redeploy after the first. This removes
-    # the "install the plugin" manual step entirely; only the one-time
-    # Authentik-provider REGISTRATION step still needs a human-created API
-    # key (see file-level comment below — no way around Jellyfin's lack of a
-    # headless first-run bootstrap).
-    # Caveat: always installs the LATEST plugin release — if a future Jellyfin
-    # server upgrade needs an older/newer plugin build for ABI compatibility,
-    # this may need pinning to a specific manifest version entry instead of
-    # `.[0].versions[0]`.
+    # SSO plugin install (K0lin/jellyfin-plugin-sso — see file-level comment
+    # below for why this fork). The initContainer runs before Jellyfin on
+    # every pod start and makes /config/plugins/SSO-Auth hold exactly the
+    # pinned release:
+    #   - pinned version, URL and MD5 (the checksum from K0lin's manifest),
+    #     never "latest": the plugin must match the Jellyfin major (5.0.0.0 =
+    #     10.11, 5.1.x = 12.0+), so they are bumped together;
+    #   - reads the installed version from meta.json and reinstalls when it
+    #     differs, so an upgrade replaces the old build before Jellyfin
+    #     starts (until 2026-12-26 it skipped whenever the dir existed);
+    #   - removes copies Jellyfin installed from a repository
+    #     ("SSO Authentication_<version>");
+    #   - a no-op (no download, no apk) when the pinned version is there.
+    # The plugin's settings live in /config/plugins/configurations and stay;
+    # the deploy workflow re-registers the Authentik provider anyway.
     # =========================================================================
     extraInitContainers:
       - name: install-sso-plugin
@@ -105,18 +108,37 @@ spec:
         args:
           - |
             set -e
-            PLUGIN_DIR=/config/plugins/SSO-Auth
-            if [ -d "$PLUGIN_DIR" ]; then
-              echo "SSO plugin already installed at $PLUGIN_DIR, skipping."
+            # SSO 5.1.1: targetAbi 12.0.0.0 (Jellyfin 12+), .NET 10.
+            PLUGIN_VERSION=5.1.1
+            PLUGIN_URL=https://github.com/K0lin/jellyfin-plugin-sso/releases/download/v5.1.1/sso-authentication_5.1.1.zip
+            PLUGIN_MD5=844bcd039954994abdef9ec4f08ce434
+            PLUGINS=/config/plugins
+            PLUGIN_DIR=$PLUGINS/SSO-Auth
+
+            for d in "$PLUGINS"/SSO\ Authentication_*; do
+              if [ -d "$d" ]; then
+                echo "Removing repository copy: $d"
+                rm -rf "$d"
+              fi
+            done
+
+            INSTALLED=none
+            if [ -f "$PLUGIN_DIR/meta.json" ]; then
+              INSTALLED=$(grep -o '"version": *"[^"]*"' "$PLUGIN_DIR/meta.json" | head -n 1 | sed 's/.*"\([^"]*\)"$/\1/')
+            fi
+            if [ "$INSTALLED" = "$PLUGIN_VERSION" ]; then
+              echo "SSO plugin $PLUGIN_VERSION already installed, skipping."
               exit 0
             fi
-            apk add --no-cache curl unzip jq
-            MANIFEST_URL="https://raw.githubusercontent.com/k0lin/jellyfin-plugin-sso/manifest-release/manifest.json"
-            DOWNLOAD_URL=$(curl -fsSL "$MANIFEST_URL" | jq -r '.[0].versions[0].sourceUrl')
+
+            echo "SSO plugin installed: $INSTALLED, pinned: $PLUGIN_VERSION. Installing."
+            apk add --no-cache curl unzip
+            curl -fsSL "$PLUGIN_URL" -o /tmp/plugin.zip
+            echo "$PLUGIN_MD5  /tmp/plugin.zip" | md5sum -c -
+            rm -rf "$PLUGIN_DIR"
             mkdir -p "$PLUGIN_DIR"
-            curl -fsSL "$DOWNLOAD_URL" -o /tmp/plugin.zip
             unzip -o /tmp/plugin.zip -d "$PLUGIN_DIR"
-            echo "SSO plugin installed to $PLUGIN_DIR"
+            echo "SSO plugin $PLUGIN_VERSION installed to $PLUGIN_DIR"
         volumeMounts:
           - name: config
             mountPath: /config

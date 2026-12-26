@@ -462,11 +462,13 @@ Order, lowest risk first:
               `ingress.service`, `service.portName`); our values unchanged.
             - SSO 5.1.x: .NET 10, `targetAbi` 12.0.0.0 (12+ only), seals
               SSO accounts against empty-password login.
-      - [ ] **Step 1 (on 10.11.11):** the SSO registration step in
+      - [x] **Step 1 (on 10.11.11):** the SSO registration step in
             `deploy-forge-deploy.yml` sends `Authorization: MediaBrowser
             Token="…"` instead of `?api_key=` (works on 10.11 and 12).
             Deploy `33`; the log must still show "Jellyfin SSO provider
-            registered successfully (HTTP 200)".
+            registered successfully (HTTP 200)". Done 2026-12-26: deploy
+            `33` from `jellyfin` (`2d52cbd`), registered with HTTP 200 on
+            the first attempt.
       - [ ] **Step 2 (one-way):** chart `3.7.0`, drop `image.tag`; the
             initContainer pins SSO **5.1.1** (URL + manifest MD5
             `844bcd039954994abdef9ec4f08ce434`) and reinstalls when
