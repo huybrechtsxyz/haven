@@ -518,6 +518,15 @@ Order, lowest risk first:
       - [ ] Recreate for the other single-pod SQLite apps (Homarr, Gatus,
             Kavita): `deploymentStrategy` in each module and an entry in
             33's "Switch single-pod Deployments to Recreate" list.
+            Checked 2026-12-26: Kavita and every other chart of our own
+            (FileBrowser, FoundryVTT, Grimoire, pgAdmin, Yuvomi, Firefly,
+            the Firefly importer) already set Recreate; Immich and
+            Nextcloud are on Postgres. Left: Homarr (`strategyType`, chart
+            8.47.1) and Gatus (`deployment.strategy`, chart 1.5.0), both
+            added to 33's list as `system/homarr` and `system/gatus`.
+            Check: 33's switch step logs "RollingUpdate -> Recreate" for
+            both, the deploy passes, the dashboard and the status page
+            (with its history) work.
       - [ ] Remove the three `data/db-replaced-*` folders from the
             jellyfin-config volume.
       - [ ] Make the media mount read-only (the comment says read-only;

@@ -32,6 +32,14 @@ spec:
       GATUS_SMTP_USERNAME: "${secret:INFOMANIAK_EMAIL__USERNAME}"
       GATUS_SMTP_PASSWORD: "${secret:INFOMANIAK_EMAIL__PASSWORD}"
 
+    # Recreate, not the chart's RollingUpdate default: a single pod on a
+    # SQLite database (/data/data.db), which must never be open in two pods at once
+    # (Jellyfin's database broke that way on 2026-12-26). The live
+    # Deployment is switched before Helm runs ("Switch single-pod
+    # Deployments to Recreate" in 33).
+    deployment:
+      strategy: Recreate
+
     # Small persistent volume so uptime/history survives pod restarts —
     # otherwise Gatus defaults to in-memory storage (lost on every restart).
     persistence:

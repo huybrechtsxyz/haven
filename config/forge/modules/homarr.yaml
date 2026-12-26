@@ -78,6 +78,13 @@ spec:
         existingSecret: homarr-db-secret
         key: db-encryption-key
 
+    # Recreate, not the chart's RollingUpdate default: a single pod on a
+    # SQLite database (the homarrDatabase volume), which must never be open in two pods at once
+    # (Jellyfin's database broke that way on 2026-12-26). The live
+    # Deployment is switched before Helm runs ("Switch single-pod
+    # Deployments to Recreate" in 33).
+    strategyType: Recreate
+
     # sqlite (better-sqlite3, the chart's default) persisted to a small PVC
     # — same pattern as Gatus. No mysql subchart dependency needed at this
     # scale (single-node family dashboard, not a multi-replica deployment).
