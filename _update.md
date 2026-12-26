@@ -185,10 +185,14 @@ quiet moment: while it is down, nobody can sign in anywhere.
       Applied with `22` and `23` and checked (2026-12-25).
 - [x] **Backup.** Confirm last night's Hearth backup holds the Authentik
       database. **One-way:** each Authentik release migrates its database.
-- [ ] **Step 1:** `server` and `worker` → `2026.8.7` (Hearth images
+- [x] **Step 1:** `server` and `worker` → `2026.8.7` (Hearth images
       `server` and `worker` — always the same version). Deploy `23`. Check:
       sign in to Authentik, then to two apps through SSO (one forward-auth:
       Firefly or FoundryVTT). System Tasks may now show errors that 2026.5 hid.
+      First start refused ("Major version skips are not allowed … from
+      2024.12.3": a stray 2024.12.3 start on 2026-06-06 left the newest
+      version-history row); fixed with `26` authentik-version-history-fix.
+      Deployed with `23` and checked (2026-12-26).
 - [ ] **Step 2:** `server` and `worker` → `2026.11.1`. Deploy `23`. Same check.
 - [ ] **Remove Redis.** Authentik stopped using Redis in 2025.10. Remove the
       `redis` service and `AUTHENTIK_REDIS__HOST` from the authentik module
