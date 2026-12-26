@@ -57,6 +57,14 @@
 # password, and the wizard is where it gets a name and password. Afterwards:
 # finish the wizard at once, scan the library, mint a new API key and store it
 # as JELLYFIN_API_KEY (the deploy's SSO registration uses it).
+#
+# immich-check is read-only: the immich pods and recent events, Postgres's
+# version, data directory and extensions, the folders on its volume (the
+# Postgres 19 upgrade leaves the old cluster as data/14.bak until it is
+# deleted), invalid indexes and the vector index tables, then the lines of
+# the Postgres and Immich server logs about the upgrade, the reindex and the
+# schema check. Added for the 2026-12-26 Postgres 14 -> 19 upgrade. Fails
+# when a pod is not ready, Postgres is not 19, or an index is invalid.
 # ==============================================================================
 
 name: 36 - Forge - Operations
@@ -80,6 +88,7 @@ on:
           - certificates
           - jellyfin-db-check
           - jellyfin-db-recreate
+          - immich-check
       release:
         description: "helm-uninstall only: Helm release name (= the retired strata module's name)"
         type: string
@@ -393,6 +402,80 @@ jobs:
           echo "Done. Open https://media.huybrechts.xyz now and finish the startup wizard."
           EOF
 
+      # ------------------------------------------------------------------
+      # Immich — health after an upgrade (read-only)
+      # ------------------------------------------------------------------
+      # Pods and events of the immich namespace, then Postgres: server
+      # version, data directory, extensions, invalid indexes and the row
+      # counts of the vector tables. The folders on the immich-postgres
+      # volume with their sizes. Then the log lines of the Postgres pod
+      # (the upgrade) and of the Immich server (reindex, schema drift,
+      # errors), from the current container and, when it restarted, the
+      # previous one.
+      - name: Immich — check
+        if: ${{ inputs.action == 'immich-check' }}
+        run: |
+          ssh -i ~/.ssh/haven_ed25519 -o StrictHostKeyChecking=no \
+            root@${{ steps.ssh.outputs.server_ip }} 'bash -s' <<'EOF'
+          set -euo pipefail
+          ns=immich
+          bad=0
+          echo "=== Pods ($ns)"
+          kubectl get pods -n "$ns" -o wide
+          echo
+          echo "=== Images"
+          kubectl get deployments -n "$ns" --no-headers \
+            -o custom-columns='NAME:.metadata.name,READY:.status.readyReplicas,WANT:.spec.replicas,IMAGE:.spec.template.spec.containers[*].image'
+          while read -r name ready want; do
+            [ "${ready:-0}" = "$want" ] || { echo "::error::deployment $name: $ready of $want ready"; bad=1; }
+          done < <(kubectl get deployments -n "$ns" --no-headers \
+            -o custom-columns='NAME:.metadata.name,READY:.status.readyReplicas,WANT:.spec.replicas' | sed 's/<none>/0/')
+          echo
+          echo "=== Recent events ($ns)"
+          kubectl get events -n "$ns" --sort-by=.lastTimestamp | tail -n 20 || true
+          echo
+          sql() { kubectl exec -n "$ns" deploy/immich-postgres -- psql -U immich -d immich -Atc "$1" </dev/null; }
+          version=$(sql 'SHOW server_version_num')
+          echo "=== Postgres: $(sql 'SHOW server_version'), data directory $(sql 'SHOW data_directory')"
+          [ "${version:0:2}" = "19" ] || { echo "::error::Postgres is not 19 (server_version_num $version)"; bad=1; }
+          echo
+          echo "=== Extensions"
+          sql "SELECT extname || ' ' || extversion FROM pg_extension ORDER BY 1"
+          echo
+          echo "=== Invalid indexes (expected: none)"
+          invalid=$(sql "SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid")
+          if [ -n "$invalid" ]; then echo "::error::invalid indexes: $invalid"; bad=1; else echo "(none)"; fi
+          echo
+          echo "=== Vector indexes and row counts"
+          sql "SELECT indexname || ' on ' || tablename FROM pg_indexes WHERE indexname IN ('clip_index','face_index')" || true
+          for t in asset smart_search face_search; do
+            echo "$t: $(sql "SELECT count(*) FROM $t" 2>&1 || true)"
+          done
+          echo
+          pv=$(kubectl get pvc immich-postgres -n "$ns" -o jsonpath='{.spec.volumeName}')
+          dir=$(kubectl get pv "$pv" -o jsonpath='{.spec.hostPath.path}{.spec.local.path}')
+          echo "=== Volume: pvc immich-postgres -> pv $pv -> $dir"
+          ls -la --time-style=full-iso "$dir"
+          du -sh "$dir"/* 2>/dev/null || true
+          df -h "$dir"
+          echo
+          logs() {
+            local what=$1 pattern=$2
+            echo "=== Logs: $what (matching lines)"
+            kubectl logs -n "$ns" "deploy/$what" --tail=-1 2>&1 | grep -iE "$pattern" | tail -n 40 || echo "(no matching lines)"
+            if kubectl logs -n "$ns" "deploy/$what" --previous --tail=1 >/dev/null 2>&1; then
+              echo "--- previous container"
+              kubectl logs -n "$ns" "deploy/$what" --previous --tail=-1 2>&1 | grep -iE "$pattern" | tail -n 40 || true
+            fi
+            echo
+          }
+          logs immich-postgres 'upgrad|pg_upgrade|major|ready to accept|fatal|error|panic'
+          logs immich-server 'reindex|drift|migration|immich server is listening|error|fatal'
+          if [ "$bad" = 0 ]; then
+            echo "OK: pods ready, Postgres 19, no invalid indexes."
+          fi
+          exit "$bad"
+          EOF
       # ------------------------------------------------------------------
       # PostgreSQL — rebuild every index
       # ------------------------------------------------------------------
