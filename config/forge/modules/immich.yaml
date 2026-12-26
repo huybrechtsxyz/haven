@@ -19,7 +19,11 @@ spec:
     chart_repository: oci://ghcr.io/immich-app/immich-charts
     chart_name: immich
     # Verify this is still current before applying: https://github.com/immich-app/immich-charts/releases
-    chart_version: "0.13.1"
+    # 0.13.1 -> 0.14.0 (2026-12-26): Immich v3.2.2 -> v4.0.1 (major,
+    # one-way). Chart changes: appVersion v4.0.0, it sets
+    # IMMICH_CONFIG_MACHINE_LEARNING_URLS itself, mounts a /cache emptyDir
+    # on the server, valkey 9.2.2. See https://immich.app/blog/v4-migration
+    chart_version: "0.14.0"
   kubernetes_namespace: immich
   # Raw passthrough — deliberately NOT using spec.services here. This chart's
   # top-level value keys (controllers/valkey/server/machine-learning/immich)
@@ -60,7 +64,14 @@ spec:
               # v3.2.0 also shipped its own safety net (PR #30493): clearer
               # log hints when a migration mismatch is detected, a direct
               # response to the kind of incident described above.
-              tag: "v3.2.2"
+              #
+              # v3.2.2 -> v4.0.1 (2026-12-26), with chart 0.14.0: forward-only,
+              # same rule. Directly from v3.2.2 (the guide needs no stop at the
+              # last v3). Also closes the critical exiftool RCE fixed in
+              # v3.4.3. v4 needs VectorChord >= 0.4: immich-postgres runs
+              # 0.4.3, so Postgres 19 is a separate step. Pinned here because
+              # the chart's default tag is v4.0.0.
+              tag: "v4.0.1"
             env:
               DB_HOSTNAME: immich-postgres
               DB_USERNAME: immich
@@ -75,60 +86,15 @@ spec:
         library:
           existingClaim: immich-library
 
-    # Bundled cache — kept enabled, but swapped to plain redis (per design
-    # decision) instead of the chart's default valkey image. Ephemeral cache
-    # only, no persistence needed.
-    # NOTE: the chart's default probes (inherited from bjw-s common-library's
-    # valkey preset) run `valkey-cli ping`, which doesn't exist in the plain
-    # redis:7-alpine image — this caused the startup probe to fail forever
-    # ("sh: valkey-cli: not found"), crash-looping this pod and, in turn,
-    # immich-server (which couldn't reach Redis). Overridden below to use
-    # `redis-cli` instead, keeping the same delay/period/failure thresholds
-    # as the chart's original valkey-cli probes.
+    # Bundled cache: the chart's own Valkey image and probes (what Immich
+    # ships; until 2026-12-26 this overrode it with redis:7-alpine and
+    # redis-cli probes). Ephemeral cache only, no persistence needed.
     valkey:
       enabled: true
-      controllers:
-        main:
-          containers:
-            main:
-              image:
-                repository: redis
-                tag: 7-alpine
-              probes:
-                liveness:
-                  enabled: true
-                  custom: true
-                  spec:
-                    exec:
-                      command: ["sh", "-c", "redis-cli ping | grep PONG"]
-                    initialDelaySeconds: 30
-                    periodSeconds: 10
-                    timeoutSeconds: 5
-                    failureThreshold: 3
-                readiness:
-                  enabled: true
-                  custom: true
-                  spec:
-                    exec:
-                      command: ["sh", "-c", "redis-cli ping | grep PONG"]
-                    initialDelaySeconds: 5
-                    periodSeconds: 10
-                    timeoutSeconds: 5
-                    failureThreshold: 3
-                startup:
-                  enabled: true
-                  custom: true
-                  spec:
-                    exec:
-                      command: ["sh", "-c", "redis-cli ping | grep PONG"]
-                    periodSeconds: 10
-                    timeoutSeconds: 5
-                    failureThreshold: 30
       persistence:
         data:
           enabled: true
           type: emptyDir
-
     server:
       enabled: true
       # cert-manager is now installed on Forge (see the `cert-manager` +

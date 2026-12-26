@@ -515,20 +515,42 @@ Order, lowest risk first:
       - [ ] Stale clients from the old database log "Invalid token" on
             `/socket`: sign out or clear site data on those devices.
 - [ ] **6. Immich** chart `0.13.1` → `0.14.0` (Immich v3.2.2 → v4.0.1). The
-      biggest one; follow https://immich.app/blog/v4-migration (not yet
-      read: it did not load from the dev box; read it in a browser).
-      - [ ] **Yuvomi first.** Yuvomi calls Immich's API
-            (`YUVOMI_IMMICH_API_KEY`). v4 removes `asset.replace` from API
-            keys, removes `deviceId` / `deviceAssetId`, drops albums and
-            facets from search responses, and rejects cross-origin requests
-            that use the session cookie. Confirm Yuvomi works with v4.
-      - [ ] From the guide: whether the last v3 (v3.4.3) is required first,
-            the database steps, Redis vs Valkey, and anything for the chart.
-      - [ ] `immich-postgres` → `ghcr.io/immich-app/postgres:19-vectorchord1.5.0-upgrade`,
-            deploy, then the same tag without `-upgrade`;
-      - [ ] `IMMICH_VERSION=v4` and a `/cache` mount;
-      - [ ] Redis → `valkey/valkey:9` (what v4 ships);
-      - [ ] drop the ML URLs from the module: the chart sets them now.
+      biggest one; follow https://immich.app/blog/v4-migration.
+      - [x] **Yuvomi first.** Checked 2026-12-26 against the v3.2.2 and
+            v4.0.1 API specs: Yuvomi 2.101.1 only calls `POST
+            /api/search/random` and `GET /api/assets/{id}/thumbnail?size=preview`
+            from its server with the API key (`server/routes/screensaver.js`).
+            Request, response fields and key permissions (`asset.read`,
+            `asset.view`) are unchanged in v4: it keeps working, no Yuvomi
+            upgrade needed. (`type` on the random search is deprecated since
+            v3.2, still present in v4.)
+      - [x] Read the guide and release notes (2026-12-26, from GitHub:
+            immich-app/static-pages, the v4.0.0/v4.0.1 releases):
+            - Straight from v3.2.2; no stop at the last v3. **v3.4.3 fixed a
+              critical exiftool RCE on upload**: v3.2.2 is exposed.
+            - Postgres 19 is optional for v4 (deprecated below 18 in v5).
+              v4 needs VectorChord >= 0.4; we run 0.4.3.
+            - ML defaults to the v2 models (downloaded once); helmet headers
+              on by default (nothing frames Immich); mobile apps must be v3
+              or v4; form bodies rejected (send JSON).
+            - Chart 0.14.0: appVersion v4.0.0, sets
+              `IMMICH_CONFIG_MACHINE_LEARNING_URLS`, `/cache` emptyDir on the
+              server, valkey 9.2.2.
+      - [ ] **Step 1 (one-way):** chart `0.14.0`, image `v4.0.1`, the
+            chart's Valkey instead of the `redis:7-alpine` override (and its
+            `redis-cli` probes). Postgres stays on 14. Before: family apps on
+            Immich v3+, the 02:30 UTC Forge backup ran. Deploy `33`. After:
+            the server logs v4.0.1 and no migration errors, photos load,
+            smart search returns results, "Login with OAuth" works, a mobile
+            app uploads, Yuvomi's Immich "Test" shows a photo.
+      - [ ] **Step 2:** Postgres 14 → 19. First a `startupProbe` in
+            `services/forge/immich-postgres` (the liveness probe restarts
+            Postgres after about 75 s, too short for `pg_upgrade`). Then
+            `ghcr.io/immich-app/postgres:19-vectorchord1.5.0-upgrade`: it
+            upgrades in place, PG19 in `data/19`, PG14 kept in
+            `data/14.bak`. Logs: "Major upgrade 14 -> 19 complete", then
+            Immich "Reindexed clip_index", "Reindexed face_index". Then the
+            same tag without `-upgrade`; later delete `14.bak`.
 - [ ] **Later, own tasks:** PostgreSQL for Nextcloud and Firefly, and Redis
       for Nextcloud. Rule: each service runs the image and major its own
       project ships. Check what Nextcloud's and Firefly's official
