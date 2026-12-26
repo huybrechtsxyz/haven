@@ -6,6 +6,15 @@ meta:
     description: Production environment for the family platform on Hetzner
   tags: [haven, hetzner, family, production]
 spec:
+  variables:
+    # k3s release on Forge, from the k3s artifact as config/versions.yaml pins
+    # it (image tag form, v1.36.3-k3s1). Read by 31 - Forge - Init and 35 -
+    # Forge - Maintenance (k3s-upgrade).
+    - key: K3S_VERSION
+      store: artifact
+      value: k3s
+      field: image_tag
+      description: k3s release for Forge (rancher/k3s image tag form)
   secrets:
     # Infrastructure — Hetzner
     - key: HETZNER_API_TOKEN

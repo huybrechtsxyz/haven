@@ -1,0 +1,15 @@
+apiVersion: strata.huybrechts.xyz/v2
+kind: artifact
+meta:
+  name: k3s
+  annotations:
+    description: k3s on Forge - the Kubernetes distribution itself (Traefik, CoreDNS, local-path-provisioner, metrics-server, containerd come bundled)
+  tags: [haven, forge, k3s, kubernetes]
+spec:
+  # k3s runs as a host binary, installed by get.k3s.io, not as this image.
+  # The artifact only gives the k3s release a pin in config/versions.yaml,
+  # next to every other version. The image tag spells the release with a
+  # dash (v1.36.3-k3s1) where the installer uses a plus (v1.36.3+k3s1); the
+  # Forge playbooks convert it. Read through the K3S_VERSION variable (prd).
+  image_name: docker.io/rancher/k3s
+  description: k3s release for Forge, read by forge-init (install) and forge-maintenance (k3s-upgrade)

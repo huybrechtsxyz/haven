@@ -212,30 +212,37 @@ quiet moment: while it is down, nobody can sign in anywhere.
 
 ### k3s (with Traefik, CoreDNS, local-path-provisioner, metrics-server)
 
-k3s is installed unpinned. On 2026-12-24 Forge ran k3s `v1.36.3+k3s1` with
-Traefik 3.7.8 (v3, so the v2 → v3 move is behind us), CoreDNS 1.14.6,
-local-path-provisioner v0.0.36, metrics-server v0.9.0 and containerd 2.3.2:
-current. The risk is not age but drift: a rerun of the installer takes the
-newest release, unannounced. Pin it, then upgrade on purpose.
+On 2026-12-24 Forge ran k3s `v1.36.3+k3s1` with Traefik 3.7.8 (v3, so the
+v2 → v3 move is behind us), CoreDNS 1.14.6, local-path-provisioner v0.0.36,
+metrics-server v0.9.0 and containerd 2.3.2. Newer since: `v1.36.8+k3s1` and
+`v1.37.4+k3s1` (2026-12-16), both with Traefik 3.8.1, CoreDNS 1.15.0,
+containerd 2.3.8. The risk was drift: a rerun of the installer took the
+newest release, unannounced.
 
 - [x] **Current version:** k3s `v1.36.3+k3s1` (see above).
-- [ ] **Pin it.** Add `K3S_VERSION=<current>` to `VERSIONS.env` and pass
-      `INSTALL_K3S_VERSION` in both installer calls in
-      `deploy/ansible-forge/forge-init.yml` (the first install and the
-      "re-run to enable Traefik" step), so a rerun can never jump versions.
-- [ ] **Add an upgrade action.** A `k3s-upgrade` action for
-      `35 - Forge - Maintenance` that re-runs the installer with
-      `INSTALL_K3S_VERSION=$K3S_VERSION`, then waits for the node, the mounts
-      and the pods (the checks the playbook already has).
+- [ ] **Pin it.** In strata, like every other version: artifact `k3s`
+      (`config/forge/k3s.yaml`, image `rancher/k3s`), pinned in
+      `config/versions.yaml` under `artifacts` in the image tag form
+      (`v1.36.3-k3s1`; the workflows turn `-k3s` into `+k3s`). The
+      `.github/actions/k3s-version` action reads it (`strata deploy images`,
+      offline). `31 - Forge - Init` passes it to forge-init.yml, which uses it
+      in both installer calls and refuses to run without it. Check: `31` runs
+      clean (k3s is installed, so nothing changes).
+- [ ] **Add an upgrade action.** `35 - Forge - Maintenance`, action
+      `k3s-upgrade`: re-runs the installer at the pinned release, then waits
+      for the node, the mounts and the pods, and fails unless k3s reports the
+      pin. Refuses a downgrade and a skipped minor; does nothing when Forge
+      already runs the pin. Check: run it now on `v1.36.3-k3s1` (no-op).
 - [ ] **Upgrade one minor at a time** (Kubernetes does not support skipping
-      minors): set `K3S_VERSION` to the latest patch of the next minor, run the
-      action, check, repeat until current. At each step:
-      - read the k3s release notes for that minor (bundled Traefik and
-        CoreDNS versions, removed flags);
-      - when the bundled Traefik changes major, check the `HelmChartConfig`
-        that forge-init writes for Traefik, and the `traefik.io` middlewares
-        the Forge charts use (forward auth);
-      - bump `alpine/kubectl` in `nextcloud-scan-cron` to the same minor.
+      minors): set the `k3s` pin in `config/versions.yaml` to the next step,
+      push, run `35` with `k3s-upgrade`, check, repeat until current:
+      - [ ] `v1.36.3-k3s1` → `v1.36.8-k3s1` (patch).
+      - [ ] `v1.36.8-k3s1` → `v1.37.4-k3s1`. Read the Kubernetes 1.37 and k3s
+            1.37 notes (removed APIs, flags); bump `alpine/kubectl` in
+            `nextcloud-scan-cron` to 1.37.x.
+      At each step: when the bundled Traefik changes major, check the
+      `HelmChartConfig` that forge-init writes for Traefik, and the
+      `traefik.io` middlewares the Forge charts use (forward auth).
 
 ### cert-manager
 
