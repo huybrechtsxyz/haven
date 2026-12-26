@@ -23,13 +23,16 @@ spec:
     source_path: services/forge/nextcloud-scan-cron
   kubernetes_namespace: documents
   configuration:
-    # alpine/kubectl, kept on the cluster's minor (k3s 1.36): kubectl
-    # supports one minor either side, so 1.36.x stays valid when k3s moves
-    # to 1.37. 1.36.8 since 2026-12-24 (was 1.37.0). Keep
+    # alpine/kubectl, kept on the cluster's minor (k3s 1.37): kubectl
+    # supports one minor either side, so 1.37.x stays valid when k3s moves
+    # to 1.38. 1.37.4 since 2026-12-26 (was 1.36.8), the same version as
+    # k3s v1.37.4. The image only has tags for the kubectl that was
+    # Kubernetes' stable release when it was built: check the tag on
+    # Docker Hub before changing it. Keep
     # services/forge/nextcloud-scan-cron/values.yaml in step.
     image:
       repository: alpine/kubectl
-      tag: "1.36.8"
+      tag: "1.37.4"
     schedule: "*/15 * * * *"
     target:
       namespace: documents
