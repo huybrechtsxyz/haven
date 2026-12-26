@@ -75,8 +75,9 @@ spec:
         # v1.21.4, later v1.22.x. Deploy 33, then 36 certificates after each.
         # Keep chart_version in config/forge/modules/cert-manager.yaml in step.
         # Step 1 (2026-12-26): v1.16.2 -> v1.17.4, done.
-        # Step 2 (2026-12-26): v1.17.4 -> v1.18.6.
-        version: v1.18.6
+        # Step 2 (2026-12-26): v1.17.4 -> v1.18.6, done.
+        # Step 3 (2026-12-26): v1.18.6 -> v1.19.6 (never v1.19.0).
+        version: v1.19.6
         available: v1.22.0
         reviewed: 2026-12-26
       gatus:

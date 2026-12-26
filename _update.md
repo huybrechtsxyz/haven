@@ -284,9 +284,11 @@ while cert-manager upgrades.
 - [x] `v1.16.2` → `v1.17.4`: SHA-384/512 for RSA 3072/4096 keys, log
       wording, `ValidateCAA` gate deprecated. Nothing for us. Deployed with
       `33` 2026-12-26; `certificates` all `Ready`, nothing re-issued.
-- [ ] `v1.17.4` → `v1.18.6`: `privateKey.rotationPolicy` default becomes
+- [x] `v1.17.4` → `v1.18.6`: `privateKey.rotationPolicy` default becomes
       `Always` (a new key at each renewal, from the next renewal on), and
       `revisionHistoryLimit` defaults to 1. Fine with Let's Encrypt.
+      Deployed with `33` 2026-12-26; `certificates` all `Ready`, nothing
+      re-issued, nothing in flight.
 - [ ] `v1.18.6` → `v1.19.6`: ACME metric label `path` → `action`;
       `cert-manager-edit` no longer creates Orders/Challenges (security
       fix). No dashboards, no hand-made Orders. Never `v1.19.0` (re-issue
