@@ -294,7 +294,9 @@ while cert-manager upgrades.
       fix). No dashboards, no hand-made Orders. Never `v1.19.0` (re-issue
       bug). Deployed with `33` 2026-12-26; `certificates` all `Ready`,
       nothing re-issued, nothing in flight.
-- [ ] `v1.19.6` → `v1.20.5`: same RBAC fix. Nothing for us.
+- [x] `v1.19.6` → `v1.20.5`: same RBAC fix. Nothing for us. Deployed with
+      `33` 2026-12-26; `certificates` all `Ready`, nothing re-issued,
+      nothing in flight.
 - [ ] `v1.20.5` → `v1.21.4`: no default `serviceaccounts/token` Role for the
       controller (only Vault/Route53 auth needs it); metrics port renamed in
       the chart values. We set neither.

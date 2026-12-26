@@ -52,8 +52,8 @@ spec:
       # blocked by default. Moving to it means changing the wud module's image.
     charts:
       cert-manager:
-        # prd: v1.20.5 (step 4 of 5, 2026-12-26). One minor at a time, latest
-        # patch of each: v1.21.4, then v1.22.x.
+        # prd: v1.21.4 (step 5 of 5, 2026-12-26). One minor at a time, latest
+        # patch of each: next v1.22.x.
         # v1.22 switches the default ECDSA curve to P-384 (our certificates
         # are RSA) and validates more strictly; wait for a v1.22 patch.
         version: v1.22.0
