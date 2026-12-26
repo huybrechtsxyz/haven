@@ -514,6 +514,15 @@ Order, lowest risk first:
             database kept) as the "forgot admin password" fix.
       - [ ] Stale clients from the old database log "Invalid token" on
             `/socket`: sign out or clear site data on those devices.
+      - [ ] Forge backup (first run 2026-12-26, archive
+            `forge-2026-12-26T20:17`): `system/pgadmin-data` is skipped with
+            "tar: ./sessions: file changed as we read it". In
+            `backup.sh.j2`, accept tar exit code 1 (files changed, archive
+            still written) and fail only on 2.
+      - [ ] Forge backup: every log line shows the start time (20:17:27);
+            the timestamp is taken once. Take it per line in `backup.sh.j2`.
+      - [ ] Remove the stray `/opt/haven/{var` directory on Forge (an
+            unexpanded `{...}` pattern somewhere).
 - [ ] **6. Immich** chart `0.13.1` → `0.14.0` (Immich v3.2.2 → v4.0.1). The
       biggest one; follow https://immich.app/blog/v4-migration.
       - [x] **Yuvomi first.** Checked 2026-12-26 against the v3.2.2 and
