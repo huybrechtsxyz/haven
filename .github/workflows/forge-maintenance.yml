@@ -162,7 +162,21 @@ jobs:
           ssh -i ~/.ssh/haven_ed25519 -o StrictHostKeyChecking=no \
             root@${{ steps.ssh.outputs.server_ip }} 'bash -s' <<'EOF'
           set -euo pipefail
-          /opt/haven/scripts/backup.sh 2>&1 | tee -a /var/log/haven-backup-forge.log
+          script=/opt/haven/scripts/backup.sh
+          if [ ! -x "$script" ]; then
+            # Installed by "32 - Forge - Config" only with configure_borg.
+            echo "::error::$script is not installed. What the server has:"
+            echo "=== root crontab"; crontab -l 2>&1 || true
+            echo "=== /opt/haven"; ls -la /opt/haven 2>&1 || true
+            echo "=== /opt/haven/scripts"; ls -la /opt/haven/scripts 2>&1 || true
+            echo "=== borg"; command -v borg || echo "(borg not installed)"
+            echo "=== borg passphrase / key"; ls -la /opt/haven/.borg_passphrase /opt/haven/.ssh 2>&1 || true
+            echo "=== /var/log/haven-backup-forge.log (last 30 lines)"
+            tail -n 30 /var/log/haven-backup-forge.log 2>&1 || true
+            echo "=== any backup.sh"; find / -xdev -name backup.sh -path '*haven*' 2>/dev/null | head || true
+            exit 1
+          fi
+          "$script" 2>&1 | tee -a /var/log/haven-backup-forge.log
           EOF
 
       # ------------------------------------------------------------------
