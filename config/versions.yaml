@@ -78,10 +78,11 @@ spec:
         available: v1.22.0
         reviewed: 2026-12-26
       gatus:
-        version: 1.0.0
-        status: unverified
-        reason: The chart version could not be confirmed against twin.github.io/helm-charts; re-verify before bumping.
-        reviewed: 2026-09-08
+        # 2026-12-26: 1.0.0 -> 1.5.0 = Gatus v5.11.0 -> v5.34.0. Both versions
+        # confirmed in twin.github.io/helm-charts/index.yaml (1.5.0 is the
+        # newest chart, 2026-02-10; the app is at v5.38.0).
+        version: 1.5.0
+        reviewed: 2026-12-26
       homarr:
         # 2026-12-26: 8.29.0 -> 8.47.1 = Homarr v1.77.0 -> v2.17.1 (major,
         # one-way: v2 migrates the SQLite database at startup). Chart values

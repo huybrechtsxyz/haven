@@ -372,12 +372,29 @@ Order, lowest risk first:
       - [x] Delete `WUD_SSO_CLIENT_SECRET` in Infisical (done 2026-12-26).
       - [x] Remove the two `absent` WUD entries from the blueprint (done;
             Authentik showed the WUD application and provider gone).
-- [ ] **3. Gatus** chart `1.0.0` → `1.5.0` (Gatus v5.34.0). The chart
+- [x] **3. Gatus** chart `1.0.0` → `1.5.0` (Gatus v5.34.0). The chart
       (2026-02-10) is still the newest but lags the app (v5.38.0). Confirm
       the chart in the `twin` index first (marked `unverified`). The build
       warns that `persistence.storageClassName`, `ingress.ingressClassName`
       and `config.storage/ui/security/alerting` are not in the chart's
-      values: check they still take effect.
+      values: check they still take effect. Branch `gatus`. Read 2026-12-26:
+      - Index: 1.0.0 (v5.11.0, today) and 1.5.0 (v5.34.0) both listed, so
+        the `unverified` status is dropped.
+      - Chart diff: only opt-in additions (Gateway API route, off;
+        `envFrom`; `priorityClassName`; `externalConfigMap`;
+        `revisionHistoryLimit`). No key renamed or removed.
+      - Warnings are false: `storageClassName` / `ingressClassName` are only
+        commented out in the chart's `values.yaml` but used by `pvc.yaml` /
+        `ingress.yaml`; `config` is free-form, passed to Gatus as is.
+      - App v5.11 → v5.34: every key we use is still in the v5.34 README.
+        v5.23 has a new UI; v5.18 adds SQLite indices (data unchanged). The
+        chart's v5.34.0 is used, not v5.38.0 via `image.tag`.
+
+      Rollback: chart back to 1.0.0. Deploy `33`. Check:
+      `status.huybrechts.xyz` goes through Authentik and back; all 12
+      endpoints green; uptime history from before is still there (PVC
+      kept); the new UI shows the hearth / forge groups. Done 2026-12-26:
+      deploy `33` from `gatus`; all four checks ok.
 - [ ] **4. Nextcloud** 34.0.3 → 35.0.4, in two steps. Nextcloud wants the
       newest point release of the current major before the next major.
       Disable third-party apps that do not support 35 first. Check after

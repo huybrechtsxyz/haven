@@ -56,8 +56,8 @@ spec:
         reason: The chart registry was not checked; the version assumes the chart tracks the v1.22.0 app release.
         reviewed: 2026-12-26
       gatus:
-        version: 1.5.0 # ships gatus v5.34.0 (app latest v5.38.0); the twin index was last generated 2026-02-10
-        reviewed: 2026-12-23
+        version: 1.5.0 # ships gatus v5.34.0 (app latest v5.38.0); prd since 2026-12-26
+        reviewed: 2026-12-26
       homarr:
         version: 8.47.1 # ships homarr v2.17.1; prd since 2026-12-26
         reviewed: 2026-12-26
