@@ -297,9 +297,15 @@ while cert-manager upgrades.
 - [x] `v1.19.6` → `v1.20.5`: same RBAC fix. Nothing for us. Deployed with
       `33` 2026-12-26; `certificates` all `Ready`, nothing re-issued,
       nothing in flight.
-- [ ] `v1.20.5` → `v1.21.4`: no default `serviceaccounts/token` Role for the
+- [x] `v1.20.5` → `v1.21.4`: no default `serviceaccounts/token` Role for the
       controller (only Vault/Route53 auth needs it); metrics port renamed in
-      the chart values. We set neither.
+      the chart values. We set neither. Deployed with `33` 2026-12-26;
+      `certificates` all `Ready`, nothing re-issued, nothing in flight.
+- [ ] **First renewal on v1.21.4.** `docs-tls` renews on 2026-12-27 and
+      `status-tls` on 2026-12-29, the first with a new private key (the
+      v1.18 default). On 2026-12-28 run `36` → `certificates`: `docs-tls`
+      `Ready` with a new expiry (late March 2027), nothing in flight. Again
+      after 2026-12-29 for `status-tls`.
 - [ ] **Later:** `v1.21.4` → `v1.22.x`. Default ECDSA curve P-384, ECDSA keys
       drop `key encipherment`, stricter validation; our RSA certificates are
       unaffected. `v1.22.0` is from 2026-12-17: wait for a patch release.
