@@ -279,9 +279,11 @@ Each step: set the `cert-manager` pin in `config/versions.yaml` and
 ClusterIssuer and Certificate is `Ready`). Apps keep their certificates
 while cert-manager upgrades.
 
-- [ ] **Baseline:** `36` → `certificates` on `v1.16.2`.
-- [ ] `v1.16.2` → `v1.17.4`: SHA-384/512 for RSA 3072/4096 keys, log
-      wording, `ValidateCAA` gate deprecated. Nothing for us.
+- [x] **Baseline:** `36` → `certificates` on `v1.16.2`. Ran 2026-12-26:
+      both ClusterIssuers and all 13 Certificates `Ready`.
+- [x] `v1.16.2` → `v1.17.4`: SHA-384/512 for RSA 3072/4096 keys, log
+      wording, `ValidateCAA` gate deprecated. Nothing for us. Deployed with
+      `33` 2026-12-26; `certificates` all `Ready`, nothing re-issued.
 - [ ] `v1.17.4` → `v1.18.6`: `privateKey.rotationPolicy` default becomes
       `Always` (a new key at each renewal, from the next renewal on), and
       `revisionHistoryLimit` defaults to 1. Fine with Let's Encrypt.
