@@ -220,7 +220,7 @@ containerd 2.3.8. The risk was drift: a rerun of the installer took the
 newest release, unannounced.
 
 - [x] **Current version:** k3s `v1.36.3+k3s1` (see above).
-- [ ] **Pin it.** In strata, like every other version: artifact `k3s`
+- [x] **Pin it.** In strata, like every other version: artifact `k3s`
       (`config/forge/k3s.yaml`, image `rancher/k3s`), pinned in
       `config/versions.yaml` under `artifacts` in the image tag form
       (`v1.36.3-k3s1`; the workflows turn `-k3s` into `+k3s`). The
@@ -228,11 +228,12 @@ newest release, unannounced.
       offline). `31 - Forge - Init` passes it to forge-init.yml, which uses it
       in both installer calls and refuses to run without it. Check: `31` runs
       clean (k3s is installed, so nothing changes).
-- [ ] **Add an upgrade action.** `35 - Forge - Maintenance`, action
+- [x] **Add an upgrade action.** `35 - Forge - Maintenance`, action
       `k3s-upgrade`: re-runs the installer at the pinned release, then waits
       for the node, the mounts and the pods, and fails unless k3s reports the
       pin. Refuses a downgrade and a skipped minor; does nothing when Forge
       already runs the pin. Check: run it now on `v1.36.3-k3s1` (no-op).
+      Ran 2026-12-26: no-op, node, mounts and pods all ready.
 - [ ] **Upgrade one minor at a time** (Kubernetes does not support skipping
       minors): set the `k3s` pin in `config/versions.yaml` to the next step,
       push, run `35` with `k3s-upgrade`, check, repeat until current:

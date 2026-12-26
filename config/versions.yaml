@@ -98,6 +98,8 @@ spec:
         # release: dash for plus). Pinned 2026-12-26 at what Forge runs, so a
         # rerun of the installer can never jump versions. Upgrade one minor at
         # a time with 35 - Forge - Maintenance, action k3s-upgrade.
-        version: v1.36.3-k3s1
+        # Step 1 (2026-12-26): v1.36.3-k3s1 -> v1.36.8-k3s1 (patch; Traefik
+        # 3.8.1, CoreDNS 1.15.0, containerd 2.3.8). Next: v1.37.4-k3s1.
+        version: v1.36.8-k3s1
         available: v1.37.4-k3s1
         reviewed: 2026-12-26
