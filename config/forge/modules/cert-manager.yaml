@@ -23,7 +23,7 @@ spec:
     chart_repository: oci://quay.io/jetstack/charts
     chart_name: cert-manager
     # The pin in config/versions.yaml wins; keep this in step with it.
-    chart_version: "v1.19.6"
+    chart_version: "v1.20.5"
   kubernetes_namespace: system
   configuration:
     # Helm-native CRDs (chart v1.13+) — installs the CustomResourceDefinitions

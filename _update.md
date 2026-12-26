@@ -289,10 +289,11 @@ while cert-manager upgrades.
       `revisionHistoryLimit` defaults to 1. Fine with Let's Encrypt.
       Deployed with `33` 2026-12-26; `certificates` all `Ready`, nothing
       re-issued, nothing in flight.
-- [ ] `v1.18.6` → `v1.19.6`: ACME metric label `path` → `action`;
+- [x] `v1.18.6` → `v1.19.6`: ACME metric label `path` → `action`;
       `cert-manager-edit` no longer creates Orders/Challenges (security
       fix). No dashboards, no hand-made Orders. Never `v1.19.0` (re-issue
-      bug).
+      bug). Deployed with `33` 2026-12-26; `certificates` all `Ready`,
+      nothing re-issued, nothing in flight.
 - [ ] `v1.19.6` → `v1.20.5`: same RBAC fix. Nothing for us.
 - [ ] `v1.20.5` → `v1.21.4`: no default `serviceaccounts/token` Role for the
       controller (only Vault/Route53 auth needs it); metrics port renamed in
