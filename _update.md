@@ -438,10 +438,10 @@ Order, lowest risk first:
             `nextcloud-scan-cron` run succeeds. Done 2026-12-26: deploy
             `33` from `nextcloud` (`13efac9`) ok, release rev 69
             `nextcloud-9.4.7` / 35.0.4; all checks ok.
-- [ ] **5. Jellyfin** chart `3.2.0` → `3.7.0` (Jellyfin 10.11.11 → 12.4). No
+- [x] **5. Jellyfin** chart `3.2.0` → `3.7.0` (Jellyfin 10.11.11 → 12.4). No
       rollback without a full restore. Remove third-party repository plugins
       first.
-      - [ ] **Replace the SSO plugin with the server.** K0lin's SSO plugin
+      - [x] **Replace the SSO plugin with the server.** K0lin's SSO plugin
             v5.1.x targets Jellyfin 12.0 (installed: v5.0.0.0, targetAbi
             10.11.11). The `install-sso-plugin` initContainer in
             `config/forge/modules/jellyfin.yaml` skips the install whenever
@@ -469,7 +469,7 @@ Order, lowest risk first:
             registered successfully (HTTP 200)". Done 2026-12-26: deploy
             `33` from `jellyfin` (`2d52cbd`), registered with HTTP 200 on
             the first attempt.
-      - [ ] **Step 2 (one-way):** chart `3.7.0`, drop `image.tag`; the
+      - [x] **Step 2 (one-way):** chart `3.7.0`, drop `image.tag`; the
             initContainer pins SSO **5.1.1** (URL + manifest MD5
             `844bcd039954994abdef9ec4f08ce434`) and reinstalls when
             `meta.json`'s version differs. Before: remove other repository
@@ -477,38 +477,43 @@ Order, lowest risk first:
             After: Dashboard 12.4, Plugins shows SSO 5.1.1 active, SSO
             registered (HTTP 200), SSO login as admin and member, **full
             library scan**, playback in the family's apps.
-            Deployed 2026-12-26 (rev 67, jellyfin-3.7.0/12.4, SSO HTTP
-            200); startup and migrations were clean, then from 15:26 UTC
-            `jellyfin.db` reported "malformed" and every query "disk I/O
-            error". Likely cause: the chart's RollingUpdate default ran the
-            10.11 and 12.4 pods on the same SQLite file at once.
-            - [ ] `deploymentStrategy: Recreate` in the jellyfin module.
-            - [ ] Run `36` `jellyfin-db-check` (read-only: files, free
-                  space, kernel I/O errors, `quick_check` on a copy, logs).
-            - [x] Ran the check: `quick_check` fails ("malformed"); disk
-                  fine (13% used, no kernel I/O errors). Events show the
-                  12.4 container started before the 10.11 pod was killed.
-                  The library is empty, so the database is recreated
-                  rather than restored from Borg.
-            - [ ] Deploy `33` failed on the switch: "spec.strategy.
-                  rollingUpdate: Forbidden ... Recreate" (Helm rolled
-                  back, pod untouched). 33 now patches the live Deployment
-                  to Recreate before Helm runs.
-            - [x] Run `36` `jellyfin-db-recreate` (confirm `RECREATE`):
-                  old database kept in `data/db-replaced-<time>/`, wizard
-                  reset. Finish the wizard at once (admin name and
-                  password).
-            - [ ] Dashboard → API Keys → new key; store it as
-                  `JELLYFIN_API_KEY` in Infisical; deploy `33` (applies
-                  Recreate, re-registers SSO with the new key).
-            - [ ] SSO registration sets `enableAllFolders: true`: every
-                  family member sees every library. Check with one
-                  member's login (libraries visible, playback, a TV via
-                  Quick Connect).
-            - [ ] `36` `jellyfin-db-check` reports ok.
-            - [ ] Then the "After" checks above.
-            - [ ] Recreate for the other SQLite apps (Homarr, Gatus,
-                  Kavita).
+            Done 2026-12-26, with an incident on the way:
+            - Deploy `33` (rev 67, jellyfin-3.7.0/12.4, SSO HTTP 200):
+              startup and migrations clean, then from 15:26 UTC
+              `jellyfin.db` reported "malformed" and every query "disk
+              I/O error". Cause: the chart's RollingUpdate default; the
+              events show the 12.4 container started before the 10.11 pod
+              was killed, so both had the database open while 12.4
+              migrated it. Disk fine (13% used, no kernel I/O errors).
+            - Fix: `deploymentStrategy: Recreate` in the jellyfin module.
+              `33` switches the live Deployment first ("Switch
+              single-pod Deployments to Recreate"): Helm's server-side
+              apply fails with "spec.strategy.rollingUpdate: Forbidden".
+            - The library was empty, so the database was recreated, not
+              restored from Borg: `36` `jellyfin-db-recreate` (old
+              copies kept in `data/db-replaced-<time>/`), wizard redone
+              (a private window: the browser kept the old login), new
+              `JELLYFIN_API_KEY` in Infisical.
+            - SSO registration now sets `enableAllFolders: true`: every
+              family member sees every library.
+            - Deploy `33` rev 71 (already Recreate, SSO HTTP 200);
+              `36` `jellyfin-db-check`: `quick_check` ok; all "After"
+              checks ok.
+- [ ] **5a. Follow-ups from the Jellyfin upgrade**
+      - [ ] Recreate for the other single-pod SQLite apps (Homarr, Gatus,
+            Kavita): `deploymentStrategy` in each module and an entry in
+            33's "Switch single-pod Deployments to Recreate" list.
+      - [ ] Remove the three `data/db-replaced-*` folders from the
+            jellyfin-config volume.
+      - [ ] Make the media mount read-only (the comment says read-only;
+            the hostPath mount is not).
+      - [ ] "Close temporary SSH access" fails with a jq error when the
+            run stopped before SSH was opened (empty firewall id): skip it
+            then.
+      - [ ] Optional: a `jellyfin-wizard-reset` action (wizard only,
+            database kept) as the "forgot admin password" fix.
+      - [ ] Stale clients from the old database log "Invalid token" on
+            `/socket`: sign out or clear site data on those devices.
 - [ ] **6. Immich** chart `0.13.1` → `0.14.0` (Immich v3.2.2 → v4.0.1). The
       biggest one; follow https://immich.app/blog/v4-migration (not yet
       read: it did not load from the dev box; read it in a browser).
