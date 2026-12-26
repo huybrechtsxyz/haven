@@ -515,7 +515,7 @@ Order, lowest risk first:
               `36` `jellyfin-db-check`: `quick_check` ok; all "After"
               checks ok.
 - [ ] **5a. Follow-ups from the Jellyfin upgrade**
-      - [ ] Recreate for the other single-pod SQLite apps (Homarr, Gatus,
+      - [x] Recreate for the other single-pod SQLite apps (Homarr, Gatus,
             Kavita): `deploymentStrategy` in each module and an entry in
             33's "Switch single-pod Deployments to Recreate" list.
             Checked 2026-12-26: Kavita and every other chart of our own
@@ -527,6 +527,9 @@ Order, lowest risk first:
             Check: 33's switch step logs "RollingUpdate -> Recreate" for
             both, the deploy passes, the dashboard and the status page
             (with its history) work.
+            Done 2026-12-26: deploy `33` from `recreate` (`d6b7978`): both
+            switched, gatus rev 72, homarr rev 67, nothing stuck; dashboard
+            and status page with history ok.
       - [ ] Remove the three `data/db-replaced-*` folders from the
             jellyfin-config volume.
       - [ ] Make the media mount read-only (the comment says read-only;
