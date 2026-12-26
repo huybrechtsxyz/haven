@@ -198,6 +198,37 @@ jobs:
             esac
           done
 
+      # =========================================================================
+      # Single-pod apps on SQLite run with strategy Recreate (set in each
+      # module), so two pods never open the database at once. Moving a live
+      # Deployment from RollingUpdate to Recreate fails under Helm's
+      # server-side apply: the live object keeps spec.strategy.rollingUpdate,
+      # which Recreate forbids, and a chart cannot send a null to clear it.
+      # So switch it here first with a merge patch (null deletes the block);
+      # Helm then applies the same type and goes through. The strategy is not
+      # part of the pod template: no pod restarts. A no-op once switched.
+      # Add namespace/deployment here when a module gets Recreate.
+      # =========================================================================
+      - name: Switch single-pod Deployments to Recreate
+        if: ${{ inputs.dry_run != true }}
+        env:
+          KUBECONFIG: /tmp/forge-kubeconfig.yaml
+        run: |
+          set -euo pipefail
+          for item in media/jellyfin; do
+            ns=${item%%/*}; name=${item#*/}
+            type=$(kubectl get deployment "$name" -n "$ns" -o jsonpath='{.spec.strategy.type}' 2>/dev/null || true)
+            if [ -z "$type" ]; then
+              echo "$ns/$name: not deployed yet, nothing to switch."
+            elif [ "$type" = "Recreate" ]; then
+              echo "$ns/$name: already Recreate."
+            else
+              echo "$ns/$name: $type -> Recreate"
+              kubectl patch deployment "$name" -n "$ns" --type=merge \
+                -p '{"spec":{"strategy":{"type":"Recreate","rollingUpdate":null}}}'
+            fi
+          done
+
       - name: Deploy Forge Helm apps
         if: ${{ inputs.dry_run != true }}
         env:

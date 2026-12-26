@@ -37,7 +37,9 @@ spec:
     # still had the file open; minutes later the database reported
     # "malformed" and then "disk I/O error" on every query. Recreate stops
     # the old pod before the new one starts. Changing the strategy does not
-    # by itself restart the pod.
+    # by itself restart the pod. The live Deployment is switched before Helm
+    # runs ("Switch single-pod Deployments to Recreate" in 33): Helm's
+    # server-side apply cannot clear the old rollingUpdate block itself.
     deploymentStrategy:
       type: Recreate
     persistence:

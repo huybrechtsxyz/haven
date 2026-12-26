@@ -490,7 +490,11 @@ Order, lowest risk first:
                   12.4 container started before the 10.11 pod was killed.
                   The library is empty, so the database is recreated
                   rather than restored from Borg.
-            - [ ] Run `36` `jellyfin-db-recreate` (confirm `RECREATE`):
+            - [ ] Deploy `33` failed on the switch: "spec.strategy.
+                  rollingUpdate: Forbidden ... Recreate" (Helm rolled
+                  back, pod untouched). 33 now patches the live Deployment
+                  to Recreate before Helm runs.
+            - [x] Run `36` `jellyfin-db-recreate` (confirm `RECREATE`):
                   old database kept in `data/db-replaced-<time>/`, wizard
                   reset. Finish the wizard at once (admin name and
                   password).
