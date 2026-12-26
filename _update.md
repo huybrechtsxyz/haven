@@ -195,12 +195,16 @@ quiet moment: while it is down, nobody can sign in anywhere.
       Deployed with `23` and checked (2026-12-26).
 - [x] **Step 2:** `server` and `worker` → `2026.11.1`. Deploy `23`. Same check.
       Deployed with `23` and checked (2026-12-26).
-- [ ] **Remove Redis.** Authentik stopped using Redis in 2025.10. Remove the
+- [x] **Remove Redis.** Authentik stopped using Redis in 2025.10. Remove the
       `redis` service and `AUTHENTIK_REDIS__HOST` from the authentik module
       and the `redis` pin from `config/versions.yaml`. Deploy `23`.
-- [ ] **Later, its own task:** PostgreSQL 16 → 17/18 for Authentik
-      (dump/restore). Authentik publishes no supported range; stay on 16
-      until one is confirmed.
+      Deployed with `23` (`--remove-orphans` removed the container) and
+      checked (2026-12-26).
+- [ ] **Later, its own task:** a new PostgreSQL major for Authentik
+      (pg_upgrade or dump/restore). Rule: each service runs the PostgreSQL
+      major its own project ships. Authentik's official compose.yml
+      (2026.11.1) ships `postgres:16-alpine`, so stay on the newest 16.x
+      until that file moves to a new major.
 
 ---
 

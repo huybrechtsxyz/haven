@@ -20,27 +20,12 @@ spec:
     images:
       # Hearth — authentik module
       db:
-        # prd: 16-alpine. Major jump: needs pg_upgrade or a dump/restore.
-        # Latest per line: 16.16, 17.12, 18.7, 19.0.
-        version: docker.io/library/postgres:19.0-alpine
-        status: unverified
-        reason: >-
-          authentik publishes no supported PostgreSQL range; its own 2026.11.1
-          compose.yml still ships postgres:16-alpine, and the 2026.11 release
-          notes mention PostgreSQL 19 only for a JIT default. 16.16 is the safe
-          choice until 19 (or 18.7) is confirmed.
-        reviewed: 2026-12-23
-      # redis: removed 2026-12-26 with the authentik redis service (unused
-      # since authentik 2025.10). Delete once the deploy removed it.
-      # redis:
-      #   version: docker.io/library/redis:7.4.12-alpine # latest 7.x; 8.12.2 is the newest Redis
-      #   status: held
-      #   reason: >-
-      #     authentik has not used Redis since 2025.10 ("authentik no longer uses
-      #     Redis at all"), and prd already runs 2026.5.2. Remove the redis
-      #     service and AUTHENTIK_REDIS__HOST from the authentik module instead
-      #     of upgrading it.
-      #   reviewed: 2026-12-23
+        # Target: the PostgreSQL major authentik's official compose.yml ships
+        # (2026.11.1: postgres:16-alpine), at its newest minor. Latest per
+        # line: 16.16, 17.12, 18.7, 19.0. Move to a new major only when
+        # authentik's compose.yml does.
+        version: docker.io/library/postgres:16.16-alpine
+        reviewed: 2026-12-26
       server:
         # prd: 2026.5.2. New feature line: read the 2026.11 release notes.
         version: ghcr.io/goauthentik/server:2026.11.1

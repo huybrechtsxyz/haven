@@ -19,19 +19,12 @@ spec:
         # Pinned 2026-12-25 (was the floating 16-alpine). After a PostgreSQL
         # minor update run "26 - Hearth - Operations" with postgres-reindex:
         # 16.16 fixes index corruption bugs and asks for a REINDEX.
+        # Rule: each service runs the PostgreSQL major its own project ships.
+        # authentik's official compose.yml (2026.11.1) ships postgres:16-alpine,
+        # so stay on the newest 16.x. Move to a new major only when authentik's
+        # compose.yml does (pg_upgrade or a dump/restore, its own task).
         version: docker.io/library/postgres:16.16-alpine
-        status: held
-        available: 18.7-alpine
-        reason: Postgres majors need pg_upgrade or a dump/restore; plan as its own migration task.
-        reviewed: 2026-12-25
-      # redis: removed 2026-12-26 with the authentik redis service (unused
-      # since authentik 2025.10). Delete once the deploy removed it.
-      # redis:
-      #   version: docker.io/library/redis:7-alpine
-      #   status: held
-      #   available: 8.10.1-alpine
-      #   reason: Redis 8 is a licensing and behaviour major bump (also carries RCE/OOB fixes); verify Authentik/Immich compatibility first.
-      #   reviewed: 2026-09-08
+        reviewed: 2026-12-26
       server:
         # Step 2 of 2 (2026-12-26): 2026.5.2 -> 2026.8.7 -> 2026.11.1. Upgrade
         # one line at a time; each release migrates the database one way, so
