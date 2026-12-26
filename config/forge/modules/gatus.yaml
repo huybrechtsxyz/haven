@@ -11,7 +11,16 @@ spec:
     # Official chart (twin/helm-charts, classic HTTP repo).
     chart_repository: https://twin.github.io/helm-charts
     chart_name: gatus
-    chart_version: "1.0.0"
+    # Bumped 1.0.0 -> 1.5.0 (2026-12-26; app v5.11.0 -> v5.34.0, the chart's
+    # appVersion). The chart only added opt-in keys (Gateway API route, off;
+    # envFrom; priorityClassName; externalConfigMap; revisionHistoryLimit);
+    # every key below is unchanged. The build warns that
+    # persistence.storageClassName, ingress.ingressClassName and config.* are
+    # not in the chart's values: the first two are only commented out in its
+    # values.yaml but used by pvc.yaml / ingress.yaml, and config is a
+    # free-form map passed to Gatus as config.yaml. All take effect.
+    # The pin in config/versions.yaml wins; keep this in step with it.
+    chart_version: "1.5.0"
   kubernetes_namespace: system
   configuration:
     # Gatus's chart ships a flat top-level `env: {}` field: strata resolves the
