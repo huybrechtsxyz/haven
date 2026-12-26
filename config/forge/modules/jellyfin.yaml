@@ -30,6 +30,16 @@ spec:
     # the SSO plugin pinned in the initContainer below move together. (Up
     # to 2026-12-26 this pinned 10.11.11 for SSO 5.0.0.0, targetAbi
     # 10.11.11.0, because chart 3.2.0 shipped 10.11.8.)
+    # Recreate, not the chart's RollingUpdate default: Jellyfin is a single
+    # pod on a SQLite database (config/data/jellyfin.db), which must never be
+    # open in two pods at once. On 2026-12-26 the 10.11.11 -> 12.4 rollout
+    # started the new pod (which migrates the database) while the old one
+    # still had the file open; minutes later the database reported
+    # "malformed" and then "disk I/O error" on every query. Recreate stops
+    # the old pod before the new one starts. Changing the strategy does not
+    # by itself restart the pod.
+    deploymentStrategy:
+      type: Recreate
     persistence:
       config:
         enabled: true

@@ -477,6 +477,21 @@ Order, lowest risk first:
             After: Dashboard 12.4, Plugins shows SSO 5.1.1 active, SSO
             registered (HTTP 200), SSO login as admin and member, **full
             library scan**, playback in the family's apps.
+            Deployed 2026-12-26 (rev 67, jellyfin-3.7.0/12.4, SSO HTTP
+            200); startup and migrations were clean, then from 15:26 UTC
+            `jellyfin.db` reported "malformed" and every query "disk I/O
+            error". Likely cause: the chart's RollingUpdate default ran the
+            10.11 and 12.4 pods on the same SQLite file at once.
+            - [ ] `deploymentStrategy: Recreate` in the jellyfin module.
+            - [ ] Run `36` `jellyfin-db-check` (read-only: files, free
+                  space, kernel I/O errors, `quick_check` on a copy, logs).
+            - [ ] quick_check ok: deploy `33` and restart Jellyfin once.
+                  Not ok: restore `media_jellyfin-config` from the
+                  2026-12-26 02:30 Borg archive (pre-upgrade 10.11.11
+                  state), then deploy `33` with Recreate.
+            - [ ] Then the "After" checks above.
+            - [ ] Recreate for the other SQLite apps (Homarr, Gatus,
+                  Kavita).
 - [ ] **6. Immich** chart `0.13.1` → `0.14.0` (Immich v3.2.2 → v4.0.1). The
       biggest one; follow https://immich.app/blog/v4-migration (not yet
       read: it did not load from the dev box; read it in a browser).

@@ -41,6 +41,11 @@
 # ClusterIssuers, every Certificate (Ready, expiry, next renewal) and what is
 # still in flight. Fails when an issuer or a certificate is not Ready: the
 # baseline before, and the check after, each cert-manager upgrade.
+#
+# jellyfin-db-check is read-only: the media pods and events, the files of
+# Jellyfin's SQLite database on its volume, free space, kernel I/O errors and
+# PRAGMA quick_check on a copy of jellyfin.db, then the pod's log tail. Added
+# for the 2026-12-26 12.4 upgrade, where the database went "malformed".
 # ==============================================================================
 
 name: 36 - Forge - Operations
@@ -62,6 +67,7 @@ on:
           - helm-uninstall
           - postgres-reindex
           - certificates
+          - jellyfin-db-check
       release:
         description: "helm-uninstall only: Helm release name (= the retired strata module's name)"
         type: string
@@ -236,6 +242,74 @@ jobs:
           done < <(kubectl get certificates -A --no-headers -o custom-columns='NS:.metadata.namespace,NAME:.metadata.name')
           [ "$bad" = 0 ] && echo "OK: every ClusterIssuer and Certificate is Ready."
           exit "$bad"
+          EOF
+
+      # ------------------------------------------------------------------
+      # Jellyfin — database check (read-only)
+      # ------------------------------------------------------------------
+      # The pods and recent events of the media namespace, the files in the
+      # jellyfin-config volume's data/ folder (jellyfin.db with its -wal and
+      # -shm), free space, kernel I/O errors, and PRAGMA quick_check on a
+      # copy of the database taken to /tmp (the copy is deleted; the live
+      # file is never opened). Then the tail of the pod's logs. Fails when
+      # quick_check does not answer "ok".
+      - name: Jellyfin — database check
+        if: ${{ inputs.action == 'jellyfin-db-check' }}
+        run: |
+          ssh -i ~/.ssh/haven_ed25519 -o StrictHostKeyChecking=no \
+            root@${{ steps.ssh.outputs.server_ip }} 'bash -s' <<'EOF'
+          set -euo pipefail
+          echo "=== Pods (media)"
+          kubectl get pods -n media -o wide
+          echo
+          echo "=== Recent events (media)"
+          kubectl get events -n media --sort-by=.lastTimestamp | tail -n 25 || true
+          echo
+          pv=$(kubectl get pvc jellyfin-config -n media -o jsonpath='{.spec.volumeName}')
+          dir=$(kubectl get pv "$pv" -o jsonpath='{.spec.hostPath.path}{.spec.local.path}')
+          echo "=== Volume: pvc jellyfin-config -> pv $pv -> $dir"
+          [ -d "$dir/data" ] || { echo "::error::$dir/data not found"; exit 1; }
+          ls -la --time-style=full-iso "$dir/data"
+          echo
+          echo "=== Free space"
+          df -h "$dir"
+          echo
+          echo "=== Kernel I/O errors (last 20)"
+          dmesg -T 2>/dev/null | grep -iE 'i/o error|ext4-fs error|blk_update_request|buffer i/o' | tail -n 20 || true
+          echo "(end)"
+          echo
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          for f in jellyfin.db jellyfin.db-wal jellyfin.db-shm; do
+            [ -f "$dir/data/$f" ] && cp -p "$dir/data/$f" "$tmp/"
+          done
+          echo "=== PRAGMA quick_check on a copy (with its -wal, when there is one)"
+          result=$(python3 - "$tmp/jellyfin.db" <<'PY'
+          import sqlite3, sys
+          con = sqlite3.connect(sys.argv[1])
+          rows = [r[0] for r in con.execute("PRAGMA quick_check").fetchall()]
+          print("\n".join(rows))
+          PY
+          ) || result="python3/sqlite3 failed (exit $?)"
+          echo "$result" | head -n 50
+          echo
+          pod=$(kubectl get pods -n media -l app.kubernetes.io/name=jellyfin -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
+          if [ -n "$pod" ]; then
+            echo "=== Logs: $pod / install-sso-plugin"
+            kubectl logs -n media "$pod" -c install-sso-plugin --tail=20 || true
+            echo
+            echo "=== Logs: $pod / jellyfin (last 60)"
+            kubectl logs -n media "$pod" -c jellyfin --tail=60 || true
+          else
+            echo "(no pod with label app.kubernetes.io/name=jellyfin)"
+          fi
+          echo
+          if [ "$result" = "ok" ]; then
+            echo "OK: quick_check reports the database intact."
+          else
+            echo "::error::quick_check did not report ok: see above."
+            exit 1
+          fi
           EOF
 
       # ------------------------------------------------------------------
