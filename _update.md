@@ -372,7 +372,7 @@ Order, lowest risk first:
       - [x] Delete `WUD_SSO_CLIENT_SECRET` in Infisical (done 2026-12-26).
       - [x] Remove the two `absent` WUD entries from the blueprint (done;
             Authentik showed the WUD application and provider gone).
-- [ ] **3. Gatus** chart `1.0.0` → `1.5.0` (Gatus v5.34.0). The chart
+- [x] **3. Gatus** chart `1.0.0` → `1.5.0` (Gatus v5.34.0). The chart
       (2026-02-10) is still the newest but lags the app (v5.38.0). Confirm
       the chart in the `twin` index first (marked `unverified`). The build
       warns that `persistence.storageClassName`, `ingress.ingressClassName`
@@ -393,7 +393,8 @@ Order, lowest risk first:
       Rollback: chart back to 1.0.0. Deploy `33`. Check:
       `status.huybrechts.xyz` goes through Authentik and back; all 12
       endpoints green; uptime history from before is still there (PVC
-      kept); the new UI shows the hearth / forge groups.
+      kept); the new UI shows the hearth / forge groups. Done 2026-12-26:
+      deploy `33` from `gatus`; all four checks ok.
 - [ ] **4. Nextcloud** 34.0.3 → 35.0.4, in two steps. Nextcloud wants the
       newest point release of the current major before the next major.
       Disable third-party apps that do not support 35 first. Check after
