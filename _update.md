@@ -395,17 +395,49 @@ Order, lowest risk first:
       endpoints green; uptime history from before is still there (PVC
       kept); the new UI shows the hearth / forge groups. Done 2026-12-26:
       deploy `33` from `gatus`; all four checks ok.
-- [ ] **4. Nextcloud** 34.0.3 → 35.0.4, in two steps. Nextcloud wants the
+- [x] **4. Nextcloud** 34.0.3 → 35.0.4, in two steps. Nextcloud wants the
       newest point release of the current major before the next major.
       Disable third-party apps that do not support 35 first. Check after
       each step: sign in through SSO, the Haven / Media / Books external
       storages, the `files:scan` cron. The build warns that
       `ingress.className/hosts/tls` and `persistence.storageClass` are not
       chart values: check them here.
-      - [ ] 34.0.3 → 34.0.7: `image.tag: 34.0.7` on chart `9.2.6` (no chart
+      - [x] 34.0.3 → 34.0.7: `image.tag: 34.0.7` on chart `9.2.6` (no chart
             ships 34.0.7; the newest 34 chart, `9.3.0`, ships 34.0.4).
-      - [ ] chart `9.2.6` → `9.4.7` (35.0.4), dropping the `image.tag`
-            override. PostgreSQL 16 is supported (14–18).
+            Branch `nextcloud`. Read 2026-12-26: the chart uses `image.tag`
+            verbatim (empty means `<appVersion>-<flavor>`), so the value is
+            `34.0.7-apache`; `nextcloud/docker` lists 34.0.7 (apache). The
+            build warnings: `ingress.className`, `ingress.tls` and
+            `persistence.storageClass` are used by the chart's templates;
+            `ingress.hosts` is not (the host comes from `nextcloud.host`),
+            so it is removed. The image runs `occ upgrade` on start;
+            Nextcloud will not downgrade, so rollback = restore. Backup:
+            the 02:30 UTC Forge run (`pg_dumpall` in `nextcloud-postgres` +
+            the data PVC); check it in Healthchecks first. Baseline deploy
+            `33` from `nextcloud` at `main` (2026-12-26 13:53) ok. Deploy
+            `33`. Check: Admin → Overview shows 34.0.7 with no new
+            warnings; SSO login; Haven / Media / Books open; the next
+            `nextcloud-scan-cron` run succeeds. Done 2026-12-26: deploy `33`
+            from `nextcloud` (`f794826`) ok, 15 build warnings (was 16);
+            all four checks ok.
+      - [x] chart `9.2.6` → `9.4.7` (35.0.4), dropping the `image.tag`
+            override. PostgreSQL 16 is supported (14–18). Read 2026-12-26:
+            chart diff is only `cronjob.cronjob.suspend` (type `cronjob`;
+            ours is `sidecar`), the collabora subchart and the metrics
+            exporter tag (both disabled). Nextcloud 35 notes: PHP 8.3+
+            (in the image), MariaDB/MySQL minimums (we run PostgreSQL 16),
+            the rest is developer API; new "expensive" repair steps run
+            only on request. `user_oidc` 8.13.0 supports 29–36.
+            **Before deploying:** Apps → update all (so `user_oidc` is
+            8.13.0) and check every enabled third-party app lists 35;
+            confirm today's 02:30 UTC Forge backup in Healthchecks.
+            Deploy `33`. Check: Admin → Overview shows 35.0.4 (if it asks
+            for expensive repair steps: `occ maintenance:repair
+            --include-expensive`); SSO login; Haven / Media / Books open;
+            no app disabled by the upgrade (Apps → Disabled); the next
+            `nextcloud-scan-cron` run succeeds. Done 2026-12-26: deploy
+            `33` from `nextcloud` (`13efac9`) ok, release rev 69
+            `nextcloud-9.4.7` / 35.0.4; all checks ok.
 - [ ] **5. Jellyfin** chart `3.2.0` → `3.7.0` (Jellyfin 10.11.11 → 12.4). No
       rollback without a full restore. Remove third-party repository plugins
       first.
@@ -641,6 +673,12 @@ the playbooks differ (Docker vs k3s) anyway. Fix the gaps instead:
       lookup error fail the run. Later, if the report proves too manual,
       Renovate with a regex manager on `config/versions.yaml` (see
       `.github/dependabot.yml`) can open the PRs instead.
+- [ ] **On-demand backup.** A `backup` action in `35 - Forge -
+      Maintenance` (and `25` for Hearth) that runs the installed
+      `backup.sh` now and waits for it, then lists the newest archive. Each
+      Phase 4 migration then starts from a backup taken minutes before,
+      not the 02:30 UTC run. Shares the maintenance lock, so it cannot
+      overlap a deploy or reboot.
 - [ ] **Shared steps.** All 12 server workflows repeat the branch guard,
       the SSH key write/remove and the SSH rule open/close. Move the branch
       guard into a composite action (`.github/actions/branch-guard`) and

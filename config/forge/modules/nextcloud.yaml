@@ -12,12 +12,22 @@ spec:
     # unaffected by the strata OCI gap).
     chart_repository: https://nextcloud.github.io/helm
     chart_name: nextcloud
-    chart_version: "9.2.6"
+    # Phase 4 step 2 (2026-12-26): 9.2.6 -> 9.4.7 = Nextcloud 34.0.7 ->
+    # 35.0.4 (major, one-way). Chart diff: only cronjob.cronjob.suspend
+    # (type cronjob; we use sidecar), the collabora subchart (disabled) and
+    # the metrics exporter tag (disabled). The chart's own image
+    # (35.0.4-apache) replaces step 1's image.tag override.
+    chart_version: "9.4.7"
   kubernetes_namespace: documents
   # Raw passthrough — same reasoning as immich.yaml/jellyfin.yaml: this
   # chart's top-level keys are fixed by the chart itself, so spec.configuration
   # (no module-name prefixing) is used instead of spec.services.
   configuration:
+    # No image override: the chart's appVersion sets the tag
+    # (<appVersion>-apache). Step 1 overrode it to 34.0.7-apache on chart
+    # 9.2.6, since no chart shipped 34.0.7. The image runs `occ upgrade` on
+    # start; Nextcloud refuses to downgrade, so a rollback is a restore from
+    # the Forge backup.
     nextcloud:
       host: docs.huybrechts.xyz
       username: admin
@@ -213,16 +223,17 @@ spec:
     # once before trusting production (rate-limited to 5 certs/domain/week).
     # docs-tls confirmed Ready=True via letsencrypt-staging — switched to
     # letsencrypt-prod for a real trusted cert (2026-08-29).
+    #
+    # The chart takes the ingress host from nextcloud.host (path defaults to
+    # /), so there is no ingress.hosts key. The build still warns that
+    # ingress.className, ingress.tls and persistence.storageClass are not in
+    # the chart's values: they are only commented out in its values.yaml,
+    # and its ingress / PVC templates use them, so they take effect.
     ingress:
       enabled: true
       className: traefik
       annotations:
         cert-manager.io/cluster-issuer: letsencrypt-prod
-      hosts:
-        - host: docs.huybrechts.xyz
-          paths:
-            - path: /
-              pathType: Prefix
       tls:
         - hosts:
             - docs.huybrechts.xyz
