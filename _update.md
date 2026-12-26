@@ -256,10 +256,17 @@ newest release, unannounced.
               exists in 42.4.1.
             - Check after: Firefly forward-auth (needs that value), one
               other app over HTTPS.
-      - [ ] Then `alpine/kubectl` in `nextcloud-scan-cron` 1.36.8 → 1.37.x
+      - [ ] Then `alpine/kubectl` in `nextcloud-scan-cron` 1.36.8 → 1.37.4
             (deploy `33`). 1.36.8 keeps working against 1.37 (kubectl
             supports one minor either side); confirm the tag on Docker Hub
-            first (not reachable from the dev box).
+            first (not reachable from the dev box). The image is rebuilt
+            with whatever kubectl is Kubernetes' stable release and tagged
+            with that version: 1.37.4 was stable from 2026-12-09, and the
+            image was rebuilt on 2026-12-18. Check: within 15 minutes of the
+            deploy, the newest `nextcloud-scan-cron-…` job in `documents` is
+            Complete, its pod ran `alpine/kubectl:1.37.4`, and its log ends
+            with the `files:scan` table (a missing tag shows as
+            `ImagePullBackOff`; Nextcloud itself is unaffected).
       At each step: when the bundled Traefik changes major, check the
       `HelmChartConfig` that forge-init writes for Traefik, and the
       `traefik.io` middlewares the Forge charts use (forward auth).

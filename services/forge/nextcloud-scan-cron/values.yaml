@@ -4,9 +4,9 @@
 
 image:
   # The module (config/forge/modules/nextcloud-scan-cron.yaml) sets the tag;
-  # keep this default in step. On the cluster's minor (k3s 1.36).
+  # keep this default in step. On the cluster's minor (k3s 1.37).
   repository: alpine/kubectl
-  tag: "1.36.8"
+  tag: "1.37.4"
 
 # Standard cron syntax. Every 15 minutes is a reasonable default for "family
 # member uploads a file via FileBrowser, wants it to show up in Nextcloud
