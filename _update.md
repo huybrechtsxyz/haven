@@ -554,14 +554,14 @@ Order, lowest risk first:
             deduplicate them across nights: the second archive of
             2026-12-26 added 1.19 GB of 2.07 GB. Write plain `.tar` (Borg
             compresses itself) and check the next archive adds little.
-      - [ ] **Borg repokey was public.** The repository and its Actions logs
+      - [x] **Borg repokey was public.** The repository and its Actions logs
             are public, and "Show BorgBackup repokey" printed the key (it is
             encrypted with the passphrase, which was never printed) on every
             `22` run with `configure_borg` and on `21`/`31` with it. Removed
             from `hearth-config.yml`, `hearth-init.yml`, `forge-init.yml` and
-            the guides (branch `backup-fixes`). Left: delete the logs of
-            those runs (run → … → Delete all logs), and check both keys are
-            in Vaultwarden ("BorgBackup Hearth", "BorgBackup Forge").
+            the guides (branch `backup-fixes`). Done 2026-12-26: the logs
+            of every `21`, `22` and `31` run deleted; both repokeys are in
+            Infisical (off-site; the comments and guides now say so).
 - [ ] **6. Immich** chart `0.13.1` → `0.14.0` (Immich v3.2.2 → v4.0.1). The
       biggest one; follow https://immich.app/blog/v4-migration.
       - [x] **Yuvomi first.** Checked 2026-12-26 against the v3.2.2 and

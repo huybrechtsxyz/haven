@@ -377,9 +377,10 @@
     # repository is public and so are its Actions logs (until 2026-12-26 the
     # key was printed on every run with configure_borg). The key lives inside
     # the repository (repokey mode), encrypted with the passphrase; a copy
-    # outside it is only needed when that copy is damaged. Keep that copy
-    # in Vaultwarden ("BorgBackup Hearth"). To export it again, on the server
-    # as the haven user, with BORG_PASSPHRASE and BORG_RSH set as in
+    # outside it is only needed when that copy is damaged. That copy is in
+    # Infisical (off-site, unlike Vaultwarden on Hearth). To export it again,
+    # on the server as the haven user, with BORG_PASSPHRASE and BORG_RSH
+    # set as in
     # scripts/backup.sh:
     #   borg key export <sub-account>@<storage box>:./hearth /dev/stdout
     # and copy it from the terminal, never through a workflow log.
