@@ -35,6 +35,15 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /var/lib/postgresql/data
+          # Holds off the liveness and readiness probes until Postgres first
+          # answers, for up to 30 minutes. A major upgrade (the -upgrade image
+          # runs pg_upgrade before the server starts) takes longer than the
+          # liveness probe's ~75 s, which would otherwise restart it halfway.
+          startupProbe:
+            exec:
+              command: ["pg_isready", "-U", {{ .Values.env.POSTGRES_USER | quote }}]
+            periodSeconds: 10
+            failureThreshold: 180
           readinessProbe:
             exec:
               command: ["pg_isready", "-U", {{ .Values.env.POSTGRES_USER | quote }}]

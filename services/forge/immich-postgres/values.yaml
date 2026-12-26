@@ -1,10 +1,10 @@
 # Defaults — override via the strata module's spec.configuration (see
 # config/forge/modules/immich-postgres.yaml).
 image:
-  # Official immich-app image — Postgres 14 with the vectorchord extension
-  # pre-installed. See https://github.com/immich-app/immich/blob/main/docker/docker-compose.yml
+  # Official immich-app image — Postgres 19 with the vectorchord extension
+  # pre-installed (Postgres 14 until 2026-12-26). See https://github.com/immich-app/immich/blob/main/docker/docker-compose.yml
   repository: ghcr.io/immich-app/postgres
-  tag: 14-vectorchord0.4.3-pgvectors0.2.0
+  tag: 19-vectorchord1.5.0
 
 env:
   POSTGRES_USER: immich

@@ -13,7 +13,18 @@ spec:
   configuration:
     image:
       repository: ghcr.io/immich-app/postgres
-      tag: 14-vectorchord0.4.3-pgvectors0.2.0
+      # Postgres 14 -> 19 (Immich v4 ships 19; the v4 migration guide's
+      # path). The -upgrade tag runs pg_upgrade before the server starts:
+      # the volume is mounted at the pre-18 path /var/lib/postgresql/data,
+      # so PG19 goes into data/19 and PG14 is kept in data/14.bak (same
+      # volume; delete it once all is well). It drops the vchord indexes
+      # first; Immich recreates them at its next start ("Reindexed
+      # clip_index", "Reindexed face_index"). Once the log shows "Major
+      # upgrade 14 -> 19 complete", deploy the same tag without -upgrade
+      # (the -upgrade image warns on every start). Rollback: delete data/19,
+      # move the contents of data/14.bak back into data/, and the previous
+      # tag 14-vectorchord0.4.3-pgvectors0.2.0.
+      tag: 19-vectorchord1.5.0-upgrade
     env:
       POSTGRES_USER: immich
       POSTGRES_DB: immich

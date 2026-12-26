@@ -545,14 +545,23 @@ Order, lowest risk first:
             app uploads, Yuvomi's Immich "Test" shows a photo.
             Done 2026-12-26: deploy `33` from `immich` (`23c35f3`), release
             rev 85 `immich-0.14.0` (image v4.0.1); all checks ok.
-      - [ ] **Step 2:** Postgres 14 → 19. First a `startupProbe` in
-            `services/forge/immich-postgres` (the liveness probe restarts
-            Postgres after about 75 s, too short for `pg_upgrade`). Then
-            `ghcr.io/immich-app/postgres:19-vectorchord1.5.0-upgrade`: it
-            upgrades in place, PG19 in `data/19`, PG14 kept in
-            `data/14.bak`. Logs: "Major upgrade 14 -> 19 complete", then
-            Immich "Reindexed clip_index", "Reindexed face_index". Then the
-            same tag without `-upgrade`; later delete `14.bak`.
+      - [ ] **Step 2a:** Postgres 14 → 19 with
+            `ghcr.io/immich-app/postgres:19-vectorchord1.5.0-upgrade`. It
+            upgrades in place: PG19 in `data/19`, PG14 kept in `data/14.bak`
+            (same volume), vchord indexes dropped for Immich to rebuild.
+            With it: a `startupProbe` in `services/forge/immich-postgres`
+            (up to 30 min; the liveness probe restarted Postgres after about
+            75 s) and `STRATA_TIMEOUT_APPLICATIONS_FORGE_APPLY=1800` in `33`
+            (Helm waits 15m, not 5m, before it rolls back). Before: the
+            02:30 UTC backup ran, nobody uploading. Deploy `33`. After: the
+            Postgres log shows "Major upgrade 14 -> 19 complete"; the Immich
+            server log "Reindexed clip_index", "Reindexed face_index", "No
+            schema drift detected"; photos load, smart search and face
+            search work.
+      - [ ] **Step 2b:** the same tag without `-upgrade`
+            (`19-vectorchord1.5.0`); deploy `33`; Immich still works. Later,
+            once all is well: delete `data/14.bak` on the immich-postgres
+            volume.
 - [ ] **Later, own tasks:** PostgreSQL for Nextcloud and Firefly, and Redis
       for Nextcloud. Rule: each service runs the image and major its own
       project ships. Check what Nextcloud's and Firefly's official
