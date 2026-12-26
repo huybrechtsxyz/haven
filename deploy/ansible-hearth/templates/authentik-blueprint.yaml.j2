@@ -349,26 +349,6 @@ entries:
       timeout: 30
 
   # ---------------------------------------------------------------------------
-  # WUD (What's Up Docker) — REMOVED 2026-12-26
-  # ---------------------------------------------------------------------------
-  # WUD only watched Hearth's own containers; versions are tracked in
-  # config/versions.yaml instead (weekly check, _update.md Phase 7). Leaving
-  # the entries out of the blueprint would not delete them, so they are
-  # marked absent: the application first (its admins policy binding goes
-  # with it), then the provider. Drop these two entries once a Hearth
-  # config run has applied them.
-
-  - model: authentik_core.application
-    state: absent
-    identifiers:
-      slug: wud
-
-  - model: authentik_providers_oauth2.oauth2provider
-    state: absent
-    identifiers:
-      name: WUD
-
-  # ---------------------------------------------------------------------------
   # Portainer — OAuth2 Provider + Application (admins only)
   # ---------------------------------------------------------------------------
   # Portainer CE's "Custom" OAuth provider. Its side is configured once by

@@ -346,7 +346,7 @@ Order, lowest risk first:
       admins / parents / members each see what they should; app links and
       widgets load. Done 2026-12-26: deploy `33` from `homarr` ok (release
       rev 52, `homarr-8.47.1` / v2.17.1); all four checks ok.
-- [ ] **2. WUD: remove it** (decided 2026-12-26, instead of moving to
+- [x] **2. WUD: remove it** (decided 2026-12-26, instead of moving to
       `getwud/wud:9.11.0`). WUD watched only Hearth's 5 containers, not
       Forge; every version is pinned in `config/versions.yaml` and changed
       through this repo, so WUD only told us what we already track. It was
@@ -364,11 +364,14 @@ Order, lowest risk first:
       `haven-wud-1`; Caddy drops the site), `33 - Forge - Deploy` (Gatus).
       Check: no `haven-wud-1` in the container list; WUD gone from Authentik
       (Applications and Providers) and from Gatus; the other Hearth sites
-      still load. By hand afterwards:
-      - [ ] Delete the `wud` A record at INWX and the UptimeRobot WUD
-            monitor.
+      still load. 2026-12-26: deployed (22, 23, 33); WUD gone from Authentik
+      and Gatus.
+      By hand afterwards:
+      - [x] Delete the `wud` A record at INWX (done 2026-12-26).
+      - [ ] Delete the UptimeRobot WUD monitor.
       - [ ] Delete `WUD_SSO_CLIENT_SECRET` in Infisical.
-      - [ ] Remove the two `absent` WUD entries from the blueprint.
+      - [x] Remove the two `absent` WUD entries from the blueprint (done;
+            Authentik showed the WUD application and provider gone).
 - [ ] **3. Gatus** chart `1.0.0` → `1.5.0` (Gatus v5.34.0). The chart
       (2026-02-10) is still the newest but lags the app (v5.38.0). Confirm
       the chart in the `twin` index first (marked `unverified`). The build
