@@ -17,6 +17,12 @@
 #                   (artifact k3s): one newer patch or the next minor at a
 #                   time, never a downgrade. Waits for the node, the mounts
 #                   and the pods. No apt upgrade, no reboot.
+#   backup          Run the nightly Borg backup now (the installed
+#                   /opt/haven/scripts/backup.sh, as cron does at 02:30 UTC)
+#                   and wait for it: database dumps, k3s datastore, PVC tars,
+#                   borg create, prune, compact. Use it right before a
+#                   one-way migration. Note: prune keeps the last archive per
+#                   day, so the 02:30 archive of the same day is pruned.
 #
 # Why: unattended-upgrades installs security updates daily but never
 # reboots, so kernel/libc/systemd fixes wait for a manual reboot.
@@ -40,7 +46,7 @@ on:
         type: string
         required: true
       action:
-        description: "check = report only; upgrade = install updates; upgrade-reboot = install and reboot if needed; k3s-upgrade = move k3s to the pinned release"
+        description: "check = report only; upgrade = install updates; upgrade-reboot = install and reboot if needed; k3s-upgrade = move k3s to the pinned release; backup = run the Borg backup now"
         type: choice
         default: check
         options:
@@ -48,6 +54,7 @@ on:
           - upgrade
           - upgrade-reboot
           - k3s-upgrade
+          - backup
 
 permissions:
   contents: read
@@ -131,6 +138,7 @@ jobs:
       # Maintenance
       # ------------------------------------------------------------------
       - name: Run forge-maintenance playbook (${{ inputs.action }})
+        if: ${{ inputs.action != 'backup' }}
         working-directory: deploy/ansible-forge
         env:
           K3S_VERSION: ${{ steps.k3s.outputs.version }}
@@ -144,6 +152,18 @@ jobs:
             --private-key ~/.ssh/haven_ed25519 \
             -e maintenance_action=${{ inputs.action }} \
             "${K3S_ARGS[@]}"
+
+      # backup: the same script and log as the 02:30 UTC cron job. Its
+      # output ends with borg's --stats (archive name, sizes) and
+      # "completed successfully"; it exits non-zero on any failure.
+      - name: Run the Borg backup now
+        if: ${{ inputs.action == 'backup' }}
+        run: |
+          ssh -i ~/.ssh/haven_ed25519 -o StrictHostKeyChecking=no \
+            root@${{ steps.ssh.outputs.server_ip }} 'bash -s' <<'EOF'
+          set -euo pipefail
+          /opt/haven/scripts/backup.sh 2>&1 | tee -a /var/log/haven-backup-forge.log
+          EOF
 
       # ------------------------------------------------------------------
       # Cleanup — always remove the key and the temporary SSH rule

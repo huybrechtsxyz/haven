@@ -777,6 +777,10 @@ the playbooks differ (Docker vs k3s) anyway. Fix the gaps instead:
       Phase 4 migration then starts from a backup taken minutes before,
       not the 02:30 UTC run. Shares the maintenance lock, so it cannot
       overlap a deploy or reboot.
+      - [x] Forge: `backup` in `35` (2026-12-26, for Immich step 2a): runs
+            `/opt/haven/scripts/backup.sh` over SSH, output also to the cron
+            log. The archive's listing is the script's own `--stats`.
+      - [ ] Hearth: the same in `25`.
 - [ ] **Shared steps.** All 12 server workflows repeat the branch guard,
       the SSH key write/remove and the SSH rule open/close. Move the branch
       guard into a composite action (`.github/actions/branch-guard`) and
