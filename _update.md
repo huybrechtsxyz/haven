@@ -261,8 +261,10 @@ newest release, unannounced.
             supports one minor either side); confirm the tag on Docker Hub
             first (not reachable from the dev box). The image is rebuilt
             with whatever kubectl is Kubernetes' stable release and tagged
-            with that version: 1.37.4 was stable from 2026-12-09, and the
-            image was rebuilt on 2026-12-18. Check: within 15 minutes of the
+            with that version, so only some patches have a tag: `1.37.4`
+            confirmed on Docker Hub 2026-12-26 (newest tag `1.38.0`, as
+            Kubernetes 1.38.0 came out 2026-12-16; k3s 1.38 is still a
+            release candidate). Check: within 15 minutes of the
             deploy, the newest `nextcloud-scan-cron-…` job in `documents` is
             Complete, its pod ran `alpine/kubectl:1.37.4`, and its log ends
             with the `files:scan` table (a missing tag shows as
@@ -826,6 +828,62 @@ the playbooks differ (Docker vs k3s) anyway. Fix the gaps instead:
 - [ ] **Naming.** Same step names in all four ("Block run from main
       branch", not "Block deployment ..." in `36`); headers list every
       action the same way.
+
+---
+
+## Phase 8 — kDrive in Nextcloud
+
+Goal: reach kDrive through `docs.huybrechts.xyz` when Infomaniak itself is
+not reachable from the network you are on. Nextcloud gets a **kDrive**
+folder (External Storage, WebDAV backend) next to Haven, Media and Books.
+The browser only talks to Nextcloud; Forge talks to Infomaniak. No new
+hostname, no Traefik or Authentik changes.
+
+Decisions:
+
+- **Per-user credentials** (`password::userprovided`). One mount for all,
+  but each person enters their own Infomaniak address and an app password
+  once, in Nextcloud → Personal settings → External storage, and sees only
+  their own kDrive (private folders included). Not one shared login: that
+  would show everyone what that account can see.
+- **WebDAV URL in Infisical** as `KDRIVE_WEBDAV_URL`
+  (`https://<kdrive-id>.connect.kdrive.infomaniak.com`), separate from
+  `YUVOMI_WEBDAV_URL`: kDrive is not Yuvomi's.
+- **Never scan it.** The mount gets `filesystem_check_changes = 0` and no
+  `files:scan` may walk it: a scan of every user's kDrive (3 TB+) over
+  WebDAV, every 15 minutes, is too heavy. Changes made in kDrive show when
+  you open the folder.
+
+Steps:
+
+- [ ] **Confirm the WebDAV URL** with an app password (e.g. from Windows
+      Explorer or `curl -u … -X PROPFIND`). Yuvomi lists it as still open
+      (`config/environments/prd.yaml`, `docs/services/yuvomi.md`).
+- [ ] **Secret.** Add `KDRIVE_WEBDAV_URL` to `config/environments/prd.yaml`
+      (Infisical, no `generate:`), enter the value in Infisical.
+- [ ] **Scans off kDrive first** (before the mount exists):
+      - `nextcloud-scan-cron` (`services/forge/nextcloud-scan-cron/templates/cronjob.yaml`):
+        replace `files:scan --all` with scans of the three local mounts only
+        (`--path` on one user; local mounts share one storage, so one user's
+        scan updates them for everyone).
+      - `36 - Forge - Operations`, `nextcloud-files-scan`: the same change.
+- [ ] **Mount.** In `deploy-forge-deploy.yml`, "Configure Nextcloud
+      External Storage shortcuts" step, and in the post-installation hook in
+      `config/forge/modules/nextcloud.yaml`: read `KDRIVE_WEBDAV_URL` with
+      `strata values get`; if no `/kDrive` mount exists,
+      `occ files_external:create kDrive dav password::userprovided -c host=<id>.connect.kdrive.infomaniak.com -c root=/ -c secure=true`,
+      then `occ files_external:option <id> filesystem_check_changes 0` and
+      `occ files_external:applicable <id> --add-group=…`. Existing mount:
+      check `host` and correct it, like `datadir` for the local mounts.
+- [ ] **Groups.** Decide which groups get the folder: `admins`, `parents`,
+      `members`, or only the first two.
+- [ ] **Deploy and test.** Enter your own credentials, browse, upload a file
+      and see it in the kDrive app; delete it again. Check that the next
+      scan cron run does not touch `/kDrive`.
+- [ ] **Docs.** "kDrive" section in `docs/services/nextcloud.md`: what it is
+      for, the one-time personal setup (create an Infomaniak app password),
+      and the limits: no Office editing (Collabora is off), slower than
+      kDrive directly, no help when Infomaniak itself is down.
 
 ---
 
