@@ -109,8 +109,9 @@ jobs:
 
       - name: Install Ansible collections
         if: ${{ inputs.dry_run != true }}
-        working-directory: deploy/ansible-forge
-        run: ansible-galaxy collection install -r requirements.yml -p ./collections
+        uses: ./.github/actions/ansible-collections
+        with:
+          working-directory: deploy/ansible-forge
 
       # The k3s release the installer may install: pinned in
       # config/versions.yaml (artifact k3s), so a rerun can never jump versions.
