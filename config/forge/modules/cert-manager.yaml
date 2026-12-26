@@ -22,14 +22,15 @@ spec:
     # Verify this is still current before applying: https://github.com/cert-manager/cert-manager/releases
     chart_repository: oci://quay.io/jetstack/charts
     chart_name: cert-manager
-    chart_version: "v1.16.2"
+    # The pin in config/versions.yaml wins; keep this in step with it.
+    chart_version: "v1.21.4"
   kubernetes_namespace: system
   configuration:
     # Helm-native CRDs (chart v1.13+) — installs the CustomResourceDefinitions
     # as part of this release instead of a separate `kubectl apply` step.
-    # NOTE: Helm does NOT upgrade CRDs on subsequent `helm upgrade` runs (a
-    # known, documented Helm limitation) — bumping chart_version later will
-    # require a manual CRD re-apply if the CRDs themselves changed between
-    # versions. See https://cert-manager.io/docs/installation/upgrading/.
+    # The chart ships them as templates (not in crds/), so `helm upgrade`
+    # upgrades them with the chart: cert-manager's upgrade guide, "CRDs
+    # managed using helm" (checked 2026-12-26). crds.keep (default true)
+    # leaves them in place if the release is ever uninstalled.
     crds:
       enabled: true

@@ -1,7 +1,8 @@
 # ==============================================================================
 # Workflow: Forge — Init (one-time server bootstrap)
 # ==============================================================================
-# One-time initialisation of a fresh Forge VPS: installs k3s (single-node,
+# One-time initialisation of a fresh Forge VPS: installs k3s at the release
+# pinned in config/versions.yaml (artifact k3s) (single-node,
 # Traefik enabled — Forge terminates its own TLS via cert-manager, independent
 # of Hearth's Caddy, so Forge apps can be added/changed freely without ever
 # touching Hearth), creates the haven service user, optionally mounts the
@@ -110,6 +111,15 @@ jobs:
         if: ${{ inputs.dry_run != true }}
         working-directory: deploy/ansible-forge
         run: ansible-galaxy collection install -r requirements.yml -p ./collections
+
+      # The k3s release the installer may install: pinned in
+      # config/versions.yaml (artifact k3s), so a rerun can never jump versions.
+      - name: Read the k3s version (config/versions.yaml)
+        id: k3s
+        if: ${{ inputs.dry_run != true }}
+        uses: ./.github/actions/k3s-version
+        with:
+          deployment: ${{ env.DEPLOYMENT }}
 
       # ------------------------------------------------------------------
       # Init (one-time server initialisation)
@@ -222,6 +232,7 @@ jobs:
           ansible-playbook forge-init.yml \
             -i "${{ steps.ssh.outputs.server_ip }}," \
             --private-key ~/.ssh/haven_ed25519 \
+            -e k3s_version="${{ steps.k3s.outputs.version }}" \
             $EXTRA_ARGS
 
       - name: Clean up init vars file

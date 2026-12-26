@@ -13,10 +13,9 @@ spec:
   configuration:
     image:
       repository: ghcr.io/ulsklyc/yuvomi
-      # See services/forge/yuvomi/values.yaml's comment — no semver tags
-      # exist upstream on GHCR, only main/sha-<hash>/.sig. Pinned to a
-      # verified sha-<hash> tag (2026-09-29), not main/latest.
-      tag: "sha-e69964d"
+      # Release tag without the `v` (see services/forge/yuvomi/values.yaml).
+      # Pinned 2026-12-25; keep the chart default in step.
+      tag: "2.101.1"
     env:
       TZ: Europe/Brussels
       NODE_ENV: production

@@ -13,16 +13,21 @@
 #                   (/var/run/reboot-required) and wait for k3s, the node,
 #                   the Storage Box mounts and the pods again. A reboot takes
 #                   every Forge app down for a few minutes.
+#   k3s-upgrade     Move k3s to the release pinned in config/versions.yaml
+#                   (artifact k3s): one newer patch or the next minor at a
+#                   time, never a downgrade. Waits for the node, the mounts
+#                   and the pods. No apt upgrade, no reboot.
 #
 # Why: unattended-upgrades installs security updates daily but never
 # reboots, so kernel/libc/systemd fixes wait for a manual reboot.
-# k3s itself is not an apt package and is not upgraded here.
+# k3s is not an apt package: only k3s-upgrade changes it.
 #
 # On-demand fixes and cleanups (Nextcloud occ files:scan / files:cleanup, ...)
 # are in forge-operations.yml ("36 - Forge - Operations").
 #
-# Needs no strata and no application secrets: only the Hetzner token (for the
-# temporary SSH rule) and the deploy SSH key.
+# Needs no application secrets: only the Hetzner token (for the temporary SSH
+# rule) and the deploy SSH key. k3s-upgrade also reads the k3s pin with strata
+# (offline, `strata deploy images`).
 # ==============================================================================
 
 name: 35 - Forge - Maintenance
@@ -35,13 +40,14 @@ on:
         type: string
         required: true
       action:
-        description: "check = report only; upgrade = install updates; upgrade-reboot = install and reboot if needed"
+        description: "check = report only; upgrade = install updates; upgrade-reboot = install and reboot if needed; k3s-upgrade = move k3s to the pinned release"
         type: choice
         default: check
         options:
           - check
           - upgrade
           - upgrade-reboot
+          - k3s-upgrade
 
 permissions:
   contents: read
@@ -53,6 +59,7 @@ concurrency:
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+  DEPLOYMENT: haven_deploy_prd
 
 jobs:
   forge-maintenance:
@@ -103,8 +110,16 @@ jobs:
       - name: Setup tools (VERSIONS.env)
         uses: ./.github/actions/setup-tools
         with:
-          strata: "false"
+          strata: ${{ inputs.action == 'k3s-upgrade' }}
           ansible: "true"
+
+      # k3s-upgrade only: the release pinned in config/versions.yaml (artifact k3s).
+      - name: Read the k3s version (config/versions.yaml)
+        id: k3s
+        if: ${{ inputs.action == 'k3s-upgrade' }}
+        uses: ./.github/actions/k3s-version
+        with:
+          deployment: ${{ env.DEPLOYMENT }}
 
       - name: Write deploy SSH private key
         run: |
@@ -117,11 +132,18 @@ jobs:
       # ------------------------------------------------------------------
       - name: Run forge-maintenance playbook (${{ inputs.action }})
         working-directory: deploy/ansible-forge
+        env:
+          K3S_VERSION: ${{ steps.k3s.outputs.version }}
         run: |
+          K3S_ARGS=()
+          if [ -n "$K3S_VERSION" ]; then
+            K3S_ARGS=(-e "k3s_version=$K3S_VERSION")
+          fi
           ansible-playbook forge-maintenance.yml \
             -i "${{ steps.ssh.outputs.server_ip }}," \
             --private-key ~/.ssh/haven_ed25519 \
-            -e maintenance_action=${{ inputs.action }}
+            -e maintenance_action=${{ inputs.action }} \
+            "${K3S_ARGS[@]}"
 
       # ------------------------------------------------------------------
       # Cleanup — always remove the key and the temporary SSH rule

@@ -19,25 +19,26 @@ spec:
         # Pinned 2026-12-25 (was the floating 16-alpine). After a PostgreSQL
         # minor update run "26 - Hearth - Operations" with postgres-reindex:
         # 16.16 fixes index corruption bugs and asks for a REINDEX.
+        # Rule: each service runs the PostgreSQL major its own project ships.
+        # authentik's official compose.yml (2026.11.1) ships postgres:16-alpine,
+        # so stay on the newest 16.x. Move to a new major only when authentik's
+        # compose.yml does (pg_upgrade or a dump/restore, its own task).
         version: docker.io/library/postgres:16.16-alpine
-        status: held
-        available: 18.7-alpine
-        reason: Postgres majors need pg_upgrade or a dump/restore; plan as its own migration task.
-        reviewed: 2026-12-25
-      redis:
-        version: docker.io/library/redis:7-alpine
-        status: held
-        available: 8.10.1-alpine
-        reason: Redis 8 is a licensing and behaviour major bump (also carries RCE/OOB fixes); verify Authentik/Immich compatibility first.
-        reviewed: 2026-09-08
+        reviewed: 2026-12-26
       server:
-        version: ghcr.io/goauthentik/server:2026.5.2 # what production runs; 2026.5.6 is the next patch
-        available: 2026.8.1
-        reviewed: 2026-09-08
+        # Step 2 of 2 (2026-12-26): 2026.5.2 -> 2026.8.7 -> 2026.11.1. Upgrade
+        # one line at a time; each release migrates the database one way, so
+        # never deploy an older line again. 2026.8.7 runs since 2026-12-25.
+        # 2026.8.7 first refused to start ("Major version skips are not
+        # allowed ... from 2024.12.3"): a 2024.12.3 image started once on
+        # 2026-06-06, after the 2026.5.2 install, and left the newest row of
+        # authentik_version_history. 26 - Hearth - Operations
+        # authentik-version-history-fix added a current 2026.5.2 row.
+        version: ghcr.io/goauthentik/server:2026.11.1
+        reviewed: 2026-12-26
       worker:
-        version: ghcr.io/goauthentik/server:2026.5.2 # keep in sync with server
-        available: 2026.8.1
-        reviewed: 2026-09-08
+        version: ghcr.io/goauthentik/server:2026.11.1 # keep in sync with server
+        reviewed: 2026-12-26
       # Hearth — other modules
       caddy:
         # Pinned 2026-12-24 (was the floating 2-alpine, which every deploy
@@ -69,11 +70,19 @@ spec:
         reviewed: 2026-09-08
     charts:
       cert-manager:
-        version: v1.16.2
-        status: held
-        available: v1.21.1
-        reason: v1.21 removes the tokenrequest RBAC and renames the metrics port in the chart values; needs a reviewed upgrade.
-        reviewed: 2026-09-08
+        # One minor at a time, latest patch of each (cert-manager's upgrade
+        # guide): v1.16.2 -> v1.17.4 -> v1.18.6 -> v1.19.6 -> v1.20.5 ->
+        # v1.21.4, later v1.22.x. Deploy 33, then 36 certificates after each.
+        # Keep chart_version in config/forge/modules/cert-manager.yaml in step.
+        # Step 1 (2026-12-26): v1.16.2 -> v1.17.4, done.
+        # Step 2 (2026-12-26): v1.17.4 -> v1.18.6, done.
+        # Step 3 (2026-12-26): v1.18.6 -> v1.19.6 (never v1.19.0), done.
+        # Step 4 (2026-12-26): v1.19.6 -> v1.20.5, done.
+        # Step 5 (2026-12-26): v1.20.5 -> v1.21.4. Next: v1.22.x once a
+        # patch release is out.
+        version: v1.21.4
+        available: v1.22.0
+        reviewed: 2026-12-26
       gatus:
         version: 1.0.0
         status: unverified
@@ -91,3 +100,15 @@ spec:
       nextcloud:
         version: 9.2.6
         reviewed: 2026-09-08
+    artifacts:
+      k3s:
+        # k3s on Forge (installed binary; the rancher/k3s tag only names the
+        # release: dash for plus). Pinned 2026-12-26 at what Forge runs, so a
+        # rerun of the installer can never jump versions. Upgrade one minor at
+        # a time with 35 - Forge - Maintenance, action k3s-upgrade.
+        # Step 1 (2026-12-26): v1.36.3-k3s1 -> v1.36.8-k3s1, done.
+        # Step 2 (2026-12-26): v1.36.8-k3s1 -> v1.37.4-k3s1 (Kubernetes 1.37;
+        # Traefik chart 40.1 -> 42.4, image stays 3.8.1; Gateway API CRDs now
+        # bundled). Release notes read: nothing Forge uses is removed.
+        version: v1.37.4-k3s1
+        reviewed: 2026-12-26

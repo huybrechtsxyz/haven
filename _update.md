@@ -90,7 +90,8 @@ how Grimoire broke after the 2026-12-23 reboot.
       proves the 04:00 auto-import CronJob runs on the normal importer image.
 - [x] **k3s version.** k3s `v1.36.3+k3s1`, Traefik 3.7.8, CoreDNS 1.14.6,
       containerd 2.3.2 (2026-12-24 `check`). Current; see Phase 3.
-- [ ] **PR `reboot` into `main`.**
+- [x] **PR `reboot` into `main`.** Squash-merged as #40 "Pin dependencies"
+      (2026-12-25); the work continues on `pin`.
 
 ---
 
@@ -130,24 +131,33 @@ known security issues on internet-facing apps.
       supports one minor either side of the cluster (k3s 1.36), so 1.38 would
       be out of range until k3s moves to 1.37.
       All three deployed with `33` and checked (2026-12-24); kubectl 1.36.8.
-- [ ] **PostgreSQL / Redis patch pins** (same major, no migration):
-      - [ ] Authentik `db` `postgres:16-alpine` → `16.16-alpine` (Hearth image `db`)
-      - [ ] `firefly-postgres` `postgres:16-alpine` → `16.16-alpine`
-      - [ ] `nextcloud-postgres` `postgres:16-alpine` → `16.16-alpine`
-      - [ ] `nextcloud-redis` `redis:7-alpine` → `7.4.12-alpine`
-      - [ ] Rebuild the indexes: `36` → `postgres-reindex` (Nextcloud,
+- [x] **PostgreSQL / Redis patch pins** (same major, no migration):
+      - [x] Authentik `db` `postgres:16-alpine` → `16.16-alpine` (Hearth image `db`)
+      - [x] `firefly-postgres` `postgres:16-alpine` → `16.16-alpine`
+      - [x] `nextcloud-postgres` `postgres:16-alpine` → `16.16-alpine`
+      - [x] `nextcloud-redis` `redis:7-alpine` → `7.4.12-alpine`
+      - [x] Rebuild the indexes: `36` → `postgres-reindex` (Nextcloud,
             Firefly) and `26` → `postgres-reindex` (Authentik). 16.16 fixes
             index corruption bugs (bpchar B-tree, GIN, `gist_trgm_ops`, VACUUM)
             and asks for a REINDEX. Forge's DBs ran an older cached 16.x
             (`IfNotPresent`), so for them this is a real minor update.
-- [ ] **Pin the remaining floating Forge images** to their current release.
+      Deployed with `33` and `23`, re-indexed with `36` and `26`; all green
+      (2026-12-25).
+- [x] **Pin the remaining floating Forge images** to their current release.
       Check each project's tag format before pinning, as Firefly uses
       `version-x.y.z`:
-      - [ ] Kavita `lscr.io/linuxserver/kavita:latest` → `v0.9.2`
-      - [ ] FoundryVTT `ghcr.io/felddy/foundryvtt:14` → `v14.371.1`
-      - [ ] Yuvomi `ghcr.io/ulsklyc/yuvomi:sha-e69964d` → `v2.101.1`
-            (semver releases now exist; **API token scopes changed** — read
-            the release notes first)
+      - [x] Kavita `lscr.io/linuxserver/kavita:latest` → `v0.9.2-ls137`
+            (LinuxServer tags: `v<version>-ls<build>`). Deployed with `33`
+            and checked (2026-12-25).
+      - [x] FoundryVTT `ghcr.io/felddy/foundryvtt:14` → `14.371.2` (image tags
+            have no `v`; the image pins the Foundry build it downloads).
+            Deployed with `33` and checked (2026-12-25).
+      - [x] Yuvomi `ghcr.io/ulsklyc/yuvomi:sha-e69964d` → `2.101.1` (image tags
+            have no `v`). Release notes 2.70–2.101.1 read (2026-12-25):
+            token scopes only changed for new tokens made in the UI (existing
+            tokens and the API unchanged; nothing in haven uses one). 1187
+            commits and many one-way migrations: the way back is the backup.
+            Deployed with `33` and checked (2026-12-25).
 
 ---
 
@@ -156,21 +166,45 @@ known security issues on internet-facing apps.
 Authentik signs everyone in to every app, so it gets its own phase and a
 quiet moment: while it is down, nobody can sign in anywhere.
 
-- [ ] **Read the release notes** for every line between `2026.5` and
+- [x] **Read the release notes** for every line between `2026.5` and
       `2026.11` (2026.8, 2026.11). Upgrade through each line in order, not in
-      one jump: `2026.5.2` → latest `2026.8.x` → `2026.11.1`.
-- [ ] **Backup.** Confirm last night's Hearth backup holds the Authentik
+      one jump: `2026.5.2` → `2026.8.7` → `2026.11.1`. Read 2026-12-25.
+- [x] **Prepare on 2026.5.2** (release notes read 2026-12-25):
+      - [x] Blueprint: the `groups` scope mapping returns a dict (2026.11 logs
+            an error event for a list), and `user.groups` replaces the
+            deprecated `user.ak_groups`. Apply with `22`.
+      - [x] `AUTHENTIK_WEB__BASE_URL=https://auth.huybrechts.xyz` on `server`
+            and `worker`: 2026.11 does not start without a base URL. Deploy
+            `23`. Check System → Settings → Base URL.
+      - Not needed: trusted proxies (Caddy reaches authentik over the Docker
+        network, in the default trusted ranges); the compose file is the same
+        up to 2026.11.1; `/media` stays (the image links `/data/media` to it);
+        no SAML, RAC, Entra ID, tenants or API scripts.
+      - Check Directory → Roles → authentik Read-only: from 2026.11 its
+        members can open the Admin interface.
+      Applied with `22` and `23` and checked (2026-12-25).
+- [x] **Backup.** Confirm last night's Hearth backup holds the Authentik
       database. **One-way:** each Authentik release migrates its database.
-- [ ] **Step 1:** `server` and `worker` → latest `2026.8.x` (Hearth images
+- [x] **Step 1:** `server` and `worker` → `2026.8.7` (Hearth images
       `server` and `worker` — always the same version). Deploy `23`. Check:
-      sign in to Authentik, then to two apps through SSO.
-- [ ] **Step 2:** `server` and `worker` → `2026.11.1`. Deploy `23`. Same check.
-- [ ] **Remove Redis.** Authentik stopped using Redis in 2025.10. Remove the
+      sign in to Authentik, then to two apps through SSO (one forward-auth:
+      Firefly or FoundryVTT). System Tasks may now show errors that 2026.5 hid.
+      First start refused ("Major version skips are not allowed … from
+      2024.12.3": a stray 2024.12.3 start on 2026-06-06 left the newest
+      version-history row); fixed with `26` authentik-version-history-fix.
+      Deployed with `23` and checked (2026-12-26).
+- [x] **Step 2:** `server` and `worker` → `2026.11.1`. Deploy `23`. Same check.
+      Deployed with `23` and checked (2026-12-26).
+- [x] **Remove Redis.** Authentik stopped using Redis in 2025.10. Remove the
       `redis` service and `AUTHENTIK_REDIS__HOST` from the authentik module
       and the `redis` pin from `config/versions.yaml`. Deploy `23`.
-- [ ] **Later, its own task:** PostgreSQL 16 → 17/18 for Authentik
-      (dump/restore). Authentik publishes no supported range; stay on 16
-      until one is confirmed.
+      Deployed with `23` (`--remove-orphans` removed the container) and
+      checked (2026-12-26).
+- [ ] **Later, its own task:** a new PostgreSQL major for Authentik
+      (pg_upgrade or dump/restore). Rule: each service runs the PostgreSQL
+      major its own project ships. Authentik's official compose.yml
+      (2026.11.1) ships `postgres:16-alpine`, so stay on the newest 16.x
+      until that file moves to a new major.
 
 ---
 
@@ -178,40 +212,103 @@ quiet moment: while it is down, nobody can sign in anywhere.
 
 ### k3s (with Traefik, CoreDNS, local-path-provisioner, metrics-server)
 
-k3s is installed unpinned. On 2026-12-24 Forge ran k3s `v1.36.3+k3s1` with
-Traefik 3.7.8 (v3, so the v2 → v3 move is behind us), CoreDNS 1.14.6,
-local-path-provisioner v0.0.36, metrics-server v0.9.0 and containerd 2.3.2:
-current. The risk is not age but drift: a rerun of the installer takes the
-newest release, unannounced. Pin it, then upgrade on purpose.
+On 2026-12-24 Forge ran k3s `v1.36.3+k3s1` with Traefik 3.7.8 (v3, so the
+v2 → v3 move is behind us), CoreDNS 1.14.6, local-path-provisioner v0.0.36,
+metrics-server v0.9.0 and containerd 2.3.2. Newer since: `v1.36.8+k3s1` and
+`v1.37.4+k3s1` (2026-12-16), both with Traefik 3.8.1, CoreDNS 1.15.0,
+containerd 2.3.8. The risk was drift: a rerun of the installer took the
+newest release, unannounced.
 
 - [x] **Current version:** k3s `v1.36.3+k3s1` (see above).
-- [ ] **Pin it.** Add `K3S_VERSION=<current>` to `VERSIONS.env` and pass
-      `INSTALL_K3S_VERSION` in both installer calls in
-      `deploy/ansible-forge/forge-init.yml` (the first install and the
-      "re-run to enable Traefik" step), so a rerun can never jump versions.
-- [ ] **Add an upgrade action.** A `k3s-upgrade` action for
-      `35 - Forge - Maintenance` that re-runs the installer with
-      `INSTALL_K3S_VERSION=$K3S_VERSION`, then waits for the node, the mounts
-      and the pods (the checks the playbook already has).
+- [x] **Pin it.** In strata, like every other version: artifact `k3s`
+      (`config/forge/k3s.yaml`, image `rancher/k3s`), pinned in
+      `config/versions.yaml` under `artifacts` in the image tag form
+      (`v1.36.3-k3s1`; the workflows turn `-k3s` into `+k3s`). The
+      `.github/actions/k3s-version` action reads it (`strata deploy images`,
+      offline). `31 - Forge - Init` passes it to forge-init.yml, which uses it
+      in both installer calls and refuses to run without it. Check: `31` runs
+      clean (k3s is installed, so nothing changes).
+- [x] **Add an upgrade action.** `35 - Forge - Maintenance`, action
+      `k3s-upgrade`: re-runs the installer at the pinned release, then waits
+      for the node, the mounts and the pods, and fails unless k3s reports the
+      pin. Refuses a downgrade and a skipped minor; does nothing when Forge
+      already runs the pin. Check: run it now on `v1.36.3-k3s1` (no-op).
+      Ran 2026-12-26: no-op, node, mounts and pods all ready.
 - [ ] **Upgrade one minor at a time** (Kubernetes does not support skipping
-      minors): set `K3S_VERSION` to the latest patch of the next minor, run the
-      action, check, repeat until current. At each step:
-      - read the k3s release notes for that minor (bundled Traefik and
-        CoreDNS versions, removed flags);
-      - when the bundled Traefik changes major, check the `HelmChartConfig`
-        that forge-init writes for Traefik, and the `traefik.io` middlewares
-        the Forge charts use (forward auth);
-      - bump `alpine/kubectl` in `nextcloud-scan-cron` to the same minor.
+      minors): set the `k3s` pin in `config/versions.yaml` to the next step,
+      push, run `35` with `k3s-upgrade`, check, repeat until current:
+      - [x] `v1.36.3-k3s1` → `v1.36.8-k3s1` (patch). Ran 2026-12-26: Traefik
+            3.8.1, CoreDNS 1.15.0, containerd 2.3.8, local-path v0.0.38,
+            metrics-server v0.9.1; Firefly forward-auth and HTTPS checked.
+      - [x] `v1.36.8-k3s1` → `v1.37.4-k3s1`. Ran 2026-12-26: node, mounts
+            and pods ready; Firefly forward-auth and HTTPS checked.
+            Notes read 2026-12-26:
+            - Kubernetes 1.37 "urgent" notes: SELinuxMount GA (Ubuntu runs
+              no SELinux), `scheduling.k8s.io/v1alpha2` dropped, user
+              namespace ID ranges (`hostUsers: false`), kubelet cAdvisor
+              flags: none used here. Forge charts use only GA APIs plus
+              `traefik.io/v1alpha1` and `cert-manager.io/v1`.
+            - k3s 1.37: bundles the Gateway API CRDs (new, unused); Traefik
+              chart 40.1 → 42.4.1, image stays 3.8.1. Chart breaking changes
+              (log keys, `providers.file.content`, Traefik Hub, k8s ≥ 1.30)
+              do not touch our HelmChartConfig, whose only value,
+              `providers.kubernetesIngress.allowExternalNameServices`, still
+              exists in 42.4.1.
+            - Check after: Firefly forward-auth (needs that value), one
+              other app over HTTPS.
+      - [ ] Then `alpine/kubectl` in `nextcloud-scan-cron` 1.36.8 → 1.37.x
+            (deploy `33`). 1.36.8 keeps working against 1.37 (kubectl
+            supports one minor either side); confirm the tag on Docker Hub
+            first (not reachable from the dev box).
+      At each step: when the bundled Traefik changes major, check the
+      `HelmChartConfig` that forge-init writes for Traefik, and the
+      `traefik.io` middlewares the Forge charts use (forward auth).
 
 ### cert-manager
 
-- [ ] `v1.16.2` → `v1.21.4` (Forge chart `cert-manager`). v1.21 removes the
-      tokenrequest RBAC and renames the metrics port in the chart values:
-      review the chart's `values.yaml` diff first. Check: every Forge
-      certificate stays `Ready` (`kubectl get certificate -A`).
-- [ ] `v1.21.4` → `v1.22.0`. v1.22 makes ECDSA P-384 the default curve and
-      validates more strictly. Confirm the chart version in the registry first
-      (marked `unverified`).
+cert-manager's upgrade guide: one minor at a time, the latest patch of each,
+reading each step's upgrade notes. Forge uses one Let's Encrypt
+ClusterIssuer (HTTP-01 through Traefik), certificates from the Ingress
+annotation, default RSA 2048 keys, and sets only `crds.enabled: true`
+(Helm upgrades the CRDs with the chart). Notes read 2026-12-26: no step
+needs a change here.
+
+Each step: set the `cert-manager` pin in `config/versions.yaml` and
+`chart_version` in `config/forge/modules/cert-manager.yaml`, push, deploy
+`33`, then `36 - Forge - Operations` → `certificates` (fails unless every
+ClusterIssuer and Certificate is `Ready`). Apps keep their certificates
+while cert-manager upgrades.
+
+- [x] **Baseline:** `36` → `certificates` on `v1.16.2`. Ran 2026-12-26:
+      both ClusterIssuers and all 13 Certificates `Ready`.
+- [x] `v1.16.2` → `v1.17.4`: SHA-384/512 for RSA 3072/4096 keys, log
+      wording, `ValidateCAA` gate deprecated. Nothing for us. Deployed with
+      `33` 2026-12-26; `certificates` all `Ready`, nothing re-issued.
+- [x] `v1.17.4` → `v1.18.6`: `privateKey.rotationPolicy` default becomes
+      `Always` (a new key at each renewal, from the next renewal on), and
+      `revisionHistoryLimit` defaults to 1. Fine with Let's Encrypt.
+      Deployed with `33` 2026-12-26; `certificates` all `Ready`, nothing
+      re-issued, nothing in flight.
+- [x] `v1.18.6` → `v1.19.6`: ACME metric label `path` → `action`;
+      `cert-manager-edit` no longer creates Orders/Challenges (security
+      fix). No dashboards, no hand-made Orders. Never `v1.19.0` (re-issue
+      bug). Deployed with `33` 2026-12-26; `certificates` all `Ready`,
+      nothing re-issued, nothing in flight.
+- [x] `v1.19.6` → `v1.20.5`: same RBAC fix. Nothing for us. Deployed with
+      `33` 2026-12-26; `certificates` all `Ready`, nothing re-issued,
+      nothing in flight.
+- [x] `v1.20.5` → `v1.21.4`: no default `serviceaccounts/token` Role for the
+      controller (only Vault/Route53 auth needs it); metrics port renamed in
+      the chart values. We set neither. Deployed with `33` 2026-12-26;
+      `certificates` all `Ready`, nothing re-issued, nothing in flight.
+- [ ] **First renewal on v1.21.4.** `docs-tls` renews on 2026-12-27 and
+      `status-tls` on 2026-12-29, the first with a new private key (the
+      v1.18 default). On 2026-12-28 run `36` → `certificates`: `docs-tls`
+      `Ready` with a new expiry (late March 2027), nothing in flight. Again
+      after 2026-12-29 for `status-tls`.
+- [ ] **Later:** `v1.21.4` → `v1.22.x`. Default ECDSA curve P-384, ECDSA keys
+      drop `key encipherment`, stricter validation; our RSA certificates are
+      unaffected. `v1.22.0` is from 2026-12-17: wait for a patch release.
 
 ### Ubuntu 24.04 (both servers)
 
@@ -229,35 +326,68 @@ newest release, unannounced. Pin it, then upgrade on purpose.
 Each item is its own project: a branch, a fresh backup, a quiet moment, and
 time to restore if it goes wrong. All are **One-way**.
 
-- [ ] **Homarr** chart `8.29.0` → `8.47.1` (Homarr v2.17.1). Lowest risk of
-      this phase; review the chart `values.yaml` diff.
-- [ ] **Gatus** chart `1.0.0` → `1.5.0` (Gatus v5.34.0). Confirm the chart
-      in the `twin` index first (marked `unverified`). The build warns that
-      `persistence.storageClassName`, `ingress.ingressClassName` and
-      `config.*` are not in the chart's values: check they still take effect.
-- [ ] **Nextcloud** chart `9.2.6` → `9.4.7` (Nextcloud 34.0.3 → 35.0.4).
-      One major, which Nextcloud allows. PostgreSQL 16 is supported (14–18).
-      Disable third-party apps that do not support 35 first. Check: sign in
-      through SSO, the Haven / Media / Books external storages, the
-      `files:scan` cron. The build warns that `ingress.className/hosts/tls`
-      and `persistence.storageClass` are not chart values: check them here.
-- [ ] **Jellyfin** chart `3.2.0` → `3.7.0` (Jellyfin 10.11.11 → 12.4). No
+- [ ] **First: merge `pin` into `main`** (PR). It holds Phases 1–3
+      (Authentik, k3s, cert-manager). Each migration below then starts from
+      a clean `main` on its own branch, so a rollback never mixes with the
+      system work.
+
+Targets re-checked 2026-12-26 (all still the latest, except where noted).
+Order, lowest risk first:
+
+- [ ] **1. Homarr** chart `8.29.0` → `8.47.1` (Homarr v2.17.1). Lowest risk
+      of this phase; review the chart `values.yaml` diff.
+- [ ] **2. WUD** (Hearth) `fmartinou/whats-up-docker:6.6.1` →
+      `getwud/wud:9.11.0`. The project was renamed: change the wud module's
+      `image` (a pin can only move the tag), then pin it. Label-defined exec
+      hooks are blocked by default now.
+- [ ] **3. Gatus** chart `1.0.0` → `1.5.0` (Gatus v5.34.0). The chart
+      (2026-02-10) is still the newest but lags the app (v5.38.0). Confirm
+      the chart in the `twin` index first (marked `unverified`). The build
+      warns that `persistence.storageClassName`, `ingress.ingressClassName`
+      and `config.storage/ui/security/alerting` are not in the chart's
+      values: check they still take effect.
+- [ ] **4. Nextcloud** 34.0.3 → 35.0.4, in two steps. Nextcloud wants the
+      newest point release of the current major before the next major.
+      Disable third-party apps that do not support 35 first. Check after
+      each step: sign in through SSO, the Haven / Media / Books external
+      storages, the `files:scan` cron. The build warns that
+      `ingress.className/hosts/tls` and `persistence.storageClass` are not
+      chart values: check them here.
+      - [ ] 34.0.3 → 34.0.7: `image.tag: 34.0.7` on chart `9.2.6` (no chart
+            ships 34.0.7; the newest 34 chart, `9.3.0`, ships 34.0.4).
+      - [ ] chart `9.2.6` → `9.4.7` (35.0.4), dropping the `image.tag`
+            override. PostgreSQL 16 is supported (14–18).
+- [ ] **5. Jellyfin** chart `3.2.0` → `3.7.0` (Jellyfin 10.11.11 → 12.4). No
       rollback without a full restore. Remove third-party repository plugins
-      first, and **check that the SSO plugin (K0lin/jellyfin-plugin-sso)
-      supports 12.x** — sign-in depends on it.
-- [ ] **Immich** chart `0.13.1` → `0.14.0` (Immich v3.2.2 → v4.0.1). The
-      biggest one; follow https://immich.app/blog/v4-migration:
+      first.
+      - [ ] **Replace the SSO plugin with the server.** K0lin's SSO plugin
+            v5.1.x targets Jellyfin 12.0 (installed: v5.0.0.0, targetAbi
+            10.11.11). The `install-sso-plugin` initContainer in
+            `config/forge/modules/jellyfin.yaml` skips the install whenever
+            `/config/plugins/SSO-Auth` exists, so after the upgrade the old
+            plugin would stay and sign-in would likely break. Make it compare
+            versions (or pin the plugin release) and replace an older one.
+      - [ ] Read the Jellyfin 12.0 release notes (10.11 → 12 is a big jump).
+- [ ] **6. Immich** chart `0.13.1` → `0.14.0` (Immich v3.2.2 → v4.0.1). The
+      biggest one; follow https://immich.app/blog/v4-migration (not yet
+      read: it did not load from the dev box; read it in a browser).
+      - [ ] **Yuvomi first.** Yuvomi calls Immich's API
+            (`YUVOMI_IMMICH_API_KEY`). v4 removes `asset.replace` from API
+            keys, removes `deviceId` / `deviceAssetId`, drops albums and
+            facets from search responses, and rejects cross-origin requests
+            that use the session cookie. Confirm Yuvomi works with v4.
+      - [ ] From the guide: whether the last v3 (v3.4.3) is required first,
+            the database steps, Redis vs Valkey, and anything for the chart.
       - [ ] `immich-postgres` → `ghcr.io/immich-app/postgres:19-vectorchord1.5.0-upgrade`,
             deploy, then the same tag without `-upgrade`;
       - [ ] `IMMICH_VERSION=v4` and a `/cache` mount;
       - [ ] Redis → `valkey/valkey:9` (what v4 ships);
       - [ ] drop the ML URLs from the module: the chart sets them now.
-- [ ] **WUD** `fmartinou/whats-up-docker:6.6.1` → `getwud/wud:9.11.0`. The
-      project was renamed: change the wud module's `image` (a pin can only
-      move the tag), then pin it. Label-defined exec hooks are blocked by
-      default now.
-- [ ] **Later, own tasks:** Nextcloud PostgreSQL 16 → 18, Firefly PostgreSQL
-      16 → newer (Firefly's supported range not confirmed), Redis 7 → 8.
+- [ ] **Later, own tasks:** PostgreSQL for Nextcloud and Firefly, and Redis
+      for Nextcloud. Rule: each service runs the image and major its own
+      project ships. Check what Nextcloud's and Firefly's official
+      compose files / charts ship, then match it (newest minor of that
+      major).
 
 ---
 
@@ -274,6 +404,179 @@ time to restore if it goes wrong. All are **One-way**.
 - [ ] **ansible-core** — `ANSIBLE_CORE_VERSION`; read the porting guide
       (2.22 made broken conditionals errors; 2.24 stops injecting `ansible_*`
       facts).
+
+---
+
+## Phase 6 — Security hardening
+
+From a security review of the repo on 2026-12-25 (the live servers, GitHub
+settings and Authentik's database were not checked). The base is sound: SSH
+only from the private network or a per-run CI rule, deny-by-default
+firewalls, MFA in Authentik, Vaultwarden sign-ups off, encrypted Borg
+backups. These steps limit what one compromised app or server can reach.
+Each is its own branch, like any update. Start with 6.1, 6.2 and 6.4.
+
+### 6.1 Backups a compromised server cannot delete
+
+Each server holds a full-access Borg key and runs `borg prune` / `compact`
+itself (`deploy/ansible-*/templates/backup.sh.j2`), so an intruder or
+ransomware on Hearth or Forge can wipe its own backup history.
+
+- [ ] Restrict each server's Borg key on the Storage Box to append-only.
+- [ ] Move `prune` / `compact` out of the nightly script into a job with
+      its own key (for example the `25` / `35` Maintenance workflows).
+- [ ] Turn on Storage Box snapshots; the Borg key cannot delete them.
+- [ ] A second copy outside Hetzner: today one Hetzner account or token
+      reaches both the servers and their backups.
+- [ ] Monthly `borg check --verify-data`; a test restore of Authentik to a
+      scratch server once a quarter.
+
+### 6.2 Forge: kubeconfig readable by every user
+
+- [ ] `--write-kubeconfig-mode=644` in both k3s installer calls in
+      `deploy/ansible-forge/forge-init.yml` lets any local process read the
+      kubeconfig and act as cluster-admin. Set `600` (or `640` with a
+      dedicated group) and `chmod` the existing
+      `/etc/rancher/k3s/k3s.yaml`. Do it with the k3s pin (Phase 3).
+- [ ] With the same change: `--secrets-encryption` (Secrets encrypted at
+      rest) and `--protect-kernel-defaults`. Check the k3s docs for the
+      sysctls that `protect-kernel-defaults` expects first.
+
+### 6.3 Docker socket on Hearth
+
+Access to `/var/run/docker.sock` is root on Hearth.
+
+- [ ] WUD (internet-facing) mounts the socket directly. Put a read-only
+      `tecnativa/docker-socket-proxy` in front of it (containers and images,
+      no exec, no POST). Do it with the move to `getwud/wud` (Phase 4).
+- [ ] Portainer needs full access: keep it, but take it off the internet
+      (6.4).
+
+### 6.4 Admin consoles off the public internet
+
+Public today: Portainer, WUD, pgAdmin, Vaultwarden `/admin`, the Authentik
+admin interface.
+
+- [ ] Vaultwarden: block `/admin` in the Caddyfile (`respond 404`), or
+      remove `ADMIN_TOKEN` until it is needed.
+- [ ] Portainer, WUD (Caddy) and pgAdmin (Traefik): an Authentik
+      forward-auth for `admins` or an IP allow-list in front of their own
+      login.
+- [ ] Better: reach admin tools only over Tailscale / Headscale (see
+      `docs/future.md`), and close their public hostnames.
+
+### 6.5 Security headers
+
+Neither Caddy (`services/hearth/caddy/Caddyfile`) nor Traefik sets any.
+
+- [ ] A Caddy snippet imported by every site: `Strict-Transport-Security`,
+      `X-Content-Type-Options: nosniff`, `Referrer-Policy`, and
+      `X-Frame-Options` / `frame-ancestors` where the app allows it.
+- [ ] A Traefik `headers` middleware with the same, added per ingress.
+      One app at a time: Nextcloud, Jellyfin and FoundryVTT have their own
+      framing and CSP needs. Check each with securityheaders.com.
+
+### 6.6 Forge: contain one compromised pod
+
+Today any pod can reach every PostgreSQL (Nextcloud, Firefly, Immich).
+
+- [ ] NetworkPolicies (k3s enforces them out of the box): default-deny
+      ingress per namespace, then allow Traefik → app and app → its own
+      database / Redis. One namespace at a time, checking the app after each.
+- [ ] Pod Security Admission labels per namespace: `enforce: baseline`
+      (`restricted` where it fits), `warn: restricted` to see what is left.
+- [ ] Where the chart allows: `runAsNonRoot`, `allowPrivilegeEscalation:
+      false`, `capabilities.drop: [ALL]`.
+- [ ] `readOnly: true` on `hostPath` media mounts the app only reads
+      (Jellyfin, Kavita, Grimoire).
+
+### 6.7 Detection and alerts
+
+- [ ] fail2ban is installed but guards only SSH, which is closed to the
+      internet. Point it (or CrowdSec) at the Caddy and Authentik logs.
+- [ ] Authentik: check that a reputation policy is bound to the
+      authentication flow.
+- [ ] Authentik notification rules (email, later ntfy): bursts of failed
+      logins, admin sign-ins, new MFA devices, new users.
+- [ ] Authentik: require WebAuthn / passkeys (not TOTP) for `admins`.
+- [ ] After 2026.11 (Phase 2): review the members of the authentik
+      Read-only role, who can then open the Admin interface.
+
+### 6.8 Supply chain and CI
+
+- [ ] Pin GitHub Actions to commit SHAs (`actions/checkout@<sha> # v6`);
+      Dependabot keeps SHA pins current.
+- [ ] Pin images by digest (`tag@sha256:…`) so a re-pushed tag cannot
+      change what runs. Renovate with a regex manager for the strata YAML
+      (see `.github/dependabot.yml`) would keep tags and digests current.
+- [ ] The k3s installer runs as `curl get.k3s.io | sh`: pin it with the k3s
+      version (Phase 3) and verify the script's checksum.
+- [ ] GitHub: the `production` environment requires your approval and
+      deploys only from protected branches.
+- [ ] Hetzner: the API token in GitHub is scoped to the haven project only.
+
+### 6.9 Small items
+
+- [ ] Firewalls (`config/*/firewall.yaml`): drop the outbound FTP `20/21`
+      and GPG keyserver `11371` rules; apt uses HTTP(S). Deploy with
+      `10 - Infra` (the plan should change only the firewall rules).
+- [ ] Ubuntu Pro Livepatch (free for personal use, up to 5 machines):
+      kernel fixes without waiting for the monthly reboot.
+- [ ] DMARC: move from `p=none` to `quarantine`, then `reject`, once the
+      reports are clean (`docs/services/infomaniak.md`).
+
+---
+
+## Phase 7 — Maintenance and operations workflows
+
+Four workflows today (2026-12-26):
+
+| Workflow | Kind | How | Actions |
+|---|---|---|---|
+| `25 - Hearth - Maintenance` | routine | Ansible playbook | check, upgrade, upgrade-reboot |
+| `26 - Hearth - Operations` | on demand | shell over SSH | postgres-reindex, authentik-version-history, authentik-version-history-fix |
+| `35 - Forge - Maintenance` | routine | Ansible playbook | check, upgrade, upgrade-reboot, k3s-upgrade |
+| `36 - Forge - Operations` | on demand | shell over SSH | nextcloud-files-scan / -cleanup / -scan-and-cleanup, helm-uninstall, postgres-reindex |
+
+**Decision: keep them separate** (maintenance and operations, per server).
+Maintenance is the same routine on both servers, safe to repeat and the
+thing to schedule; operations are app-specific, some destructive, and grow
+one action at a time. Merged, one dropdown would mix a monthly check with
+`helm-uninstall`, and every action's inputs (`confirm`, `release`,
+`namespace`) would show for all. Merging Hearth and Forge into one workflow
+with a `server` input saves files but adds a way to hit the wrong server;
+the playbooks differ (Docker vs k3s) anyway. Fix the gaps instead:
+
+- [ ] **One lock per server.** `36 - Forge - Operations` has no
+      `concurrency` group and no `timeout-minutes`: it can run during a Forge
+      reboot or `k3s-upgrade`. Give it `group: forge-maintenance` and a
+      timeout, as `26` already does with `hearth-maintenance`.
+- [ ] **Retire the one-off.** Remove `authentik-version-history-fix` from
+      `26` (its guard makes it a no-op now; authentik runs 2026.11.1). Keep
+      the read-only `authentik-version-history`. Note it in `docs/history.md`.
+- [ ] **One confirm rule.** Destructive actions need `confirm` = the action
+      name (today: `FIX`, `UNINSTALL`). Say in each input's description
+      which actions read it.
+- [ ] **Job summary.** Write the report (pending updates and how many are
+      security, reboot pending and why, disk, versions, containers/pods not
+      ready) to `$GITHUB_STEP_SUMMARY` as well as the log, so a run can be
+      read on its summary page without scrolling the log.
+- [ ] **Hearth versions in `check`.** Like Forge's k3s report: Docker
+      Engine, containerd, Compose plugin, and each container's image tag.
+- [ ] **Scheduled `check`.** Weekly, both maintenance workflows, report
+      only. Schedules run on `main`, which every workflow blocks: allow
+      `main` for `check` on a `schedule` event only. A failed check (node not
+      Ready, unhealthy container) then shows as a failed run and its email.
+      Afterwards "Keep it current" says: read the weekly check, run
+      `upgrade-reboot` when a reboot is pending.
+- [ ] **Shared steps.** All 12 server workflows repeat the branch guard,
+      the SSH key write/remove and the SSH rule open/close. Move the branch
+      guard into a composite action (`.github/actions/branch-guard`) and
+      the key write/remove into `hetzner-ssh-open` / `hetzner-ssh-close`.
+      Then the four workflows are only their actions.
+- [ ] **Naming.** Same step names in all four ("Block run from main
+      branch", not "Block deployment ..." in `36`); headers list every
+      action the same way.
 
 ---
 

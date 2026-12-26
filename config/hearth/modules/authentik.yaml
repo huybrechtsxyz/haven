@@ -35,24 +35,12 @@ spec:
         timeout: 5s
         retries: 5
 
-    - name: redis
-      image: docker.io/library/redis:7-alpine
-      restart: unless-stopped
-      healthcheck:
-        name: redis-ping
-        type: command
-        command: ["redis-cli", "ping"]
-        interval: 30s
-        timeout: 3s
-        retries: 5
-
     - name: server
-      image: ghcr.io/goauthentik/server:2026.5.2
+      image: ghcr.io/goauthentik/server:2026.11.1
       restart: unless-stopped
       command: ["server"]
       depends_on:
         - db
-        - redis
       healthcheck:
         name: authentik-ready
         type: command
@@ -63,8 +51,10 @@ spec:
       environment:
         - key: AUTHENTIK_HOST
           value: https://auth.huybrechts.xyz
-        - key: AUTHENTIK_REDIS__HOST
-          value: authentik-redis
+        # Base URL system setting (2026.8+). Required from 2026.11: without
+        # it authentik does not start. Scheme and host only.
+        - key: AUTHENTIK_WEB__BASE_URL
+          value: https://auth.huybrechts.xyz
         - key: AUTHENTIK_POSTGRESQL__HOST
           value: authentik-db
         - key: AUTHENTIK_POSTGRESQL__USER
@@ -93,6 +83,9 @@ spec:
         # - key: AUTHENTIK_EMAIL__FROM
         #   value: authentik@huybrechts.xyz
       mounts:
+        # Since 2025.12 authentik stores files under /data/media. The image
+        # links /data/media to /media (checked up to 2026.11.1), so this
+        # mount still holds them: no move needed.
         - name: media
           type: bind
           source_path: /opt/haven/var/data/authentik/media
@@ -107,17 +100,18 @@ spec:
           target_path: /blueprints/custom
 
     - name: worker
-      image: ghcr.io/goauthentik/server:2026.5.2
+      image: ghcr.io/goauthentik/server:2026.11.1
       restart: unless-stopped
       command: ["worker"]
       depends_on:
         - db
-        - redis
       environment:
         - key: AUTHENTIK_HOST
           value: https://auth.huybrechts.xyz
-        - key: AUTHENTIK_REDIS__HOST
-          value: authentik-redis
+        # Base URL system setting (2026.8+). Required from 2026.11: without
+        # it authentik does not start. Scheme and host only.
+        - key: AUTHENTIK_WEB__BASE_URL
+          value: https://auth.huybrechts.xyz
         - key: AUTHENTIK_POSTGRESQL__HOST
           value: authentik-db
         - key: AUTHENTIK_POSTGRESQL__USER
@@ -130,6 +124,9 @@ spec:
           value: "${secret:AUTHENTIK_SECRET_KEY}"
         # SMTP - enable after Infomaniak migration (same block as `server` above)
       mounts:
+        # Since 2025.12 authentik stores files under /data/media. The image
+        # links /data/media to /media (checked up to 2026.11.1), so this
+        # mount still holds them: no move needed.
         - name: media
           type: bind
           source_path: /opt/haven/var/data/authentik/media

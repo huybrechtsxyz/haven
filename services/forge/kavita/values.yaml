@@ -2,11 +2,11 @@
 # config/forge/modules/kavita.yaml).
 image:
   # LinuxServer.io's actively-maintained Kavita image (PUID/PGID/TZ
-  # convention). Pinned 2026-09-27 against
-  # https://github.com/linuxserver/docker-kavita/pkgs/container/kavita
-  # (multi-arch tag, published 5 days prior) — re-verify there before bumping.
+  # convention). Tags are v<kavita version>-ls<build>, as the releases of
+  # https://github.com/linuxserver/docker-kavita. Pinned 2026-12-25 to
+  # Kavita 0.9.2; keep in step with config/forge/modules/kavita.yaml.
   repository: lscr.io/linuxserver/kavita
-  tag: v0.9.1.4-ls125
+  tag: v0.9.2-ls137
 
 env:
   PUID: "1000"

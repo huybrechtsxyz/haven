@@ -278,10 +278,41 @@
           up -d --remove-orphans
       register: compose_up
       changed_when: true
+      # `up` fails as soon as a service it waits for (depends_on
+      # service_healthy, e.g. WUD on authentik-server) reports unhealthy,
+      # which also happens while an upgrade migrates its database. Do not
+      # stop here: retry below, then go on to the container logs and the
+      # final container gate, which fails the deploy if a container is not
+      # running and healthy. Stopping here hid the logs (2026-12-25,
+      # Authentik 2026.8.7).
+      failed_when: false
 
     - name: Show compose up output
       ansible.builtin.debug:
-        var: compose_up.stdout_lines
+        var: compose_up.stderr_lines
+
+    - name: Retry up -d while a dependency settles (only when the first up failed)
+      ansible.builtin.command:
+        cmd: >
+          docker compose
+          --project-name haven
+          -f {{ haven_install_path }}/etc/docker-compose.yml
+          --env-file {{ haven_install_path }}/etc/.env
+          up -d --remove-orphans
+      register: compose_up_retry
+      until: compose_up_retry.rc == 0
+      retries: 3
+      delay: 60
+      changed_when: true
+      failed_when: false
+      when: compose_up.rc != 0
+
+    - name: Warn when up -d did not succeed (the container gate decides)
+      ansible.builtin.debug:
+        msg:
+          - "WARNING: docker compose up -d failed {{ 'and every retry failed' if (compose_up_retry.rc | default(1)) != 0 else 'once; the retry succeeded' }}."
+          - "{{ (compose_up_retry.stderr_lines | default(compose_up.stderr_lines)) | default([]) }}"
+      when: compose_up.rc != 0
 
     - name: Show deployed docker-compose.yml
       ansible.builtin.shell:

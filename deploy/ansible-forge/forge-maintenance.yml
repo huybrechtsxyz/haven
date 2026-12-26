@@ -23,8 +23,17 @@
 #                   exists, and wait for k3s, the node, the Storage Box mounts
 #                   and the pods again. A reboot takes every Forge app down
 #                   for a few minutes.
+#   k3s-upgrade     Move k3s to k3s_version (the pin in config/versions.yaml,
+#                   artifact k3s, in the installer's form v1.36.3+k3s1): re-run
+#                   get.k3s.io with INSTALL_K3S_VERSION and the same exec args
+#                   as forge-init.yml, then wait for the node, the Storage Box
+#                   mounts and the pods. Refuses a downgrade and a skipped
+#                   minor (Kubernetes supports one minor at a time); does
+#                   nothing when Forge already runs k3s_version. No apt
+#                   upgrade, no reboot. Apps are briefly unreachable while k3s
+#                   restarts.
 #
-# k3s itself is not an apt package: upgrading it is not part of this play.
+# k3s is not an apt package: only k3s-upgrade changes it.
 # The pods come back after a reboot on their own (k3s is enabled, the CIFS
 # shares are in fstab with _netdev); this play only checks that they did.
 #
@@ -33,6 +42,7 @@
 #     -i <forge_public_ip>, \
 #     --private-key ~/.ssh/haven_ed25519 \
 #     -e maintenance_action=check
+#   (k3s-upgrade also needs -e k3s_version=v1.37.4+k3s1)
 # =============================================================================
 
 - name: Forge — maintenance (updates and reboot)
@@ -63,9 +73,20 @@
     - name: Check the requested action
       ansible.builtin.assert:
         that:
-          - maintenance_action in ['check', 'upgrade', 'upgrade-reboot']
-        fail_msg: "maintenance_action must be check, upgrade or upgrade-reboot (got '{{ maintenance_action }}')."
+          - maintenance_action in ['check', 'upgrade', 'upgrade-reboot', 'k3s-upgrade']
+        fail_msg: "maintenance_action must be check, upgrade, upgrade-reboot or k3s-upgrade (got '{{ maintenance_action }}')."
         quiet: true
+
+    - name: Check the k3s version to upgrade to
+      ansible.builtin.assert:
+        that:
+          - k3s_version is defined
+          - k3s_version is match('^v[0-9]+\.[0-9]+\.[0-9]+\+k3s[0-9]+$')
+        fail_msg: >-
+          k3s-upgrade needs k3s_version, the pinned release in the installer's
+          form, e.g. v1.37.4+k3s1 (got '{{ k3s_version | default('') }}').
+        quiet: true
+      when: maintenance_action == 'k3s-upgrade'
 
     # =========================================================================
     # Report — what is pending
@@ -157,25 +178,93 @@
         msg: "{{ cluster_versions.stdout_lines + (cluster_versions.stderr_lines | default([])) }}"
 
     # =========================================================================
-    # Upgrade
+    # k3s upgrade — k3s-upgrade only
+    # =========================================================================
+
+    - name: Read the running k3s release
+      ansible.builtin.shell: |
+        set -o pipefail
+        k3s --version | head -n 1 | awk '{print $3}'
+      args:
+        executable: /bin/bash
+      register: k3s_running
+      changed_when: false
+      when: maintenance_action == 'k3s-upgrade'
+
+    # Releases look like v1.36.3+k3s1: compare (minor, patch, k3s build).
+    # '+k3s' becomes '.' first, else the 3 in "k3s" counts as a number.
+    - name: Work out the k3s upgrade step
+      ansible.builtin.set_fact:
+        k3s_from: "{{ k3s_running.stdout | trim }}"
+        k3s_from_parts: "{{ (k3s_running.stdout | trim | regex_replace('\\+k3s', '.') | regex_findall('[0-9]+') | map('int') | list) }}"
+        k3s_to_parts: "{{ (k3s_version | regex_replace('\\+k3s', '.') | regex_findall('[0-9]+') | map('int') | list) }}"
+      when: maintenance_action == 'k3s-upgrade'
+
+    - name: Report — k3s upgrade step
+      ansible.builtin.debug:
+        msg: "k3s {{ k3s_from }} -> {{ k3s_version }}{{ ' (already running: nothing to do)' if k3s_from == k3s_version else '' }}"
+      when: maintenance_action == 'k3s-upgrade'
+
+    - name: Refuse a k3s downgrade or a skipped minor
+      ansible.builtin.assert:
+        that:
+          - k3s_from_parts | length == 4
+          - k3s_to_parts[0] == k3s_from_parts[0]
+          - (k3s_to_parts[1] - k3s_from_parts[1]) in [0, 1]
+          - k3s_to_parts[1:] >= k3s_from_parts[1:]
+        fail_msg: >-
+          k3s {{ k3s_from }} -> {{ k3s_version }} is not allowed: only a newer
+          patch of the same minor, or the next minor (Kubernetes does not
+          support skipping minors or downgrading). Pin the latest patch of the
+          next minor in config/versions.yaml (artifact k3s) and run again.
+        quiet: true
+      when: maintenance_action == 'k3s-upgrade'
+
+    # Same exec args as forge-init.yml: the installer rewrites the systemd
+    # unit with them, then restarts k3s. Running pods keep running across the
+    # restart; the checks below wait for the node and the pods.
+    - name: Upgrade k3s
+      ansible.builtin.shell:
+        cmd: curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="{{ k3s_version }}" INSTALL_K3S_EXEC="server --write-kubeconfig-mode=644" sh -
+        executable: /bin/bash
+      register: k3s_upgrade
+      when:
+        - maintenance_action == 'k3s-upgrade'
+        - k3s_from != k3s_version
+
+    - name: Report — k3s installer output
+      ansible.builtin.debug:
+        msg: "{{ k3s_upgrade.stdout_lines + (k3s_upgrade.stderr_lines | default([])) }}"
+      when: k3s_upgrade is changed
+
+    # After the restart k3s's helm-controller rolls out the bundled charts
+    # (Traefik, CoreDNS, metrics-server) at their new versions. Give it a
+    # minute, so the pod check below sees those rollouts, not the old pods.
+    - name: Let k3s roll out its bundled components
+      ansible.builtin.pause:
+        seconds: 60
+      when: k3s_upgrade is changed
+
+    # =========================================================================
+    # Upgrade — OS packages (upgrade, upgrade-reboot)
     # =========================================================================
 
     - name: Install pending updates
       ansible.builtin.apt:
         upgrade: safe
       register: apt_upgrade
-      when: maintenance_action != 'check'
+      when: maintenance_action in ['upgrade', 'upgrade-reboot']
 
     - name: Remove unused packages
       ansible.builtin.apt:
         autoremove: true
-      when: maintenance_action != 'check'
+      when: maintenance_action in ['upgrade', 'upgrade-reboot']
 
     - name: Check whether the upgrade asks for a reboot
       ansible.builtin.stat:
         path: /var/run/reboot-required
       register: reboot_flag_after
-      when: maintenance_action != 'check'
+      when: maintenance_action in ['upgrade', 'upgrade-reboot']
 
     # =========================================================================
     # Reboot — only when asked for and only when Ubuntu says it is needed
@@ -322,7 +411,7 @@
       ansible.builtin.command: uname -r
       register: kernel_after
       changed_when: false
-      when: maintenance_action != 'check'
+      when: maintenance_action in ['upgrade', 'upgrade-reboot']
 
     - name: Report — after maintenance
       ansible.builtin.debug:
@@ -331,4 +420,37 @@
           - "Updates installed: {{ 'yes' if (apt_upgrade is changed) else 'no' }}"
           - "Rebooted: {{ 'yes' if (forge_reboot.rebooted | default(false)) else 'no' }}"
           - "Reboot still pending: {{ 'yes' if ((reboot_flag_after.stat.exists | default(false)) and not (forge_reboot.rebooted | default(false))) else 'no' }}"
-      when: maintenance_action != 'check'
+      when: maintenance_action in ['upgrade', 'upgrade-reboot']
+
+    # =========================================================================
+    # k3s upgrade — confirm the new release and show the bundled components
+    # =========================================================================
+
+    - name: Read the k3s and bundled component versions after the upgrade
+      ansible.builtin.shell: |
+        echo "k3s binary: $(k3s --version 2>&1 | head -n 1)"
+        echo "--- node (kubelet, OS, kernel, container runtime)"
+        kubectl get nodes --no-headers \
+          -o custom-columns='NAME:.metadata.name,KUBELET:.status.nodeInfo.kubeletVersion,OS:.status.nodeInfo.osImage,KERNEL:.status.nodeInfo.kernelVersion,RUNTIME:.status.nodeInfo.containerRuntimeVersion'
+        echo "--- kube-system deployments (bundled components)"
+        kubectl get deployments -n kube-system --no-headers \
+          -o custom-columns='NAME:.metadata.name,IMAGE:.spec.template.spec.containers[*].image'
+      args:
+        executable: /bin/bash
+      register: cluster_versions_after
+      changed_when: false
+      failed_when: false
+      when: maintenance_action == 'k3s-upgrade'
+
+    - name: Report — k3s and bundled component versions after the upgrade
+      ansible.builtin.debug:
+        msg: "{{ cluster_versions_after.stdout_lines + (cluster_versions_after.stderr_lines | default([])) }}"
+      when: maintenance_action == 'k3s-upgrade'
+
+    - name: Fail if k3s does not run the pinned release
+      ansible.builtin.assert:
+        that:
+          - "('k3s version ' ~ k3s_version ~ ' ') in (cluster_versions_after.stdout ~ ' ')"
+        fail_msg: "k3s does not report {{ k3s_version }} — see the versions above."
+        quiet: true
+      when: maintenance_action == 'k3s-upgrade'

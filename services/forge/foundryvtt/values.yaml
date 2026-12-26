@@ -5,11 +5,15 @@ image:
   # the Foundry software itself (EULA doesn't allow redistribution) — it
   # downloads your licensed copy at container startup using
   # FOUNDRY_USERNAME/FOUNDRY_PASSWORD (or a presigned FOUNDRY_RELEASE_URL).
-  # Track the major version only, per upstream's own recommendation — this
-  # gets the newest release compatible with saved data without an
-  # inadvertent major-version jump.
+  # The image pins the Foundry build it downloads (FOUNDRY_VERSION), so this
+  # tag is the Foundry version. Upstream recommends the major tag (`14`), but
+  # Forge never re-pulls a tag it already has (IfNotPresent): `14` stays on
+  # the build of the first install. Pin an exact tag (no `v` prefix, unlike
+  # the GitHub releases) and keep it in step with
+  # config/forge/modules/foundryvtt.yaml. Never cross a major (15) without
+  # reading Foundry's migration notes: worlds migrate one way.
   repository: ghcr.io/felddy/foundryvtt
-  tag: "14"
+  tag: "14.371.2"
 
 env:
   # External hostname used in invite/join links and A/V — must match

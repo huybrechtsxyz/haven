@@ -24,12 +24,17 @@
 # Install collections first (once):
 #   ansible-galaxy collection install -r requirements.yml -p ./collections
 #
+# Every run needs -e k3s_version=<release>: the k3s pin from
+# config/versions.yaml (artifact k3s) in the installer's form, e.g.
+# v1.36.3+k3s1 (`strata deploy images haven_deploy_prd` shows v1.36.3-k3s1).
+#
 # Run (two-step for BorgBackup):
 #
 #   Step 1 - full init, borg key generation only (no borg repo init):
 #     ansible-playbook forge-init.yml \
 #       --private-key ~/.ssh/haven_ed25519 \
-#       -e forge_host=<public_ip>
+#       -e forge_host=<public_ip> \
+#       -e k3s_version=<v1.36.3+k3s1>
 #
 #   Step 2 - after authorising the borg key on the haven-backup Storage Box
 #   sub-account in Hetzner Robot:
@@ -134,6 +139,21 @@
     # k3s — single-node server
     # =========================================================================
 
+    # k3s_version is the release pinned in config/versions.yaml (artifact k3s),
+    # passed by 31 - Forge - Init in the installer's form (v1.36.3+k3s1).
+    # Without it get.k3s.io installs whatever is newest on its stable channel,
+    # so refuse to run rather than drift. Upgrades go through 35 - Forge -
+    # Maintenance, action k3s-upgrade (one minor at a time).
+    - name: Check the k3s version to install
+      ansible.builtin.assert:
+        that:
+          - k3s_version is defined
+          - k3s_version is match('^v[0-9]+\.[0-9]+\.[0-9]+\+k3s[0-9]+$')
+        fail_msg: >-
+          k3s_version must be set to the pinned release, e.g. -e k3s_version=v1.36.3+k3s1
+          (got '{{ k3s_version | default('') }}').
+        quiet: true
+
     - name: Check if k3s is already installed
       ansible.builtin.stat:
         path: /usr/local/bin/k3s
@@ -141,7 +161,7 @@
 
     - name: Install k3s (Traefik enabled — Forge terminates its own TLS via cert-manager, independent of Hearth's Caddy)
       ansible.builtin.shell:
-        cmd: curl -sfL https://get.k3s.io | INSTALL_K3S_EXEC="server --write-kubeconfig-mode=644" sh -
+        cmd: curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="{{ k3s_version }}" INSTALL_K3S_EXEC="server --write-kubeconfig-mode=644" sh -
         executable: /bin/bash
       when: not k3s_binary.stat.exists
       changed_when: true
@@ -180,7 +200,7 @@
 
     - name: Re-run k3s install to enable Traefik (was disabled when this server was first provisioned)
       ansible.builtin.shell:
-        cmd: curl -sfL https://get.k3s.io | INSTALL_K3S_EXEC="server --write-kubeconfig-mode=644" sh -
+        cmd: curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="{{ k3s_version }}" INSTALL_K3S_EXEC="server --write-kubeconfig-mode=644" sh -
         executable: /bin/bash
       when: traefik_check.rc != 0
       changed_when: true
