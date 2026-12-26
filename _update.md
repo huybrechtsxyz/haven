@@ -554,7 +554,7 @@ Order, lowest risk first:
             app uploads, Yuvomi's Immich "Test" shows a photo.
             Done 2026-12-26: deploy `33` from `immich` (`23c35f3`), release
             rev 85 `immich-0.14.0` (image v4.0.1); all checks ok.
-      - [ ] **Step 2a:** Postgres 14 → 19 with
+      - [x] **Step 2a:** Postgres 14 → 19 with
             `ghcr.io/immich-app/postgres:19-vectorchord1.5.0-upgrade`. It
             upgrades in place: PG19 in `data/19`, PG14 kept in `data/14.bak`
             (same volume), vchord indexes dropped for Immich to rebuild.
@@ -567,8 +567,22 @@ Order, lowest risk first:
             server log "Reindexed clip_index", "Reindexed face_index", "No
             schema drift detected"; photos load, smart search and face
             search work.
+            Done 2026-12-26. Forge had never run a Borg backup (`32` had
+            never run with `configure_borg`): installed it with `32`
+            (`configure_borg`), then the first archive with `35` `backup`
+            (`forge-2026-12-26T20:17`, 2.00 GB). Deploy `33` from `immich`
+            (`495872d`): immich-postgres rev 98, "Major upgrade 14 -> 19
+            complete" (14.bak 415 MB, 19 203 MB). The Immich server was not
+            restarted by the deploy, so vchord and the indexes were missing
+            until `36` `immich-restart` (new): "Reindexed clip_index",
+            "Reindexed face_index", "No schema drift detected"; `vchord
+            1.5.0`, both indexes `vchordrq`, no invalid indexes, row counts
+            unchanged (1716 assets, 1121 smart_search, 3603 face_search).
+            Photos, smart search and faces ok.
       - [ ] **Step 2b:** the same tag without `-upgrade`
-            (`19-vectorchord1.5.0`); deploy `33`; Immich still works. Later,
+            (`19-vectorchord1.5.0`); deploy `33`; then `36` `immich-check`
+            (the warning "only for upgrading" gone, no restart needed: the
+            extension and indexes stay) and Immich still works. Later,
             once all is well: delete `data/14.bak` on the immich-postgres
             volume.
 - [ ] **Later, own tasks:** PostgreSQL for Nextcloud and Firefly, and Redis

@@ -63,9 +63,8 @@ spec:
         reviewed: 2026-12-26
       immich:
         # Ships Immich v4.0.0 (the module pins v4.0.1); prd since 2026-12-26.
-        # The chart sets the ML URLs and a /cache emptyDir itself. Postgres 19
-        # (19-vectorchord1.5.0-upgrade, then without -upgrade) is optional for
-        # v4, recommended; required from a later major.
+        # The chart sets the ML URLs and a /cache emptyDir itself. Postgres
+        # 19 (immich-postgres 19-vectorchord1.5.0) in prd since 2026-12-26.
         # See https://immich.app/blog/v4-migration
         version: 0.14.0
         reviewed: 2026-12-26
@@ -105,7 +104,7 @@ spec:
 #                                                        only from admin/gm/player groups. 1.11.0+: back up
 #                                                        DATA_PATH, every release migrates the DB one way.
 #   immich (app)         v4.0.1 (chart 0.14.0)                v4.0.1
-#   immich-postgres      14-vectorchord0.4.3-pgvectors0.2.0   19-vectorchord1.5.0 (what Immich v4.0.1 ships; via the -upgrade tag)
+#   immich-postgres      19-vectorchord1.5.0                  19-vectorchord1.5.0 (what Immich v4.0.1 ships; from 14 on 2026-12-26)
 #   immich (valkey)      valkey 9.2.2 (chart default)         9.2.2 (was redis:7-alpine until 2026-12-26)
 #   jellyfin (app)       12.4 (chart 3.7.0)                   12.4
 #   jellyfin (init)      alpine:3.25.1                        3.25.1
