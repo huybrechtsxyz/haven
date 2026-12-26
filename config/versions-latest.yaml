@@ -45,11 +45,6 @@ spec:
         # now defaults to true.
         version: vaultwarden/server:1.38.0-alpine
         reviewed: 2026-12-23
-      # wud: latest is getwud/wud:9.11.0 (reviewed 2026-12-23), not a pin:
-      # an image pin may only move the tag, and the module still runs
-      # fmartinou/whats-up-docker (prd: 6.6.1). The project was renamed and is
-      # three majors ahead. Label-defined cross-container exec hooks are now
-      # blocked by default. Moving to it means changing the wud module's image.
     charts:
       cert-manager:
         # prd: v1.21.4 (step 5 of 5, 2026-12-26). One minor at a time, latest

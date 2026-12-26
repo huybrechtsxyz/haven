@@ -4,7 +4,7 @@
 
 [← Back to Guide](./index.md)
 
-Hearth is the core VPS. It runs as a single Docker Compose stack on a Hetzner CX23: Caddy, Authentik, Vaultwarden, Portainer, and WUD.
+Hearth is the core VPS. It runs as a single Docker Compose stack on a Hetzner CX23: Caddy, Authentik, Vaultwarden, and Portainer.
 
 **Prerequisites:** `deploy-infra.yml` must have run successfully (VPS + firewall exist, see [infrastructure.md](./infrastructure.md)), DNS A records must be configured at INWX (see [Infrastructure DNS Records](./infrastructure.md#infrastructure-dns-records)), and all Infisical Cloud secrets must already be populated (see [setup.md](./setup.md)).
 
@@ -20,7 +20,6 @@ Hearth is the core VPS. It runs as a single Docker Compose stack on a Hetzner CX
 | Authentik (server + worker + Postgres + Redis) | SSO / OIDC identity provider                  | `https://auth.{domain}`      |
 | Vaultwarden                                    | Password manager                              | `https://vault.{domain}`     |
 | Portainer                                      | Container management UI                       | `https://portainer.{domain}` |
-| WUD (What's Up Docker)                         | Container update notifier                     | `https://wud.{domain}`       |
 
 There is no `secrets.{domain}` entry. Infisical Cloud is hosted by Infisical, not by Hearth.
 
@@ -86,7 +85,7 @@ The Storage Box SSH key itself is uploaded once by `deploy-hearth-init.yml` (see
 
 ## Hearth Deploy (`deploy-hearth-deploy.yml`)
 
-Deploys the Docker Compose stack (Caddy, Authentik, Vaultwarden, Portainer, WUD). Run after `deploy-hearth-config.yml` on every routine deploy.
+Deploys the Docker Compose stack (Caddy, Authentik, Vaultwarden, Portainer). Run after `deploy-hearth-config.yml` on every routine deploy.
 
 GitHub Actions → Select `Hearth - Deploy` → Run workflow from your feature branch.
 
@@ -97,7 +96,7 @@ GitHub Actions → Select `Hearth - Deploy` → Run workflow from your feature b
 | `full_restart`         | `false`       | Stops **all** containers before deploying — use only when containers have stale state      |
 | `backup_before_deploy` | `false`       | Runs a BorgBackup snapshot before deploying (requires `configure_borg: true` already done) |
 
-All secrets referenced by `deploy-hearth-deploy.yml` are declared in [setup.md](./setup.md) — `AUTHENTIK_SECRET_KEY`, `AUTHENTIK_POSTGRESQL__PASSWORD`, `VAULTWARDEN_ADMIN_ARGON` (the precomputed Argon2 hash, Vaultwarden's `ADMIN_TOKEN`), `VAULTWARDEN_SSO_CLIENT_SECRET`, `WUD_SSO_CLIENT_SECRET` and the `INFOMANIAK_EMAIL__*` SMTP values, plus the per-node Storage Box (`STORAGEBOX_BACKUP_HEARTH_PASSWORD`) and BorgBackup (`BORG_PASSPHRASE_HEARTH`) values used by `deploy-hearth-init.yml`/`deploy-hearth-config.yml`. All three workflows resolve their secrets from Infisical Cloud at runtime via `strata values get` (machine identity auth) — none are read from raw GitHub Secrets. `deploy-hearth-deploy.yml` takes its list from the `${secret:KEY}` tokens in the built `docker-compose.yml`, so a secret added to a Hearth module needs no workflow change. Portainer has no SSO secret by design — see **Design decision** above.
+All secrets referenced by `deploy-hearth-deploy.yml` are declared in [setup.md](./setup.md) — `AUTHENTIK_SECRET_KEY`, `AUTHENTIK_POSTGRESQL__PASSWORD`, `VAULTWARDEN_ADMIN_ARGON` (the precomputed Argon2 hash, Vaultwarden's `ADMIN_TOKEN`), `VAULTWARDEN_SSO_CLIENT_SECRET` and the `INFOMANIAK_EMAIL__*` SMTP values, plus the per-node Storage Box (`STORAGEBOX_BACKUP_HEARTH_PASSWORD`) and BorgBackup (`BORG_PASSPHRASE_HEARTH`) values used by `deploy-hearth-init.yml`/`deploy-hearth-config.yml`. All three workflows resolve their secrets from Infisical Cloud at runtime via `strata values get` (machine identity auth) — none are read from raw GitHub Secrets. `deploy-hearth-deploy.yml` takes its list from the `${secret:KEY}` tokens in the built `docker-compose.yml`, so a secret added to a Hearth module needs no workflow change. Portainer has no SSO secret by design — see **Design decision** above.
 
 **Routine deployments** (after `deploy-hearth-init.yml` has succeeded once): run `deploy-hearth-config.yml` then `deploy-hearth-deploy.yml`, in that order, every time. Optionally set `backup_before_deploy: true` on the deploy run to snapshot before applying changes.
 
@@ -112,7 +111,6 @@ All secrets referenced by `deploy-hearth-deploy.yml` are declared in [setup.md](
 | `haven-authentik-db-1`     | Authentik PostgreSQL | —              |
 | `haven-vaultwarden-1`      | Vaultwarden          | (behind Caddy) |
 | `haven-portainer-1`        | Portainer            | (behind Caddy) |
-| `haven-wud-1`              | WUD                  | (behind Caddy) |
 
 **Save the BorgBackup repokey** — in the workflow log, find the task **"Show BorgBackup repokey"** → copy the key block and save to Bitwarden as "Haven BorgBackup repo key".
 
@@ -128,11 +126,7 @@ Setup [Portainer](../services/portainer.md#initial-setup): create the local admi
 
 ### Authentik setup
 
-Setup [Authentik](../services/authentik.md##initial-setup) to create the initial admin account and configure OIDC providers for Vaultwarden and WUD.
-
-### WUD setup
-
-Setup [WUD](../services/wud.md##initial-setup) to verify the container watch list and ensure it is monitoring the correct directories.
+Setup [Authentik](../services/authentik.md##initial-setup) to create the initial admin account and configure OIDC providers for Vaultwarden and Portainer.
 
 ### Vaultwarden setup
 
@@ -143,6 +137,5 @@ Setup [Vaultwarden](../services/bitwarden.md##vaultwarden-setup) to create the i
 - [ ] `https://auth.{domain}` — Authentik login page loads
 - [ ] `https://vault.{domain}` — Vaultwarden loads, SSO via Authentik works
 - [ ] `https://portainer.{domain}` — Portainer UI loads
-- [ ] `https://wud.{domain}` — WUD dashboard loads
 - [ ] BorgBackup cron configured and first backup runs
 - [ ] Healthchecks.io dead-man's switch receives first ping

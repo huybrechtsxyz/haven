@@ -4,7 +4,7 @@
 # Shared infrastructure (network, SSH key) + one module per node.
 # Inputs come from locals only (strata.tf maps the strata payload onto them).
 #
-# Hearth: Docker Compose — Caddy, Authentik, Vaultwarden, Portainer, WUD
+# Hearth: Docker Compose — Caddy, Authentik, Vaultwarden, Portainer
 # Forge:  k3s — Immich, Jellyfin, Nextcloud, Gatus, apps
 #
 # Resource addresses and name strings must stay as they are: they match the

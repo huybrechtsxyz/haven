@@ -3,7 +3,7 @@
 Self-hosted family platform on Hetzner, defined as code and managed with
 [strata](https://github.com/huybrechtsxyz/strata) v2:
 
-- **Hearth** — a Docker Compose VM: Caddy, Authentik, Vaultwarden, Portainer, WUD.
+- **Hearth** — a Docker Compose VM: Caddy, Authentik, Vaultwarden, Portainer.
 - **Forge** — a single-node k3s VM: Immich, Jellyfin, Nextcloud, Kavita, Grimoire,
   FoundryVTT, Firefly III, Gatus, Homarr, pgAdmin, FileBrowser, Yuvomi.
 

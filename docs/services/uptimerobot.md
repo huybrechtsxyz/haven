@@ -52,7 +52,6 @@ UptimeRobot monitors **service availability** — it alerts when a URL returns e
 | Vaultwarden  | `https://vault.huybrechts.xyz`     | 5 min    | _(none needed)_ |
 | Infisical    | `https://secrets.huybrechts.xyz`   | 5 min    | _(none needed)_ |
 | Portainer    | `https://portainer.huybrechts.xyz` | 5 min    | _(none needed)_ |
-| WUD          | `https://wud.huybrechts.xyz`       | 5 min    | _(none needed)_ |
 
 3. Configure alert contacts (email + optional Telegram/Pushover)
 4. Optional: create a public status page (paid feature):

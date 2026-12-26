@@ -44,7 +44,6 @@ Add these DNS records at INWX (Domains → `{base-domain}` → DNS Records):
 | A    | `vault.{base-domain}`           |          | `<hearth-ip>`                            | 3600 | Vaultwarden (password manager)                           |
 | A    | `secrets.{base-domain}`         |          | `<hearth-ip>`                            | 3600 | Infisical (secrets management)                           |
 | A    | `portainer.{base-domain}`       |          | `<hearth-ip>`                            | 3600 | Portainer (container mgmt)                               |
-| A    | `wud.{base-domain}`             |          | `<hearth-ip>`                            | 3600 | WUD (update notifier)                                    |
 | A    | `status.{base-domain}`          |          | `<hearth-ip>`                            | 3600 | Gatus (health dashboard)                                 |
 | CAA  | `{base-domain}`                 |          | `128 issue "letsencrypt.org"`            | 3600 | Allow Let's Encrypt to issue TLS certificates            |
 | MX   | `{base-domain}`                 | 10       | `mail.infomaniak.com`                    | 3600 | MX record pointing to Infomaniak mail servers            |

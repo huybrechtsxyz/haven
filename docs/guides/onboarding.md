@@ -88,5 +88,4 @@ Not connected to Authentik — log in directly at [manager.infomaniak.com](https
 ## Notes
 
 - **Portainer** (`https://portainer.huybrechts.xyz`) is admin-only (Authentik SSO limited to the `admins` group — see [portainer.md](../services/portainer.md#authentication)) — not part of a regular family member's onboarding.
-- **WUD** (container update notifications) is also admin-only.
 - If a family member can log in to Authentik but gets denied access to a specific app, the most common cause is a missing group assignment (see step 1a.4) — check Directory → Users → the user → Groups tab.

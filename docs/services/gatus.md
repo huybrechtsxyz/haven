@@ -4,7 +4,7 @@
 
 ## Overview
 
-Gatus runs on **Forge** (Hetzner CPX41, k3s) in the `system` Kubernetes namespace, alongside cert-manager. It provides a real-time health dashboard aggregating status checks for all deployed services (Authentik, Vaultwarden, WUD, Portainer on Hearth; Immich, Jellyfin, Nextcloud, Kavita on Forge).
+Gatus runs on **Forge** (Hetzner CPX41, k3s) in the `system` Kubernetes namespace, alongside cert-manager. It provides a real-time health dashboard aggregating status checks for all deployed services (Authentik, Vaultwarden, Portainer on Hearth; Immich, Jellyfin, Nextcloud, Kavita on Forge).
 
 **Prerequisites:**
 - `deploy-forge-init.yml` must have run successfully (k3s + Traefik installed).
@@ -92,7 +92,6 @@ The config includes reachability checks (HTTP 200) for every deployed service, g
 | ----------- | ---------------------------------- | ------ | -------- |
 | Authentik   | `https://auth.huybrechts.xyz`      | hearth | 60s      |
 | Vaultwarden | `https://vault.huybrechts.xyz`     | hearth | 60s      |
-| WUD         | `https://wud.huybrechts.xyz`       | hearth | 5m       |
 | Portainer   | `https://portainer.huybrechts.xyz` | hearth | 5m       |
 | Immich      | `https://photos.huybrechts.xyz`    | forge  | 60s      |
 | Jellyfin    | `https://media.huybrechts.xyz`     | forge  | 60s      |

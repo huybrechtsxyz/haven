@@ -4,7 +4,7 @@
 
 ## Overview
 
-[pgAdmin](https://www.pgadmin.org/) runs on **Forge** (Hetzner CPX41, k3s), in the shared `system` Kubernetes namespace — same cross-cutting-infra category as cert-manager, Gatus, Homarr, and FileBrowser. Unlike those, pgAdmin is **admin-only**: it gives direct read/write access to every Postgres instance in Haven (Immich, Nextcloud, Firefly III, and any future app's database), so it's gated the same way as WUD/Portainer, not the blanket family policy.
+[pgAdmin](https://www.pgadmin.org/) runs on **Forge** (Hetzner CPX41, k3s), in the shared `system` Kubernetes namespace — same cross-cutting-infra category as cert-manager, Gatus, Homarr, and FileBrowser. Unlike those, pgAdmin is **admin-only**: it gives direct read/write access to every Postgres instance in Haven (Immich, Nextcloud, Firefly III, and any future app's database), so it's gated the same way as Portainer, not the blanket family policy.
 
 **Prerequisites:**
 - `deploy-forge-init.yml` must have run successfully at least once (k3s + Traefik installed).

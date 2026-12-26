@@ -71,9 +71,6 @@ Complete list of what goes in GitHub Secrets vs Infisical Cloud.
 | **Portainer**                                                        |                   | No secrets of its own in the compose file — SSO secret below; see [portainer.md → Authentication](../services/portainer.md#authentication) |
 | `PORTAINER_SSO_CLIENT_SECRET`                                        | Secret            | Secret used for Portainer SSO (also typed into Portainer's OAuth settings once) |
 |                                                                      |                   |                                                                                                                                                                                                                                                |
-| **Wud**                                                              |                   |                                                                                                                                                                                                                                                |
-| `WUD_SSO_CLIENT_SECRET`                                              | Secret            | Secret used for Wud SSO                                                                                                                                                                                                                        |
-|                                                                      |                   |                                                                                                                                                                                                                                                |
 | **Vaultwarden**                                                      |                   |                                                                                                                                                                                                                                                |
 | `VAULTWARDEN_ADMIN_TOKEN`                                            | Token             | Raw admin token for Vaultwarden — strata auto-generates/stores this; used to log in to the admin panel                                                                                                                                         |
 | `VAULTWARDEN_ADMIN_ARGON`                                            | Hash              | Argon2 hash of `VAULTWARDEN_ADMIN_TOKEN` — this is what Vaultwarden's `ADMIN_TOKEN` env var actually needs; precomputed once and stored directly (see [Secrets for Vaultwarden](#secrets-for-vaultwarden))                                     |
@@ -214,7 +211,7 @@ strata values set haven_deploy_prd --key STORAGEBOX_DATA_DOCS_PASSWORD --value "
 
 > **ACTION:** For each service that requires a random secret, declare the key in the environment YAML with a `generate:` spec. Strata will generate the value and write it directly to Infisical Cloud in one step.
 
-Other services (Authentik, Wud, Vaultwarden) require random secrets for SSO and database access. These are generated automatically via `strata values set haven_deploy_prd --key <KEY> --generate` and stored in Infisical Cloud. No manual steps are required. Strata will create the value and writes them directly to Infisical Cloud in one step (see [Generating Secrets](#generating-secrets) above for the mechanism). Portainer needs no secrets at all — it uses local admin auth by design, not SSO.
+Other services (Authentik, Vaultwarden) require random secrets for SSO and database access. These are generated automatically via `strata values set haven_deploy_prd --key <KEY> --generate` and stored in Infisical Cloud. No manual steps are required. Strata will create the value and writes them directly to Infisical Cloud in one step (see [Generating Secrets](#generating-secrets) above for the mechanism). Portainer needs no secrets at all — it uses local admin auth by design, not SSO.
 
 **Vaultwarden admin token is automated, hashing is a one-time manual step.** Strata auto-generates the **raw** token (`VAULTWARDEN_ADMIN_TOKEN`) like any other secret. Vaultwarden's container needs the **Argon2 hash** of that token in its own `ADMIN_TOKEN` env var, not the raw value — this hash is precomputed **once**, interactively, via [Cookbook: Storing a Hashed Secret Before Storage](../cookbooks/hash-secret-before-storage.md) (one pipe: `strata values get ... --format raw | python scripts/hash_argon2.py | strata values set ... --stdin`) and stored directly as `VAULTWARDEN_ADMIN_ARGON`. The Vaultwarden module references `${secret:VAULTWARDEN_ADMIN_ARGON}`, so `deploy-hearth-deploy.yml` fetches it at deploy time — no hashing happens in the pipeline itself. Still copy the raw token from Infisical into Bitwarden once (you need it to log in and it isn't recoverable from the hash).
 
@@ -247,10 +244,6 @@ Still store a copy of every generated value in Bitwarden as backup.
 #### Secrets for Portainer
 
 > **ACTION:** generate `PORTAINER_SSO_CLIENT_SECRET` with `strata values set haven_deploy_prd --key PORTAINER_SSO_CLIENT_SECRET --generate`, then follow [portainer.md → Authentication](../services/portainer.md#authentication) to enter it in Portainer once.
-
-#### Secrets for Wud
-
-> **ACTION:** Generated automatically via `strata values set haven_deploy_prd --key <KEY> --generate` (see above). No manual steps required.
 
 #### Secrets for Vaultwarden
 

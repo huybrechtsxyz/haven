@@ -55,6 +55,6 @@ After reviewing the plan, run again with `dry_run: false` to apply.
 
 > **ACTION:** Add DNS A records at INWX pointing to the Hearth server IP provisioned by Terraform.
 
-Once you have the Hearth server IP from the Terraform output, every A record in the DNS table (root domain, `auth.`, `vault.`, `secrets.`, `portainer.`, `wud.`, `status.`) points to that same IP — Caddy on Hearth reverse-proxies all of them. See [domains.md](./domains.md#dns-records-for-base-domain) for the full DNS record list and [inwx.md](../services/inwx.md#nameserver-configuration) for INWX configuration.
+Once you have the Hearth server IP from the Terraform output, every A record in the DNS table (root domain, `auth.`, `vault.`, `secrets.`, `portainer.`, `status.`) points to that same IP — Caddy on Hearth reverse-proxies all of them. See [domains.md](./domains.md#dns-records-for-base-domain) for the full DNS record list and [inwx.md](../services/inwx.md#nameserver-configuration) for INWX configuration.
 
 > Forge's own subdomains (`photos`, `media`, `docs`, `books` — Immich/Jellyfin/Nextcloud/Kavita) point directly to the Forge server IP, not Hearth's — Traefik on Forge terminates TLS for these, not Caddy. See [domains.md](./domains.md#dns-records-for-forge) for the full list.

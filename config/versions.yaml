@@ -62,12 +62,6 @@ spec:
         # true (kept). One-way DB migration: roll back from the backup.
         version: vaultwarden/server:1.38.0-alpine
         reviewed: 2026-12-24
-      wud:
-        version: fmartinou/whats-up-docker:6.6.1
-        status: held
-        available: 8.4.0
-        reason: Upstream renamed to getwud/wud and is two majors ahead with breaking changes; needs its own migration task.
-        reviewed: 2026-09-08
     charts:
       cert-manager:
         # One minor at a time, latest patch of each (cert-manager's upgrade

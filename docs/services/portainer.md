@@ -6,7 +6,7 @@
 
 Portainer is a container management tool for Docker (and Kubernetes). It gives you a web dashboard for everything you'd otherwise do with the Docker CLI — start/stop/restart containers, inspect logs and stats in real time, browse and prune images/volumes/networks, and edit or redeploy Compose stacks — without needing shell access to the host. It's an operations/troubleshooting tool, not something end users interact with.
 
-On Haven, Portainer runs as part of the Hearth Docker Compose stack, giving a visual view into the other Hearth services (Authentik, Vaultwarden, WUD, etc.).
+On Haven, Portainer runs as part of the Hearth Docker Compose stack, giving a visual view into the other Hearth services (Authentik, Vaultwarden, etc.).
 
 Reachable at `https://portainer.huybrechts.xyz`, reverse-proxied by Caddy (`services/hearth/caddy/Caddyfile`) to the container's HTTPS port (`9443`). The container runs with `--http-disabled`, so it only ever serves over its own self-signed TLS cert — Caddy's `reverse_proxy` upstream therefore uses `tls_insecure_skip_verify` (trust is anchored at the public edge, where Caddy terminates the real cert for `portainer.huybrechts.xyz`; the hop from Caddy to the `portainer` container is over the internal Docker network).
 
@@ -30,7 +30,7 @@ Portainer bootstraps its own local admin account on first launch. That account s
 ### Service Setup
 
 1. Connect to the local Docker environment (auto-detected via the mounted `/var/run/docker.sock`) — no additional environment needs to be added
-2. Review the **Home** dashboard — it should list the Hearth stack's containers (`caddy`, `authentik-server`, `authentik-worker`, `authentik-db`, `authentik-redis`, `vaultwarden`, `portainer`, `wud`, …)
+2. Review the **Home** dashboard — it should list the Hearth stack's containers (`caddy`, `authentik-server`, `authentik-worker`, `authentik-db`, `authentik-redis`, `vaultwarden`, `portainer`, …)
 3. Under **Stacks**, confirm the Compose stack is visible (read-only view unless Portainer itself manages the deploy — Haven deploys via the pipeline/Ansible, not through Portainer's stack editor)
 4. Optional: create additional restricted users/teams if more than one admin needs access, each with their own TOTP MFA
 

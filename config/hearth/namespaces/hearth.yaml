@@ -3,7 +3,7 @@ kind: namespace
 meta:
   name: hearth
   annotations:
-    description: Hearth namespace - Caddy, Authentik, Vaultwarden, Portainer, WUD (Docker Compose on CX23)
+    description: Hearth namespace - Caddy, Authentik, Vaultwarden, Portainer (Docker Compose on CX23)
   tags: [haven, hearth, docker-compose, family]
 spec:
   # Rendered as one Compose project. Service names are `<module>-<service>`
@@ -21,6 +21,3 @@ spec:
     - name: portainer
       module: portainer
       description: Docker container management UI with console access
-    - name: wud
-      module: wud
-      description: Container image update notifications with web UI

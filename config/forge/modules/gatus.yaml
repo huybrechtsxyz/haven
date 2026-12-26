@@ -3,7 +3,7 @@ kind: module
 meta:
   name: gatus
   annotations:
-    description: Gatus — health/status dashboard for every family service (Immich, Jellyfin, Nextcloud, Kavita, Grimoire, FoundryVTT, Firefly III, Authentik, Vaultwarden, WUD, Portainer, pgAdmin, Yuvomi). Members-only, no public access — real OIDC login via Authentik.
+    description: Gatus — health/status dashboard for every family service (Immich, Jellyfin, Nextcloud, Kavita, Grimoire, FoundryVTT, Firefly III, Authentik, Vaultwarden, Portainer, pgAdmin, Yuvomi). Members-only, no public access — real OIDC login via Authentik.
   tags: [haven, forge, system, monitoring, gatus]
 spec:
   type: helm
@@ -117,14 +117,6 @@ spec:
           group: hearth
           url: "https://vault.huybrechts.xyz"
           interval: 60s
-          conditions:
-            - "[STATUS] == 200"
-          alerts:
-            - type: email
-        - name: WUD
-          group: hearth
-          url: "https://wud.huybrechts.xyz"
-          interval: 5m
           conditions:
             - "[STATUS] == 200"
           alerts:
