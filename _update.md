@@ -402,7 +402,7 @@ Order, lowest risk first:
       storages, the `files:scan` cron. The build warns that
       `ingress.className/hosts/tls` and `persistence.storageClass` are not
       chart values: check them here.
-      - [ ] 34.0.3 → 34.0.7: `image.tag: 34.0.7` on chart `9.2.6` (no chart
+      - [x] 34.0.3 → 34.0.7: `image.tag: 34.0.7` on chart `9.2.6` (no chart
             ships 34.0.7; the newest 34 chart, `9.3.0`, ships 34.0.4).
             Branch `nextcloud`. Read 2026-12-26: the chart uses `image.tag`
             verbatim (empty means `<appVersion>-<flavor>`), so the value is
@@ -417,9 +417,25 @@ Order, lowest risk first:
             `33` from `nextcloud` at `main` (2026-12-26 13:53) ok. Deploy
             `33`. Check: Admin → Overview shows 34.0.7 with no new
             warnings; SSO login; Haven / Media / Books open; the next
-            `nextcloud-scan-cron` run succeeds.
+            `nextcloud-scan-cron` run succeeds. Done 2026-12-26: deploy `33`
+            from `nextcloud` (`f794826`) ok, 15 build warnings (was 16);
+            all four checks ok.
       - [ ] chart `9.2.6` → `9.4.7` (35.0.4), dropping the `image.tag`
-            override. PostgreSQL 16 is supported (14–18).
+            override. PostgreSQL 16 is supported (14–18). Read 2026-12-26:
+            chart diff is only `cronjob.cronjob.suspend` (type `cronjob`;
+            ours is `sidecar`), the collabora subchart and the metrics
+            exporter tag (both disabled). Nextcloud 35 notes: PHP 8.3+
+            (in the image), MariaDB/MySQL minimums (we run PostgreSQL 16),
+            the rest is developer API; new "expensive" repair steps run
+            only on request. `user_oidc` 8.13.0 supports 29–36.
+            **Before deploying:** Apps → update all (so `user_oidc` is
+            8.13.0) and check every enabled third-party app lists 35;
+            confirm today's 02:30 UTC Forge backup in Healthchecks.
+            Deploy `33`. Check: Admin → Overview shows 35.0.4 (if it asks
+            for expensive repair steps: `occ maintenance:repair
+            --include-expensive`); SSO login; Haven / Media / Books open;
+            no app disabled by the upgrade (Apps → Disabled); the next
+            `nextcloud-scan-cron` run succeeds.
 - [ ] **5. Jellyfin** chart `3.2.0` → `3.7.0` (Jellyfin 10.11.11 → 12.4). No
       rollback without a full restore. Remove third-party repository plugins
       first.

@@ -12,21 +12,22 @@ spec:
     # unaffected by the strata OCI gap).
     chart_repository: https://nextcloud.github.io/helm
     chart_name: nextcloud
-    chart_version: "9.2.6"
+    # Phase 4 step 2 (2026-12-26): 9.2.6 -> 9.4.7 = Nextcloud 34.0.7 ->
+    # 35.0.4 (major, one-way). Chart diff: only cronjob.cronjob.suspend
+    # (type cronjob; we use sidecar), the collabora subchart (disabled) and
+    # the metrics exporter tag (disabled). The chart's own image
+    # (35.0.4-apache) replaces step 1's image.tag override.
+    chart_version: "9.4.7"
   kubernetes_namespace: documents
   # Raw passthrough — same reasoning as immich.yaml/jellyfin.yaml: this
   # chart's top-level keys are fixed by the chart itself, so spec.configuration
   # (no module-name prefixing) is used instead of spec.services.
   configuration:
-    # Phase 4 step 1 (2026-12-26): Nextcloud 34.0.3 -> 34.0.7, the newest
-    # point release of 34, before the 35 major (Nextcloud's upgrade rule).
-    # No chart ships 34.0.7 (9.2.6 = 34.0.3, 9.3.0 = 34.0.4), so override
-    # the image on chart 9.2.6. The chart uses image.tag verbatim, so it
-    # carries the flavor itself. Step 2 (chart 9.4.7 = 35.0.4) removes this
-    # block. The image runs `occ upgrade` on start; Nextcloud refuses to
-    # downgrade, so a rollback is a restore from the Forge backup.
-    image:
-      tag: "34.0.7-apache"
+    # No image override: the chart's appVersion sets the tag
+    # (<appVersion>-apache). Step 1 overrode it to 34.0.7-apache on chart
+    # 9.2.6, since no chart shipped 34.0.7. The image runs `occ upgrade` on
+    # start; Nextcloud refuses to downgrade, so a rollback is a restore from
+    # the Forge backup.
     nextcloud:
       host: docs.huybrechts.xyz
       username: admin
