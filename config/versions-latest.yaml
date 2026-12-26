@@ -83,9 +83,9 @@ spec:
         reviewed: 2026-12-23
     artifacts:
       k3s:
-        # prd: v1.36.3-k3s1. Latest per line (2026-12-16): v1.35.12, v1.36.8,
-        # v1.37.4. One minor at a time: v1.36.8 first, then v1.37.4. Both
-        # bundle Traefik 3.8.1 (still v3), CoreDNS 1.15.0, containerd 2.3.8.
+        # prd: v1.37.4-k3s1 (via v1.36.8-k3s1, 2026-12-26). Latest per line
+        # (2026-12-16): v1.35.12, v1.36.8, v1.37.4. Bundles Traefik 3.8.1
+        # (chart 42.4.1), CoreDNS 1.15.0, containerd 2.3.8.
         version: v1.37.4-k3s1
         reviewed: 2026-12-26
 

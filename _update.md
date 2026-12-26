@@ -237,10 +237,27 @@ newest release, unannounced.
 - [ ] **Upgrade one minor at a time** (Kubernetes does not support skipping
       minors): set the `k3s` pin in `config/versions.yaml` to the next step,
       push, run `35` with `k3s-upgrade`, check, repeat until current:
-      - [ ] `v1.36.3-k3s1` → `v1.36.8-k3s1` (patch).
-      - [ ] `v1.36.8-k3s1` → `v1.37.4-k3s1`. Read the Kubernetes 1.37 and k3s
-            1.37 notes (removed APIs, flags); bump `alpine/kubectl` in
-            `nextcloud-scan-cron` to 1.37.x.
+      - [x] `v1.36.3-k3s1` → `v1.36.8-k3s1` (patch). Ran 2026-12-26: Traefik
+            3.8.1, CoreDNS 1.15.0, containerd 2.3.8, local-path v0.0.38,
+            metrics-server v0.9.1; Firefly forward-auth and HTTPS checked.
+      - [ ] `v1.36.8-k3s1` → `v1.37.4-k3s1`. Notes read 2026-12-26:
+            - Kubernetes 1.37 "urgent" notes: SELinuxMount GA (Ubuntu runs
+              no SELinux), `scheduling.k8s.io/v1alpha2` dropped, user
+              namespace ID ranges (`hostUsers: false`), kubelet cAdvisor
+              flags: none used here. Forge charts use only GA APIs plus
+              `traefik.io/v1alpha1` and `cert-manager.io/v1`.
+            - k3s 1.37: bundles the Gateway API CRDs (new, unused); Traefik
+              chart 40.1 → 42.4.1, image stays 3.8.1. Chart breaking changes
+              (log keys, `providers.file.content`, Traefik Hub, k8s ≥ 1.30)
+              do not touch our HelmChartConfig, whose only value,
+              `providers.kubernetesIngress.allowExternalNameServices`, still
+              exists in 42.4.1.
+            - Check after: Firefly forward-auth (needs that value), one
+              other app over HTTPS.
+      - [ ] Then `alpine/kubectl` in `nextcloud-scan-cron` 1.36.8 → 1.37.x
+            (deploy `33`). 1.36.8 keeps working against 1.37 (kubectl
+            supports one minor either side); confirm the tag on Docker Hub
+            first (not reachable from the dev box).
       At each step: when the bundled Traefik changes major, check the
       `HelmChartConfig` that forge-init writes for Traefik, and the
       `traefik.io` middlewares the Forge charts use (forward auth).
