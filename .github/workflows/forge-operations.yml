@@ -58,6 +58,12 @@
 # finish the wizard at once, scan the library, mint a new API key and store it
 # as JELLYFIN_API_KEY (the deploy's SSO registration uses it).
 #
+# jellyfin-db-replaced-cleanup is destructive (confirm = DELETE): it deletes
+# the data/db-replaced-<UTC time>/ folders jellyfin-db-recreate leaves on the
+# jellyfin-config volume (the old database files), and nothing else. It lists
+# them with their sizes first and shows data/ afterwards. Jellyfin keeps
+# running: it never opens those folders.
+#
 # immich-check is read-only: the immich pods and recent events, Postgres's
 # version, data directory and extensions, the folders on its volume (the
 # Postgres 19 upgrade leaves the old cluster as data/14.bak until it is
@@ -94,6 +100,7 @@ on:
           - certificates
           - jellyfin-db-check
           - jellyfin-db-recreate
+          - jellyfin-db-replaced-cleanup
           - immich-check
           - immich-restart
       release:
@@ -107,7 +114,7 @@ on:
         required: false
         default: ""
       confirm:
-        description: "Destructive actions only: UNINSTALL for helm-uninstall, RECREATE for jellyfin-db-recreate"
+        description: "Destructive actions only: UNINSTALL for helm-uninstall, RECREATE for jellyfin-db-recreate, DELETE for jellyfin-db-replaced-cleanup"
         type: string
         required: false
         default: ""
@@ -170,6 +177,16 @@ jobs:
             fail "'$RELEASE' is still a strata module (file above): the next deploy would reinstall it. Remove the module first."
           fi
           echo "OK: will uninstall release '$RELEASE' in namespace '$NS'."
+
+      - name: Check jellyfin-db-replaced-cleanup inputs
+        if: ${{ inputs.action == 'jellyfin-db-replaced-cleanup' }}
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          [ "$CONFIRM" = "DELETE" ] || {
+            echo "::error::jellyfin-db-replaced-cleanup deletes the old Jellyfin databases in data/db-replaced-*. Re-run with confirm = DELETE."
+            exit 1
+          }
 
       - name: Check jellyfin-db-recreate inputs
         if: ${{ inputs.action == 'jellyfin-db-recreate' }}
@@ -523,6 +540,42 @@ jobs:
           fi
           exit "$bad"
           EOF
+      # ------------------------------------------------------------------
+      # Jellyfin — delete the replaced databases (destructive, confirm = DELETE)
+      # ------------------------------------------------------------------
+      # Only folders named db-replaced-* directly under the volume's data/
+      # folder; each is checked to be a real directory, not a link.
+      - name: Jellyfin — delete the replaced databases
+        if: ${{ inputs.action == 'jellyfin-db-replaced-cleanup' }}
+        run: |
+          ssh -i ~/.ssh/haven_ed25519 -o StrictHostKeyChecking=no \
+            root@${{ steps.ssh.outputs.server_ip }} 'bash -s' <<'EOF'
+          set -euo pipefail
+          pv=$(kubectl get pvc jellyfin-config -n media -o jsonpath='{.spec.volumeName}')
+          dir=$(kubectl get pv "$pv" -o jsonpath='{.spec.hostPath.path}{.spec.local.path}')
+          [ -n "$dir" ] && [ -d "$dir/data" ] || { echo "::error::$dir/data not found"; exit 1; }
+          echo "=== Volume: pvc jellyfin-config -> pv $pv -> $dir"
+          shopt -s nullglob
+          found=("$dir"/data/db-replaced-*)
+          if [ "${#found[@]}" -eq 0 ]; then
+            echo "No data/db-replaced-* folders: nothing to delete."
+            exit 0
+          fi
+          echo "=== To delete"
+          du -sh "${found[@]}"
+          for d in "${found[@]}"; do
+            if [ -d "$d" ] && [ ! -L "$d" ]; then
+              rm -rf -- "$d"
+              echo "deleted $d"
+            else
+              echo "::warning::skipped $d (not a plain directory)"
+            fi
+          done
+          echo
+          echo "=== data/ afterwards"
+          ls -la --time-style=full-iso "$dir/data"
+          EOF
+
       # ------------------------------------------------------------------
       # PostgreSQL — rebuild every index
       # ------------------------------------------------------------------

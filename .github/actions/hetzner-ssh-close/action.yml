@@ -27,6 +27,12 @@ runs:
       run: |
         FW_ID="${{ inputs.firewall_id }}"
         RUN_ID="${{ github.run_id }}"
+        # The run stopped before hetzner-ssh-open got the firewall (an input
+        # check failed, for example): no rule was added.
+        if [ -z "$FW_ID" ]; then
+          echo "No SSH rule was opened (no firewall id); nothing to remove."
+          exit 0
+        fi
         CURRENT=$(curl -sf \
           -H "Authorization: Bearer $HETZNER_API_TOKEN" \
           "https://api.hetzner.cloud/v1/firewalls/$FW_ID")

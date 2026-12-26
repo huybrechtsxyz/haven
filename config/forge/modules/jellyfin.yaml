@@ -58,10 +58,14 @@ spec:
       # (see nextcloud.yaml's "Media" External Storage entry). Folder named
       # generically "media/" (not "jellyfin/") since it's not tied to any
       # one app.
+      # Read-only in the pod: Jellyfin only reads the library (its metadata
+      # stays in /config). Chart 3.7.0 defaults to readOnly: true; set here
+      # so it does not depend on the chart default.
       media:
         enabled: true
         type: hostPath
         hostPath: /mnt/haven-data-docs/media
+        readOnly: true
       cache:
         enabled: false
 
