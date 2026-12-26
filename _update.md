@@ -240,7 +240,9 @@ newest release, unannounced.
       - [x] `v1.36.3-k3s1` → `v1.36.8-k3s1` (patch). Ran 2026-12-26: Traefik
             3.8.1, CoreDNS 1.15.0, containerd 2.3.8, local-path v0.0.38,
             metrics-server v0.9.1; Firefly forward-auth and HTTPS checked.
-      - [ ] `v1.36.8-k3s1` → `v1.37.4-k3s1`. Notes read 2026-12-26:
+      - [x] `v1.36.8-k3s1` → `v1.37.4-k3s1`. Ran 2026-12-26: node, mounts
+            and pods ready; Firefly forward-auth and HTTPS checked.
+            Notes read 2026-12-26:
             - Kubernetes 1.37 "urgent" notes: SELinuxMount GA (Ubuntu runs
               no SELinux), `scheduling.k8s.io/v1alpha2` dropped, user
               namespace ID ranges (`hostUsers: false`), kubelet cAdvisor
@@ -264,13 +266,36 @@ newest release, unannounced.
 
 ### cert-manager
 
-- [ ] `v1.16.2` → `v1.21.4` (Forge chart `cert-manager`). v1.21 removes the
-      tokenrequest RBAC and renames the metrics port in the chart values:
-      review the chart's `values.yaml` diff first. Check: every Forge
-      certificate stays `Ready` (`kubectl get certificate -A`).
-- [ ] `v1.21.4` → `v1.22.0`. v1.22 makes ECDSA P-384 the default curve and
-      validates more strictly. Confirm the chart version in the registry first
-      (marked `unverified`).
+cert-manager's upgrade guide: one minor at a time, the latest patch of each,
+reading each step's upgrade notes. Forge uses one Let's Encrypt
+ClusterIssuer (HTTP-01 through Traefik), certificates from the Ingress
+annotation, default RSA 2048 keys, and sets only `crds.enabled: true`
+(Helm upgrades the CRDs with the chart). Notes read 2026-12-26: no step
+needs a change here.
+
+Each step: set the `cert-manager` pin in `config/versions.yaml` and
+`chart_version` in `config/forge/modules/cert-manager.yaml`, push, deploy
+`33`, then `36 - Forge - Operations` → `certificates` (fails unless every
+ClusterIssuer and Certificate is `Ready`). Apps keep their certificates
+while cert-manager upgrades.
+
+- [ ] **Baseline:** `36` → `certificates` on `v1.16.2`.
+- [ ] `v1.16.2` → `v1.17.4`: SHA-384/512 for RSA 3072/4096 keys, log
+      wording, `ValidateCAA` gate deprecated. Nothing for us.
+- [ ] `v1.17.4` → `v1.18.6`: `privateKey.rotationPolicy` default becomes
+      `Always` (a new key at each renewal, from the next renewal on), and
+      `revisionHistoryLimit` defaults to 1. Fine with Let's Encrypt.
+- [ ] `v1.18.6` → `v1.19.6`: ACME metric label `path` → `action`;
+      `cert-manager-edit` no longer creates Orders/Challenges (security
+      fix). No dashboards, no hand-made Orders. Never `v1.19.0` (re-issue
+      bug).
+- [ ] `v1.19.6` → `v1.20.5`: same RBAC fix. Nothing for us.
+- [ ] `v1.20.5` → `v1.21.4`: no default `serviceaccounts/token` Role for the
+      controller (only Vault/Route53 auth needs it); metrics port renamed in
+      the chart values. We set neither.
+- [ ] **Later:** `v1.21.4` → `v1.22.x`. Default ECDSA curve P-384, ECDSA keys
+      drop `key encipherment`, stricter validation; our RSA certificates are
+      unaffected. `v1.22.0` is from 2026-12-17: wait for a patch release.
 
 ### Ubuntu 24.04 (both servers)
 

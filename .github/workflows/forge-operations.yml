@@ -36,6 +36,11 @@
 # 16.16 does. Immich's database is left out: it runs its own image
 # (VectorChord) and is not on that update path. Authentik's database is on
 # Hearth: "26 - Hearth - Operations" has the same action.
+#
+# certificates is read-only: cert-manager's deployments and images, the
+# ClusterIssuers, every Certificate (Ready, expiry, next renewal) and what is
+# still in flight. Fails when an issuer or a certificate is not Ready: the
+# baseline before, and the check after, each cert-manager upgrade.
 # ==============================================================================
 
 name: 36 - Forge - Operations
@@ -56,6 +61,7 @@ on:
           - nextcloud-files-scan-and-cleanup
           - helm-uninstall
           - postgres-reindex
+          - certificates
       release:
         description: "helm-uninstall only: Helm release name (= the retired strata module's name)"
         type: string
@@ -176,6 +182,51 @@ jobs:
           ssh -i ~/.ssh/haven_ed25519 -o StrictHostKeyChecking=no \
             root@${{ steps.ssh.outputs.server_ip }} \
             "kubectl exec -n documents deploy/nextcloud -c nextcloud -- php occ files:cleanup"
+
+      # ------------------------------------------------------------------
+      # cert-manager — certificate status (read-only)
+      # ------------------------------------------------------------------
+      # What runs (cert-manager deployments and images), whether each
+      # ClusterIssuer is Ready, every Certificate with its Ready state,
+      # expiry and next renewal, and any CertificateRequest, Order or
+      # Challenge still in flight. Fails when an issuer or a certificate is
+      # not Ready, so it doubles as the check after a cert-manager upgrade.
+      - name: cert-manager — certificates
+        if: ${{ inputs.action == 'certificates' }}
+        run: |
+          ssh -i ~/.ssh/haven_ed25519 -o StrictHostKeyChecking=no \
+            root@${{ steps.ssh.outputs.server_ip }} 'bash -s' <<'EOF'
+          set -euo pipefail
+          ready='{.status.conditions[?(@.type=="Ready")].status}'
+          echo "=== cert-manager deployments"
+          kubectl get deployments -A --no-headers \
+            -o custom-columns='NS:.metadata.namespace,NAME:.metadata.name,READY:.status.readyReplicas,IMAGE:.spec.template.spec.containers[*].image' \
+            | grep -i 'cert-manager' || echo "(none found)"
+          echo
+          echo "=== ClusterIssuers"
+          kubectl get clusterissuers \
+            -o custom-columns="NAME:.metadata.name,READY:.status.conditions[?(@.type==\"Ready\")].status,MESSAGE:.status.conditions[?(@.type==\"Ready\")].message"
+          echo
+          echo "=== Certificates"
+          kubectl get certificates -A \
+            -o custom-columns="NS:.metadata.namespace,NAME:.metadata.name,READY:.status.conditions[?(@.type==\"Ready\")].status,NOT_AFTER:.status.notAfter,RENEWAL:.status.renewalTime,SECRET:.spec.secretName"
+          echo
+          echo "=== In flight (CertificateRequests, Orders, Challenges)"
+          kubectl get certificaterequests,orders,challenges -A 2>&1 || true
+          echo
+          bad=0
+          for name in $(kubectl get clusterissuers -o jsonpath='{.items[*].metadata.name}'); do
+            [ "$(kubectl get clusterissuer "$name" -o jsonpath="$ready")" = "True" ] \
+              || { echo "::error::ClusterIssuer $name is not Ready"; bad=1; }
+          done
+          while read -r ns name; do
+            [ -n "$name" ] || continue
+            [ "$(kubectl get certificate -n "$ns" "$name" -o jsonpath="$ready")" = "True" ] \
+              || { echo "::error::Certificate $ns/$name is not Ready"; bad=1; }
+          done < <(kubectl get certificates -A --no-headers -o custom-columns='NS:.metadata.namespace,NAME:.metadata.name')
+          [ "$bad" = 0 ] && echo "OK: every ClusterIssuer and Certificate is Ready."
+          exit "$bad"
+          EOF
 
       # ------------------------------------------------------------------
       # PostgreSQL — rebuild every index

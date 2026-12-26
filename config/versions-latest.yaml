@@ -52,12 +52,14 @@ spec:
       # blocked by default. Moving to it means changing the wud module's image.
     charts:
       cert-manager:
-        # prd: v1.16.2. v1.22 switches the default ECDSA curve to P-384 and
-        # validates more strictly. v1.21.4 is the safer intermediate step.
+        # prd: v1.17.4 (step 1 of 5, 2026-12-26). One minor at a time, latest
+        # patch of each: v1.18.6, v1.19.6, v1.20.5, v1.21.4, then v1.22.x.
+        # v1.22 switches the default ECDSA curve to P-384 (our certificates
+        # are RSA) and validates more strictly; wait for a v1.22 patch.
         version: v1.22.0
         status: unverified
         reason: The chart registry was not checked; the version assumes the chart tracks the v1.22.0 app release.
-        reviewed: 2026-12-23
+        reviewed: 2026-12-26
       gatus:
         version: 1.5.0 # ships gatus v5.34.0 (app latest v5.38.0); the twin index was last generated 2026-02-10
         reviewed: 2026-12-23

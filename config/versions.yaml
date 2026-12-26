@@ -70,11 +70,14 @@ spec:
         reviewed: 2026-09-08
     charts:
       cert-manager:
-        version: v1.16.2
-        status: held
-        available: v1.21.1
-        reason: v1.21 removes the tokenrequest RBAC and renames the metrics port in the chart values; needs a reviewed upgrade.
-        reviewed: 2026-09-08
+        # One minor at a time, latest patch of each (cert-manager's upgrade
+        # guide): v1.16.2 -> v1.17.4 -> v1.18.6 -> v1.19.6 -> v1.20.5 ->
+        # v1.21.4, later v1.22.x. Deploy 33, then 36 certificates after each.
+        # Keep chart_version in config/forge/modules/cert-manager.yaml in step.
+        # Step 1 (2026-12-26): v1.16.2 -> v1.17.4.
+        version: v1.17.4
+        available: v1.22.0
+        reviewed: 2026-12-26
       gatus:
         version: 1.0.0
         status: unverified
