@@ -96,8 +96,11 @@ spec:
         version: 3.2.0
         reviewed: 2026-09-08
       nextcloud:
+        # Phase 4 in two steps. Step 1 (2026-12-26): chart stays 9.2.6, the
+        # module overrides image.tag to 34.0.7-apache (no chart ships it).
+        # Step 2: chart 9.4.7 (Nextcloud 35.0.4) and drop the override.
         version: 9.2.6
-        reviewed: 2026-09-08
+        reviewed: 2026-12-26
     artifacts:
       k3s:
         # k3s on Forge (installed binary; the rancher/k3s tag only names the

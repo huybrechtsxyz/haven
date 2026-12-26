@@ -18,6 +18,15 @@ spec:
   # chart's top-level keys are fixed by the chart itself, so spec.configuration
   # (no module-name prefixing) is used instead of spec.services.
   configuration:
+    # Phase 4 step 1 (2026-12-26): Nextcloud 34.0.3 -> 34.0.7, the newest
+    # point release of 34, before the 35 major (Nextcloud's upgrade rule).
+    # No chart ships 34.0.7 (9.2.6 = 34.0.3, 9.3.0 = 34.0.4), so override
+    # the image on chart 9.2.6. The chart uses image.tag verbatim, so it
+    # carries the flavor itself. Step 2 (chart 9.4.7 = 35.0.4) removes this
+    # block. The image runs `occ upgrade` on start; Nextcloud refuses to
+    # downgrade, so a rollback is a restore from the Forge backup.
+    image:
+      tag: "34.0.7-apache"
     nextcloud:
       host: docs.huybrechts.xyz
       username: admin
@@ -213,16 +222,17 @@ spec:
     # once before trusting production (rate-limited to 5 certs/domain/week).
     # docs-tls confirmed Ready=True via letsencrypt-staging — switched to
     # letsencrypt-prod for a real trusted cert (2026-08-29).
+    #
+    # The chart takes the ingress host from nextcloud.host (path defaults to
+    # /), so there is no ingress.hosts key. The build still warns that
+    # ingress.className, ingress.tls and persistence.storageClass are not in
+    # the chart's values: they are only commented out in its values.yaml,
+    # and its ingress / PVC templates use them, so they take effect.
     ingress:
       enabled: true
       className: traefik
       annotations:
         cert-manager.io/cluster-issuer: letsencrypt-prod
-      hosts:
-        - host: docs.huybrechts.xyz
-          paths:
-            - path: /
-              pathType: Prefix
       tls:
         - hosts:
             - docs.huybrechts.xyz

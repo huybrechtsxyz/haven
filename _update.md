@@ -404,6 +404,20 @@ Order, lowest risk first:
       chart values: check them here.
       - [ ] 34.0.3 → 34.0.7: `image.tag: 34.0.7` on chart `9.2.6` (no chart
             ships 34.0.7; the newest 34 chart, `9.3.0`, ships 34.0.4).
+            Branch `nextcloud`. Read 2026-12-26: the chart uses `image.tag`
+            verbatim (empty means `<appVersion>-<flavor>`), so the value is
+            `34.0.7-apache`; `nextcloud/docker` lists 34.0.7 (apache). The
+            build warnings: `ingress.className`, `ingress.tls` and
+            `persistence.storageClass` are used by the chart's templates;
+            `ingress.hosts` is not (the host comes from `nextcloud.host`),
+            so it is removed. The image runs `occ upgrade` on start;
+            Nextcloud will not downgrade, so rollback = restore. Backup:
+            the 02:30 UTC Forge run (`pg_dumpall` in `nextcloud-postgres` +
+            the data PVC); check it in Healthchecks first. Baseline deploy
+            `33` from `nextcloud` at `main` (2026-12-26 13:53) ok. Deploy
+            `33`. Check: Admin → Overview shows 34.0.7 with no new
+            warnings; SSO login; Haven / Media / Books open; the next
+            `nextcloud-scan-cron` run succeeds.
       - [ ] chart `9.2.6` → `9.4.7` (35.0.4), dropping the `image.tag`
             override. PostgreSQL 16 is supported (14–18).
 - [ ] **5. Jellyfin** chart `3.2.0` → `3.7.0` (Jellyfin 10.11.11 → 12.4). No
@@ -641,6 +655,12 @@ the playbooks differ (Docker vs k3s) anyway. Fix the gaps instead:
       lookup error fail the run. Later, if the report proves too manual,
       Renovate with a regex manager on `config/versions.yaml` (see
       `.github/dependabot.yml`) can open the PRs instead.
+- [ ] **On-demand backup.** A `backup` action in `35 - Forge -
+      Maintenance` (and `25` for Hearth) that runs the installed
+      `backup.sh` now and waits for it, then lists the newest archive. Each
+      Phase 4 migration then starts from a backup taken minutes before,
+      not the 02:30 UTC run. Shares the maintenance lock, so it cannot
+      overlap a deploy or reboot.
 - [ ] **Shared steps.** All 12 server workflows repeat the branch guard,
       the SSH key write/remove and the SSH rule open/close. Move the branch
       guard into a composite action (`.github/actions/branch-guard`) and
