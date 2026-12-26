@@ -529,15 +529,39 @@ Order, lowest risk first:
             database kept) as the "forgot admin password" fix.
       - [ ] Stale clients from the old database log "Invalid token" on
             `/socket`: sign out or clear site data on those devices.
-      - [ ] Forge backup (first run 2026-12-26, archive
+      - [x] Forge backup (first run 2026-12-26, archive
             `forge-2026-12-26T20:17`): `system/pgadmin-data` is skipped with
             "tar: ./sessions: file changed as we read it". In
             `backup.sh.j2`, accept tar exit code 1 (files changed, archive
             still written) and fail only on 2.
-      - [ ] Forge backup: every log line shows the start time (20:17:27);
-            the timestamp is taken once. Take it per line in `backup.sh.j2`.
-      - [ ] Remove the stray `/opt/haven/{var` directory on Forge (an
-            unexpanded `{...}` pattern somewhere).
+            Done 2026-12-26 (branch `backup-fixes`): `32` with
+            `configure_borg`, then `35` `backup`: "tarred
+            system/pgadmin-data (…; files changed while reading)", archive
+            `forge-2026-12-26T21:45`, rc 0.
+      - [ ] Backup log: every line shows the start time (20:17:27); the
+            timestamp is taken once. Fixed per line in Forge and Hearth
+            `backup.sh.j2` and Hearth `ksuite-backup.sh.j2`. Forge checked
+            2026-12-26 (times 21:45:06 → 21:49:03). Left: Hearth's 02:00 run,
+            `/var/log/haven-backup.log`, times that move.
+      - [x] Remove the stray `/opt/haven/{var` directory on Forge. Cause:
+            the first-boot `mkdir -p .../{a,b}` in both Terraform modules
+            (cloud-init's shell does not expand braces); Hearth had
+            `/opt/haven/{etc,var`. Written out per folder in Terraform
+            (user_data is ignored on the live servers); `forge-config.yml`
+            and `hearth-config.yml` remove the folders. Done 2026-12-26:
+            removed on both (`32`, `22`).
+      - [ ] Forge backup: the volume tars are gzipped, so Borg cannot
+            deduplicate them across nights: the second archive of
+            2026-12-26 added 1.19 GB of 2.07 GB. Write plain `.tar` (Borg
+            compresses itself) and check the next archive adds little.
+      - [ ] **Borg repokey was public.** The repository and its Actions logs
+            are public, and "Show BorgBackup repokey" printed the key (it is
+            encrypted with the passphrase, which was never printed) on every
+            `22` run with `configure_borg` and on `21`/`31` with it. Removed
+            from `hearth-config.yml`, `hearth-init.yml`, `forge-init.yml` and
+            the guides (branch `backup-fixes`). Left: delete the logs of
+            those runs (run → … → Delete all logs), and check both keys are
+            in Vaultwarden ("BorgBackup Hearth", "BorgBackup Forge").
 - [ ] **6. Immich** chart `0.13.1` → `0.14.0` (Immich v3.2.2 → v4.0.1). The
       biggest one; follow https://immich.app/blog/v4-migration.
       - [x] **Yuvomi first.** Checked 2026-12-26 against the v3.2.2 and
