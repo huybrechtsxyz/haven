@@ -64,7 +64,13 @@
 # deleted), invalid indexes and the vector index tables, then the lines of
 # the Postgres and Immich server logs about the upgrade, the reindex and the
 # schema check. Added for the 2026-12-26 Postgres 14 -> 19 upgrade. Fails
-# when a pod is not ready, Postgres is not 19, or an index is invalid.
+# when a pod is not ready, Postgres is not 19, the vchord extension or
+# clip_index/face_index is missing, or an index is invalid.
+#
+# immich-restart restarts the Immich server (a short outage), waits for it
+# to rebuild the vector indexes, then runs the immich-check checks. Needed
+# after a Postgres major upgrade: the upgrade drops vchord and the vector
+# indexes, and the server only recreates them when it starts.
 # ==============================================================================
 
 name: 36 - Forge - Operations
@@ -89,6 +95,7 @@ on:
           - jellyfin-db-check
           - jellyfin-db-recreate
           - immich-check
+          - immich-restart
       release:
         description: "helm-uninstall only: Helm release name (= the retired strata module's name)"
         type: string
@@ -412,8 +419,35 @@ jobs:
       # (the upgrade) and of the Immich server (reindex, schema drift,
       # errors), from the current container and, when it restarted, the
       # previous one.
+      #
+      # immich-restart first restarts the Immich server: at start it
+      # creates the vchord extension when it is missing and rebuilds the
+      # vector indexes (clip_index, face_index), which the Postgres major
+      # upgrade drops. It waits for the rollout and then up to 10 minutes
+      # for both indexes; the check below then runs as for immich-check.
+      - name: Immich — restart the server
+        if: ${{ inputs.action == 'immich-restart' }}
+        run: |
+          ssh -i ~/.ssh/haven_ed25519 -o StrictHostKeyChecking=no \
+            root@${{ steps.ssh.outputs.server_ip }} 'bash -s' <<'EOF'
+          set -euo pipefail
+          ns=immich
+          echo "=== Restarting deployment/immich-server"
+          kubectl rollout restart deployment/immich-server -n "$ns"
+          kubectl rollout status deployment/immich-server -n "$ns" --timeout=600s
+          echo
+          echo "=== Waiting for clip_index and face_index (up to 10 minutes)"
+          sql() { kubectl exec -n "$ns" deploy/immich-postgres -- psql -U immich -d immich -Atc "$1" </dev/null; }
+          for i in $(seq 1 60); do
+            n=$(sql "SELECT count(*) FROM pg_indexes WHERE indexname IN ('clip_index','face_index')" || echo 0)
+            if [ "$n" = 2 ]; then echo "Both indexes present after about $((i * 10)) s."; exit 0; fi
+            sleep 10
+          done
+          echo "::warning::The indexes did not appear within 10 minutes: see the check below."
+          EOF
+
       - name: Immich — check
-        if: ${{ inputs.action == 'immich-check' }}
+        if: ${{ inputs.action == 'immich-check' || inputs.action == 'immich-restart' }}
         run: |
           ssh -i ~/.ssh/haven_ed25519 -o StrictHostKeyChecking=no \
             root@${{ steps.ssh.outputs.server_ip }} 'bash -s' <<'EOF'
@@ -440,14 +474,27 @@ jobs:
           [ "${version:0:2}" = "19" ] || { echo "::error::Postgres is not 19 (server_version_num $version)"; bad=1; }
           echo
           echo "=== Extensions"
-          sql "SELECT extname || ' ' || extversion FROM pg_extension ORDER BY 1"
+          exts=$(sql "SELECT extname || ' ' || extversion FROM pg_extension ORDER BY 1")
+          echo "$exts"
+          # The upgrade image drops vchord; the Immich server creates it
+          # again when it starts (immich-restart).
+          echo "$exts" | grep -q '^vchord ' \
+            || { echo "::error::extension vchord is missing: restart the Immich server (immich-restart)"; bad=1; }
           echo
           echo "=== Invalid indexes (expected: none)"
           invalid=$(sql "SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid")
           if [ -n "$invalid" ]; then echo "::error::invalid indexes: $invalid"; bad=1; else echo "(none)"; fi
           echo
           echo "=== Vector indexes and row counts"
-          sql "SELECT indexname || ' on ' || tablename FROM pg_indexes WHERE indexname IN ('clip_index','face_index')" || true
+          for idx in clip_index face_index; do
+            def=$(sql "SELECT indexdef FROM pg_indexes WHERE indexname = '$idx'")
+            if [ -n "$def" ]; then
+              echo "$idx: $def"
+            else
+              echo "::error::index $idx is missing: restart the Immich server (immich-restart)"
+              bad=1
+            fi
+          done
           for t in asset smart_search face_search; do
             echo "$t: $(sql "SELECT count(*) FROM $t" 2>&1 || true)"
           done
@@ -472,7 +519,7 @@ jobs:
           logs immich-postgres 'upgrad|pg_upgrade|major|ready to accept|fatal|error|panic'
           logs immich-server 'reindex|drift|migration|immich server is listening|error|fatal'
           if [ "$bad" = 0 ]; then
-            echo "OK: pods ready, Postgres 19, no invalid indexes."
+            echo "OK: pods ready, Postgres 19, vchord installed, clip_index and face_index present, no invalid indexes."
           fi
           exit "$bad"
           EOF
