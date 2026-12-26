@@ -334,7 +334,7 @@ time to restore if it goes wrong. All are **One-way**.
 Targets re-checked 2026-12-26 (all still the latest, except where noted).
 Order, lowest risk first:
 
-- [ ] **1. Homarr** chart `8.29.0` → `8.47.1` (Homarr v1.77.0 → v2.17.1, a
+- [x] **1. Homarr** chart `8.29.0` → `8.47.1` (Homarr v1.77.0 → v2.17.1, a
       major). Branch `homarr`. Read 2026-12-26: the chart's `values.yaml`
       differs only in the image tag, so our module is unchanged apart from
       `chart_version`. v2 rebuilds board editing (Containers replace Groups
@@ -344,7 +344,8 @@ Order, lowest risk first:
       (it covers every local-path volume). Deploy `33`. Check: sign in with
       the Authentik button; boards still there (groups now containers);
       admins / parents / members each see what they should; app links and
-      widgets load.
+      widgets load. Done 2026-12-26: deploy `33` from `homarr` ok (release
+      rev 52, `homarr-8.47.1` / v2.17.1); all four checks ok.
 - [ ] **2. WUD** (Hearth) `fmartinou/whats-up-docker:6.6.1` →
       `getwud/wud:9.11.0`. The project was renamed: change the wud module's
       `image` (a pin can only move the tag), then pin it. Label-defined exec
