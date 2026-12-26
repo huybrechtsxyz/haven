@@ -530,13 +530,23 @@ Order, lowest risk first:
             Done 2026-12-26: deploy `33` from `recreate` (`d6b7978`): both
             switched, gatus rev 72, homarr rev 67, nothing stuck; dashboard
             and status page with history ok.
-      - [ ] Remove the three `data/db-replaced-*` folders from the
+      - [x] Remove the three `data/db-replaced-*` folders from the
             jellyfin-config volume.
-      - [ ] Make the media mount read-only (the comment says read-only;
+            Done 2026-12-26 with the new `36` `jellyfin-db-replaced-cleanup`
+            (confirm = DELETE, branch `followups`): three folders deleted
+            (about 1.8 MB), the live `jellyfin.db` kept.
+      - [x] Make the media mount read-only (the comment says read-only;
             the hostPath mount is not).
+            Already read-only since chart 3.7.0 (its default
+            `persistence.media.readOnly: true`; the note was from 3.2.0).
+            Now set explicitly in `jellyfin.yaml`; deploy `33` from
+            `followups`: jellyfin rev 77, mount unchanged.
       - [ ] "Close temporary SSH access" fails with a jq error when the
             run stopped before SSH was opened (empty firewall id): skip it
-            then.
+            then. Fixed 2026-12-26 in `hetzner-ssh-close` (branch
+            `followups`): no firewall id logs "No SSH rule was opened" and
+            exits 0. Left: see it on a run that stops at an input check
+            (e.g. `36` `jellyfin-db-replaced-cleanup` without confirm).
       - [ ] Optional: a `jellyfin-wizard-reset` action (wizard only,
             database kept) as the "forgot admin password" fix.
       - [ ] Stale clients from the old database log "Invalid token" on
