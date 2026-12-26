@@ -501,6 +501,10 @@ Order, lowest risk first:
             - [ ] Dashboard → API Keys → new key; store it as
                   `JELLYFIN_API_KEY` in Infisical; deploy `33` (applies
                   Recreate, re-registers SSO with the new key).
+            - [ ] SSO registration sets `enableAllFolders: true`: every
+                  family member sees every library. Check with one
+                  member's login (libraries visible, playback, a TV via
+                  Quick Connect).
             - [ ] `36` `jellyfin-db-check` reports ok.
             - [ ] Then the "After" checks above.
             - [ ] Recreate for the other SQLite apps (Homarr, Gatus,

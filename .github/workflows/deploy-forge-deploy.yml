@@ -298,6 +298,9 @@ jobs:
             exit 0
           fi
 
+          # enableAllFolders: every SSO user sees every library (family
+          # decision 2026-12-26). Without it the plugin gives new users no
+          # library access. The plugin applies it at each SSO login.
           PAYLOAD=$(jq -n \
             --arg secret "$JELLYFIN_SSO_SECRET" \
             '{
@@ -310,6 +313,7 @@ jobs:
               oidScopes: ["groups"],
               adminRoles: ["admins"],
               roles: ["admins", "parents", "members"],
+              enableAllFolders: true,
               schemeOverride: "https"
             }')
 
