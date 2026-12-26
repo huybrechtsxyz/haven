@@ -579,12 +579,19 @@ Order, lowest risk first:
             1.5.0`, both indexes `vchordrq`, no invalid indexes, row counts
             unchanged (1716 assets, 1121 smart_search, 3603 face_search).
             Photos, smart search and faces ok.
-      - [ ] **Step 2b:** the same tag without `-upgrade`
+      - [x] **Step 2b:** the same tag without `-upgrade`
             (`19-vectorchord1.5.0`); deploy `33`; then `36` `immich-check`
             (the warning "only for upgrading" gone, no restart needed: the
-            extension and indexes stay) and Immich still works. Later,
-            once all is well: delete `data/14.bak` on the immich-postgres
-            volume.
+            extension and indexes stay) and Immich still works.
+            Done 2026-12-26: deploy `33` from `immich` (`c162b05`); new
+            Postgres pod on `19-vectorchord1.5.0`, log only "ready to
+            accept connections"; `immich-check` ok (PG 19.0 on `data/19`,
+            `vchord 1.5.0`, both indexes `vchordrq`, none invalid). Photos,
+            smart search and faces ok.
+      - [ ] **Later**, after some weeks on 19 and a few nightly backups:
+            delete `data/14.bak` (415 MB) on the immich-postgres volume.
+            From then on, rollback to 14 is only by restoring the Postgres
+            dump from Borg.
 - [ ] **Later, own tasks:** PostgreSQL for Nextcloud and Firefly, and Redis
       for Nextcloud. Rule: each service runs the image and major its own
       project ships. Check what Nextcloud's and Firefly's official
