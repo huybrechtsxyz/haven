@@ -395,7 +395,7 @@ Order, lowest risk first:
       endpoints green; uptime history from before is still there (PVC
       kept); the new UI shows the hearth / forge groups. Done 2026-12-26:
       deploy `33` from `gatus`; all four checks ok.
-- [ ] **4. Nextcloud** 34.0.3 → 35.0.4, in two steps. Nextcloud wants the
+- [x] **4. Nextcloud** 34.0.3 → 35.0.4, in two steps. Nextcloud wants the
       newest point release of the current major before the next major.
       Disable third-party apps that do not support 35 first. Check after
       each step: sign in through SSO, the Haven / Media / Books external
@@ -420,7 +420,7 @@ Order, lowest risk first:
             `nextcloud-scan-cron` run succeeds. Done 2026-12-26: deploy `33`
             from `nextcloud` (`f794826`) ok, 15 build warnings (was 16);
             all four checks ok.
-      - [ ] chart `9.2.6` → `9.4.7` (35.0.4), dropping the `image.tag`
+      - [x] chart `9.2.6` → `9.4.7` (35.0.4), dropping the `image.tag`
             override. PostgreSQL 16 is supported (14–18). Read 2026-12-26:
             chart diff is only `cronjob.cronjob.suspend` (type `cronjob`;
             ours is `sidecar`), the collabora subchart and the metrics
@@ -435,7 +435,9 @@ Order, lowest risk first:
             for expensive repair steps: `occ maintenance:repair
             --include-expensive`); SSO login; Haven / Media / Books open;
             no app disabled by the upgrade (Apps → Disabled); the next
-            `nextcloud-scan-cron` run succeeds.
+            `nextcloud-scan-cron` run succeeds. Done 2026-12-26: deploy
+            `33` from `nextcloud` (`13efac9`) ok, release rev 69
+            `nextcloud-9.4.7` / 35.0.4; all checks ok.
 - [ ] **5. Jellyfin** chart `3.2.0` → `3.7.0` (Jellyfin 10.11.11 → 12.4). No
       rollback without a full restore. Remove third-party repository plugins
       first.
