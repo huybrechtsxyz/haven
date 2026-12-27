@@ -7,8 +7,6 @@ spec:
   configuration: config
   discovery:
     exclude:
-      # v0-v3 archives: strata v1 documents, kept for reference only.
-      - .archive
       # Helm chart templates are Go-template YAML, not strata documents.
       - services/*/templates
   # No remotes yet: in-repo modules omit `remote` (= this repository) and each

@@ -91,4 +91,4 @@ One-off Job/Pod using an rclone image, mounting the same hostPath `/mnt/haven-da
 
 ## Prior migration (Wave 1/Wave 2 — Kamatera → Hetzner, Google Workspace → kSuite)
 
-See `.archive/v1/docs/migration.md` for the historical domain-transfer and infrastructure-cutover record from the original two-wave migration plan (Kamatera VPS decommission, domain transfers to INWX, Bitwarden Team → Vaultwarden). That migration is complete; this document now tracks the **data migration** phase (Google Drive → self-hosted apps) described above.
+The historical domain-transfer and infrastructure-cutover record from the original two-wave migration plan (Kamatera VPS decommission, domain transfers to INWX, Bitwarden Team → Vaultwarden) is in the git history (`.archive/v1/docs/migration.md`, removed 2026-12-27). That migration is complete; this document now tracks the **data migration** phase (Google Drive → self-hosted apps) described above.

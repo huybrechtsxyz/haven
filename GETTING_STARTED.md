@@ -8,7 +8,7 @@ goes from `config/` to production with strata v2.
 ## Repository layout
 
 ```
-strata.yaml        Solution manifest — names the solution, excludes .archive/ and Helm templates
+strata.yaml        Solution manifest — names the solution, excludes Helm templates
 config/            Every strata document (found by walking the tree, referenced by name):
   configuration.yaml     provider/topology registry, allowed secret stores
   registry/              providerconfig (hetzner), topologyconfig (compose, k3s)
