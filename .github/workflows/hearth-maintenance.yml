@@ -11,6 +11,17 @@
 #                   Never reboots.
 #   upgrade-reboot  As upgrade, then reboot if Ubuntu says it is needed
 #                   (/var/run/reboot-required) and check the containers again.
+#   backup-log      Report only: what starts backup.sh (every crontab,
+#                   /etc/cron*, systemd timers, running processes), the
+#                   last two runs in /var/log/haven-backup.log without
+#                   borg's list of changed files, and per archive of the
+#                   last 20 (borg info): user, start, files, size.
+#   backup          As backup-log, then run the nightly Borg backup now (the
+#                   installed /opt/haven/scripts/backup.sh, as the nightly
+#                   cron job does) and wait for it: borg create, prune,
+#                   compact. Use it right before a one-way migration.
+#                   Note: prune keeps the last archive per day, so the
+#                   nightly archive of the same day is pruned.
 #
 # Why: unattended-upgrades installs security updates daily but never
 # reboots, so kernel/libc/systemd fixes wait for a manual reboot; and it
@@ -33,13 +44,15 @@ on:
         type: string
         required: true
       action:
-        description: "check = report only; upgrade = install updates; upgrade-reboot = install and reboot if needed"
+        description: "check = report only; upgrade = install updates; upgrade-reboot = install and reboot if needed; backup-log = show what runs the backup and its last runs; backup = run the Borg backup now"
         type: choice
         default: check
         options:
           - check
           - upgrade
           - upgrade-reboot
+          - backup-log
+          - backup
 
 permissions:
   contents: read
@@ -114,12 +127,80 @@ jobs:
       # Maintenance
       # ------------------------------------------------------------------
       - name: Run hearth-maintenance playbook (${{ inputs.action }})
+        if: ${{ inputs.action != 'backup' && inputs.action != 'backup-log' }}
         working-directory: deploy/ansible-hearth
         run: |
           ansible-playbook hearth-maintenance.yml \
             -i "${{ steps.ssh.outputs.server_ip }}," \
             --private-key ~/.ssh/haven_ed25519 \
             -e maintenance_action=${{ inputs.action }}
+
+      # backup-log (read only) and backup: first what starts backup.sh
+      # (every crontab, /etc/cron*, systemd timers, running processes) and
+      # the last two runs in the log, without borg's list of changed files.
+      # backup then runs the same script and log as the nightly cron job;
+      # its output ends with borg's --stats and "completed successfully",
+      # and it exits non-zero on any failure.
+      - name: Borg backup (${{ inputs.action }})
+        if: ${{ inputs.action == 'backup' || inputs.action == 'backup-log' }}
+        run: |
+          ssh -i ~/.ssh/haven_ed25519 -o StrictHostKeyChecking=no \
+            root@${{ steps.ssh.outputs.server_ip }} 'bash -s -- ${{ inputs.action }}' <<'EOF'
+          set -euo pipefail
+          action="$1"
+          log=/var/log/haven-backup.log
+          script=/opt/haven/scripts/backup.sh
+          echo "=== server time: $(date) / $(date --utc)"
+          echo "=== crontabs that mention backup (every user)"
+          for u in $(cut -d: -f1 /etc/passwd); do
+            crontab -u "$u" -l 2>/dev/null | grep -a 'backup' | sed "s|^|crontab $u: |" || true
+          done
+          echo "=== /etc/crontab and /etc/cron.d"
+          grep -aHn 'backup' /etc/crontab /etc/cron.d/* 2>/dev/null || echo "(none)"
+          echo "=== /var/spool/cron/crontabs"
+          ls -la /var/spool/cron/crontabs 2>&1 || true
+          echo "=== systemd timers that mention backup"
+          systemctl list-timers --all --no-pager 2>/dev/null | grep -i 'backup' || echo "(none)"
+          echo "=== backup.sh or borg running now"
+          pgrep -af 'backup\.sh|borg' || echo "(none)"
+          echo "=== $log: the last two runs, without borg's file list"
+          if [ -f "$log" ]; then
+            from=$(awk '/haven-backup — starting archive/ { if ($NF != last) { k++; first[k] = NR }; last = $NF }
+                        END { print (k >= 2 ? first[k-1] : (k == 1 ? first[1] : 1)) }' "$log")
+            tail -n +"$from" "$log" \
+              | grep -av -e '^[AME] /' -e '^Reading cached archive chunk index' \
+                         -e '^Fetching and building archive index' -e '^Merging into master chunks index' \
+              || true
+          else
+            echo "(no $log)"
+          fi
+          # Per archive: who made it, when, how many files, how big. A full
+          # Hearth archive has about 4000 files; one made as the haven user
+          # (no Authentik postgresql/ or media/) about 200. The settings are
+          # read from the installed script; nothing secret is printed.
+          echo "=== borg info --last 20 (user, files and size per archive)"
+          if [ -r "$script" ] && [ -r /opt/haven/.borg_passphrase ]; then
+            (
+              BORG_PASSPHRASE="$(cat /opt/haven/.borg_passphrase)"
+              export BORG_PASSPHRASE
+              eval "$(grep -E '^export BORG_(RSH|REPO)=' "$script")"
+              borg info --last 20 "$BORG_REPO" 2>&1 \
+                | grep -aE '^(Archive name|Username|Time \(start\)|Number of files|This archive):'
+            ) || echo "(borg info failed)"
+          else
+            echo "(no $script or passphrase file)"
+          fi
+          [ "$action" = "backup" ] || exit 0
+          if [ ! -x "$script" ]; then
+            # Installed by "22 - Hearth - Config" only with configure_borg.
+            echo "::error::$script is not installed. What the server has:"
+            echo "=== /opt/haven/scripts"; ls -la /opt/haven/scripts 2>&1 || true
+            echo "=== borg"; command -v borg || echo "(borg not installed)"
+            exit 1
+          fi
+          echo "=== running $script"
+          "$script" 2>&1 | tee -a "$log"
+          EOF
 
       # ------------------------------------------------------------------
       # Cleanup — always remove the key and the temporary SSH rule

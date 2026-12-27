@@ -560,11 +560,13 @@ Order, lowest risk first:
             `configure_borg`, then `35` `backup`: "tarred
             system/pgadmin-data (…; files changed while reading)", archive
             `forge-2026-12-26T21:45`, rc 0.
-      - [ ] Backup log: every line shows the start time (20:17:27); the
+      - [x] Backup log: every line shows the start time (20:17:27); the
             timestamp is taken once. Fixed per line in Forge and Hearth
             `backup.sh.j2` and Hearth `ksuite-backup.sh.j2`. Forge checked
             2026-12-26 (times 21:45:06 → 21:49:03). Left: Hearth's 02:00 run,
             `/var/log/haven-backup.log`, times that move.
+            Hearth seen 2026-12-27 with the new `25` `backup`: 09:41:54 →
+            09:42:00 over the run (archive `hearth-2026-12-27T09:41`, rc 0).
       - [x] Remove the stray `/opt/haven/{var` directory on Forge. Cause:
             the first-boot `mkdir -p .../{a,b}` in both Terraform modules
             (cloud-init's shell does not expand braces); Hearth had
@@ -594,6 +596,48 @@ Order, lowest risk first:
             the guides (branch `backup-fixes`). Done 2026-12-26: the logs
             of every `21`, `22` and `31` run deleted; both repokeys are in
             Infisical (off-site; the comments and guides now say so).
+      - [ ] Hearth nightly backup starts twice: every night (25, 26 and
+            27 December) the log has two "starting archive" lines in the
+            same second; on 2026-12-27 the second ended with "Archive
+            hearth-2026-12-27T01:00 already exists", rc 2. The playbook
+            installs one root job (`haven-borg-backup`); the other is an
+            older entry on the server. Found 2026-12-27 with `25`
+            `backup-log`: the same job in the `haven` user's crontab (file
+            of 2026-06-05). Worse than a double run: as `haven`, Borg cannot
+            read `authentik/postgresql`, `authentik/media`,
+            `etc/caddy/config/caddy` and `etc/authentik/templates` and
+            skips them (rc 1), so the night's archive lacked Authentik's
+            database whenever that copy won the race
+            (`hearth-2026-12-27T01:00`: 210 files, 3.56 MB; the manual root
+            run 3985 files, 258 MB). Fix (branch `hearth-backup`):
+            `hearth-config.yml` removes the job from `haven`'s crontab;
+            `backup-log` also prints `borg info --last 20` (user, files,
+            size per archive). Check: `22` with `configure_borg` (the task
+            changed), `25` `backup-log` (only root's entry; which archives
+            are short), next morning one 02:00 run with "completed
+            successfully".
+            Done 2026-12-27: `22` removed the `haven` entry (changed);
+            `backup-log` shows only root's. `borg info` of the 17 archives:
+            complete (root, 3747–5783 files, 225–301 MB): 06-30, 07-31,
+            08-31, 09-30, 10-31, 11-29, 12-13, 12-21, 12-23, 12-25, 12-26,
+            12-27T09:41. Short (`haven`, 208–210 files, 3.5–7.6 MB; no
+            Authentik database or media): 11-30, 12-06, 12-20, 12-22,
+            12-24. Kept as they are (they hold Vaultwarden and age out);
+            11-30 is November's monthly, so once 11-29 leaves the weekly
+            rule November has no Authentik restore point. Left: next
+            morning `backup-log` shows one 02:00 run, rc 0, "completed
+            successfully". Also: cron runs in
+            the server's local time, so "02:00 UTC" (Hearth) and "02:30
+            UTC" (Forge) in the comments are 02:00 / 02:30 Brussels time
+            (archives `…T01:00`, `…T01:30`).
+      - [ ] Hearth backup copies live databases: `borg create` reads
+            `var/data/authentik` (with `postgresql/`, the running data
+            directory) and `var/data/vaultwarden` (SQLite and its WAL) as
+            files, so a restore may not start cleanly. Forge dumps instead
+            (`pg_dumpall`). Before `borg create`: a `pg_dumpall` of the
+            Authentik Postgres and a `sqlite3 .backup` of Vaultwarden into a
+            staging folder (0700, removed after the run), and exclude the
+            raw `postgresql/` folder. Update `backup.md`'s Hearth restore.
 - [ ] **6. Immich** chart `0.13.1` → `0.14.0` (Immich v3.2.2 → v4.0.1). The
       biggest one; follow https://immich.app/blog/v4-migration.
       - [x] **Yuvomi first.** Checked 2026-12-26 against the v3.2.2 and
@@ -881,7 +925,11 @@ the playbooks differ (Docker vs k3s) anyway. Fix the gaps instead:
       - [x] Forge: `backup` in `35` (2026-12-26, for Immich step 2a): runs
             `/opt/haven/scripts/backup.sh` over SSH, output also to the cron
             log. The archive's listing is the script's own `--stats`.
-      - [ ] Hearth: the same in `25`.
+      - [ ] Hearth: the same in `25` (branch `hearth-backup`): runs
+            `/opt/haven/scripts/backup.sh` over SSH, output also to
+            `/var/log/haven-backup.log`; first prints the earlier runs'
+            timestamped lines and the end of the log. Check: `25` with
+            `backup`, rc 0 and "completed successfully".
 - [ ] **Shared steps.** All 12 server workflows repeat the branch guard,
       the SSH key write/remove and the SSH rule open/close. Move the branch
       guard into a composite action (`.github/actions/branch-guard`) and
