@@ -1,0 +1,66 @@
+name: "Run a script on Hearth or Forge"
+description: >
+  Runs one action script (scripts/<server>/<kind>/<action>.sh) on the server
+  through scripts/run-remote.sh: the secrets named in `export`, then
+  scripts/lib/common.sh, scripts/lib/<server>.sh and the script go over SSH
+  stdin, and the remote shell reads all of it before it runs. A secret never
+  appears on a command line or in the log.
+
+  Secrets: set them in this step's `env:` (BORG_PASSPHRASE from the step
+  that resolved and masked it, BORG_REPO, ...) and list their names in
+  `export`, e.g. "BORG_PASSPHRASE BORG_REPO". Mask them (::add-mask::) where
+  they are resolved.
+
+  Needs the key hetzner-ssh-open writes (ssh_private_key) and the rule it
+  opens.
+
+inputs:
+  host:
+    description: "The server's address (hetzner-ssh-open output server_ip)"
+    required: true
+  server:
+    description: "hearth or forge: which lib to send, and the script must be under scripts/<server>/"
+    required: true
+  script:
+    description: "The script, relative to the repository root, e.g. scripts/hearth/restore/list-archives.sh"
+    required: true
+  args:
+    description: "The script's arguments, one per line (empty lines are dropped)"
+    required: false
+    default: ""
+  export:
+    description: "Names of the environment variables (set in this step's env) to send, separated by spaces"
+    required: false
+    default: ""
+  ssh_key:
+    description: "Private key file (written by hetzner-ssh-open)"
+    required: false
+    default: "~/.ssh/haven_ed25519"
+
+runs:
+  using: composite
+  steps:
+    - name: Run ${{ inputs.script }}
+      shell: bash
+      env:
+        SERVER: ${{ inputs.server }}
+        SCRIPT: ${{ inputs.script }}
+        ARGS: ${{ inputs.args }}
+        REMOTE_HOST: ${{ inputs.host }}
+        REMOTE_EXPORT: ${{ inputs.export }}
+        SSH_KEY_INPUT: ${{ inputs.ssh_key }}
+      run: |
+        set -euo pipefail
+        case "$SCRIPT" in
+          "scripts/$SERVER/"*.sh) ;;
+          *) echo "::error::$SCRIPT is not a script under scripts/$SERVER/"; exit 2 ;;
+        esac
+        case "$SSH_KEY_INPUT" in
+          "~/"*) SSH_KEY="$HOME/${SSH_KEY_INPUT#\~/}" ;;
+          *) SSH_KEY="$SSH_KEY_INPUT" ;;
+        esac
+        export SSH_KEY
+        [ -f "$SSH_KEY" ] || { echo "::error::no SSH key at $SSH_KEY: pass ssh_private_key to hetzner-ssh-open"; exit 2; }
+        mapfile -t ARGV < <(printf '%s\n' "$ARGS" | sed '/^[[:space:]]*$/d')
+        echo "$SERVER: $SCRIPT ${ARGV[*]}"
+        bash "$GITHUB_WORKSPACE/scripts/run-remote.sh" "$SERVER" "$GITHUB_WORKSPACE/$SCRIPT" "${ARGV[@]}"

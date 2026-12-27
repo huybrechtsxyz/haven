@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Stand-in for docker (scripts/test/run.sh). Logs every call to $TEST_LOG.
+#   docker compose ... config --services   prints $FAKE_COMPOSE_SERVICES
+#   docker logs C                          prints the Postgres init line
+#   docker exec ... pg_isready / psql      succeed; psql prints $FAKE_PSQL_OUT
+#   anything else                          succeeds without output
+set -euo pipefail
+echo "docker $*" >> "$TEST_LOG"
+case " $* " in
+  *" config --services "*) printf '%s\n' ${FAKE_COMPOSE_SERVICES:-caddy authentik-db authentik-server authentik-worker vaultwarden portainer} ;;
+  " logs "*) echo "PostgreSQL init process complete; ready for start up." ;;
+  *" psql "*) cat >/dev/null 2>&1 || true; echo "${FAKE_PSQL_OUT:-}" ;;
+  *) ;;
+esac
