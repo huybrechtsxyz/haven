@@ -638,6 +638,21 @@ Order, lowest risk first:
             Authentik Postgres and a `sqlite3 .backup` of Vaultwarden into a
             staging folder (0700, removed after the run), and exclude the
             raw `postgresql/` folder. Update `backup.md`'s Hearth restore.
+            Branch `hearth-dumps`: `backup.sh.j2` dumps both into
+            `/opt/haven/var/backup/hearth` (0700, removed on exit, also on
+            failure with the healthchecks `/fail` ping) and excludes
+            `postgresql/` and `db.sqlite3*`; a failed dump logs WARNING and
+            keeps that night's raw files. `sqlite3` added to Hearth's
+            packages. `backup.md`: what is backed up, the restore of both
+            dumps, the repokey in Infisical (not Vaultwarden). Cron times in
+            comments and docs are Europe/Brussels (cron uses the server's
+            zone). Check: `22` with `configure_borg` (sqlite3 installed,
+            backup script changed); `25` `backup`: "dumped authentik
+            postgres (…)", "backed up vaultwarden sqlite (…)", no WARNING,
+            the file list shows `var/backup/hearth/…` and no
+            `authentik/postgresql/…` or `db.sqlite3`, rc 0, "completed
+            successfully". Later: a restore test of the dump into a
+            throwaway Postgres container (a `26` action).
 - [ ] **6. Immich** chart `0.13.1` → `0.14.0` (Immich v3.2.2 → v4.0.1). The
       biggest one; follow https://immich.app/blog/v4-migration.
       - [x] **Yuvomi first.** Checked 2026-12-26 against the v3.2.2 and

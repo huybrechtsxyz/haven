@@ -18,7 +18,7 @@
 #                   time, never a downgrade. Waits for the node, the mounts
 #                   and the pods. No apt upgrade, no reboot.
 #   backup          Run the nightly Borg backup now (the installed
-#                   /opt/haven/scripts/backup.sh, as cron does at 02:30 UTC)
+#                   /opt/haven/scripts/backup.sh, as cron does at 02:30 Europe/Brussels)
 #                   and wait for it: database dumps, k3s datastore, PVC tars,
 #                   borg create, prune, compact. Use it right before a
 #                   one-way migration. Note: prune keeps the last archive per
@@ -153,7 +153,7 @@ jobs:
             -e maintenance_action=${{ inputs.action }} \
             "${K3S_ARGS[@]}"
 
-      # backup: the same script and log as the 02:30 UTC cron job. Its
+      # backup: the same script and log as the 02:30 Europe/Brussels cron job. Its
       # output ends with borg's --stats (archive name, sizes) and
       # "completed successfully"; it exits non-zero on any failure.
       - name: Run the Borg backup now

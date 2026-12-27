@@ -27,7 +27,58 @@ ARCHIVE="hearth-$(date --utc +%Y-%m-%dT%H:%M)"
 # Timestamp per line: the backup can run for minutes.
 log() { echo "[$(date --utc +%Y-%m-%dT%H:%M:%SZ)] haven-backup — $*"; }
 
+DATA_DIR="{{ haven_install_path }}/var/data"
+STAGE_DIR="{{ haven_install_path }}/var/backup/hearth"
+AUTHENTIK_DB_CONTAINER="haven-authentik-db-1"
+VAULTWARDEN_DB="$DATA_DIR/vaultwarden/db.sqlite3"
+
 log "starting archive $ARCHIVE"
+
+# The live database files are not copied as files: Authentik's Postgres
+# data directory and Vaultwarden's SQLite (with its -wal/-shm) change while
+# borg reads them, and such a copy may not start when restored. Instead a
+# pg_dumpall of Authentik and an online sqlite3 .backup of Vaultwarden go
+# into a staging folder that borg archives. The folder is recreated each
+# run (a failed run cannot leave a stale dump that gets archived as
+# current) and removed on exit: it holds both databases in plaintext.
+rm -rf "${STAGE_DIR:?}"
+mkdir -p "$STAGE_DIR"
+chmod 0700 "$STAGE_DIR"
+
+cleanup() {
+  local rc=$?
+  rm -rf "${STAGE_DIR:?}"
+  if [[ $rc -ne 0 && -n "$HEALTHCHECK_URL" ]]; then
+    curl -fsS -m 10 --retry 3 "${HEALTHCHECK_URL}/fail" >/dev/null 2>&1 || true
+  fi
+}
+trap cleanup EXIT
+
+# Excluded only when the dump worked: if a dump fails, that night's archive
+# keeps the raw files (better than nothing) and the log says so.
+EXCLUDES=()
+
+log "dumping authentik postgres ($AUTHENTIK_DB_CONTAINER)"
+if docker exec "$AUTHENTIK_DB_CONTAINER" pg_dumpall -U authentik </dev/null \
+     > "$STAGE_DIR/authentik-postgres.sql"; then
+  chmod 0600 "$STAGE_DIR/authentik-postgres.sql"
+  EXCLUDES+=(--exclude "pp:$DATA_DIR/authentik/postgresql")
+  log "dumped authentik postgres ($(du -h "$STAGE_DIR/authentik-postgres.sql" | cut -f1))"
+else
+  rm -f "$STAGE_DIR/authentik-postgres.sql"
+  echo "WARNING: pg_dumpall of $AUTHENTIK_DB_CONTAINER failed; archiving the raw data directory instead" >&2
+fi
+
+log "backing up vaultwarden sqlite ($VAULTWARDEN_DB)"
+if [[ -f "$VAULTWARDEN_DB" ]] &&
+   sqlite3 "$VAULTWARDEN_DB" ".backup '$STAGE_DIR/vaultwarden-db.sqlite3'"; then
+  chmod 0600 "$STAGE_DIR/vaultwarden-db.sqlite3"
+  EXCLUDES+=(--exclude "sh:$VAULTWARDEN_DB*")
+  log "backed up vaultwarden sqlite ($(du -h "$STAGE_DIR/vaultwarden-db.sqlite3" | cut -f1))"
+else
+  rm -f "$STAGE_DIR/vaultwarden-db.sqlite3"
+  echo "WARNING: sqlite3 .backup of $VAULTWARDEN_DB failed; archiving the raw database files instead" >&2
+fi
 
 borg create \
   --verbose \
@@ -37,9 +88,11 @@ borg create \
   --show-rc \
   --compression lz4 \
   --exclude-caches \
+  "${EXCLUDES[@]}" \
   "$BORG_REPO::$ARCHIVE" \
-  {{ haven_install_path }}/var/data/authentik \
-  {{ haven_install_path }}/var/data/vaultwarden \
+  "$STAGE_DIR" \
+  "$DATA_DIR/authentik" \
+  "$DATA_DIR/vaultwarden" \
   {{ haven_install_path }}/etc{% if configure_ksuite_backup | default(false) | bool %} \
   {{ haven_install_path }}/var/backup/ksuite{% endif %}
 
@@ -56,6 +109,7 @@ borg prune \
 log "compacting repository"
 borg compact "$BORG_REPO"
 
+# The staging folder (both database dumps) is removed by the EXIT trap.
 log "completed successfully"
 
 # Signal success to healthchecks.io

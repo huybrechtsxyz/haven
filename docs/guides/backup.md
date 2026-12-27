@@ -27,11 +27,11 @@ This strategy ensures:
 
 ### BorgBackup (Hearth + Forge)
 
-**Scope:** Authentik DB + config, Vaultwarden DB + config, Hearth system config (`/etc`), plus k3s cluster config and etcd snapshot
+**Scope:** Authentik DB (dump) + media, Vaultwarden DB (online copy) + attachments and keys, Hearth system config (`/opt/haven/etc`), plus k3s cluster config and datastore snapshot
 
 **Schedule:** 
-- Hearth backup: Daily at 02:00 UTC (cron on Hearth)
-- Forge backup: Daily at 02:30 UTC (cron on Forge, staggered after Hearth)
+- Hearth backup: Daily at 02:00 Europe/Brussels (cron on Hearth; cron uses the server's time zone, not UTC)
+- Forge backup: Daily at 02:30 Europe/Brussels (cron on Forge, staggered after Hearth)
 
 **Retention:**
 - Keep 7 daily archives
@@ -47,15 +47,16 @@ This strategy ensures:
 
 | VPS    | Paths                                    | Notes                                                                                                                                                                                                                                |
 | ------ | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Hearth | `/opt/haven/var/data/authentik`          | Authentik PostgreSQL data                                                                                                                                                                                                            |
-| Hearth | `/opt/haven/var/data/vaultwarden`        | Vaultwarden SQLite DB                                                                                                                                                                                                                |
+| Hearth | `/opt/haven/var/backup/hearth/`          | `authentik-postgres.sql` (`pg_dumpall` of the Authentik database, via `docker exec`) and `vaultwarden-db.sqlite3` (online `sqlite3 .backup` of Vaultwarden's database) — consistent, unlike a raw copy of a live database. If a dump fails, the log says WARNING and that night's archive keeps the raw files instead |
+| Hearth | `/opt/haven/var/data/authentik`          | Authentik media; **not** the raw `postgresql/` data directory (the dump above replaces it)                                                                                                                                         |
+| Hearth | `/opt/haven/var/data/vaultwarden`        | Vaultwarden attachments, sends, RSA keys, `config.json`; **not** `db.sqlite3*` (the copy above replaces it)                                                                                                                         |
 | Hearth | `/opt/haven/etc`                         | Caddyfile, docker-compose.yml, .env files                                                                                                                                                                                            |
 | Forge  | `/etc/rancher/k3s/`                      | k3s cluster configuration                                                                                                                                                                                                            |
 | Forge  | `/opt/haven/var/backup/forge/datastore/` | Online `sqlite3 .backup` of k3s's SQLite/kine datastore (`state.db`) plus the node `token` and `tls/` CA material. **Not** `k3s etcd-snapshot` — this cluster runs without `--cluster-init`, so it is SQLite-backed, not etcd-backed |
 | Forge  | `/opt/haven/var/backup/forge/postgres/`  | `pg_dumpall` logical dumps of `immich-postgres` + `nextcloud-postgres` + `firefly-postgres`, taken via `kubectl exec` — safe/consistent, unlike a raw file copy of a live DB's data directory                                        |
 | Forge  | `/opt/haven/var/backup/forge/pvc/`       | Tarred `local-path` PVC directories for every **non-database** app volume (Jellyfin config, Kavita config, Gatus history, ...) — discovered dynamically via `kubectl get pv`                                                         |
 
-> The Forge staging directory is recreated at 0700 on each run and deleted again once the borg archive is written, so plaintext database dumps and cluster CA material never persist on the node between runs.
+> The Hearth and Forge staging directories are recreated at 0700 on each run and deleted again once the borg archive is written, so plaintext database dumps and cluster CA material never persist on the node between runs.
 
 > **Note:** Immich's photo library and Nextcloud/Kavita/Jellyfin's shared documents tree live on the `haven-data` Storage Box (SMB-mounted `hostPath`, not a `local-path` PV) — those are protected by their own Storage Box redundancy + Tier 2 kDrive sync, not by this Borg archive. Only genuinely node-local state (databases, app config/settings) needs the PVC tar/dump step above.
 
@@ -124,7 +125,20 @@ rclone sync --verbose \
    borg extract $BORG_REPO::hearth-2026-09-01T02:00
    ```
 
-3. **Restore to the VPS:** Copy extracted files back to `/opt/haven/etc`, `/opt/haven/var/data`, etc., then `docker compose up -d` to restart services
+3. **Restore to the VPS:** Copy extracted files back to `/opt/haven/etc`, `/opt/haven/var/data`, etc. Archives from 2026-12-28 on hold the databases as dumps in `opt/haven/var/backup/hearth/` instead of as live files:
+   ```bash
+   # Vaultwarden: put the online copy back as its database (Vaultwarden stopped)
+   docker compose stop vaultwarden
+   rm -f /opt/haven/var/data/vaultwarden/db.sqlite3-wal /opt/haven/var/data/vaultwarden/db.sqlite3-shm
+   install -m 0600 opt/haven/var/backup/hearth/vaultwarden-db.sqlite3 /opt/haven/var/data/vaultwarden/db.sqlite3
+   # (chown it to the owner of the other files in that folder)
+
+   # Authentik: start an empty database, load the dump, then the rest
+   docker compose up -d authentik-db
+   docker exec -i haven-authentik-db-1 psql -U authentik -d postgres < opt/haven/var/backup/hearth/authentik-postgres.sql
+   docker compose up -d
+   ```
+   The `pg_dumpall` output recreates the role and the `authentik` database; on a fresh container both already exist, so "already exists" errors for those two lines are expected. To load into an existing database instead, drop it first (`dropdb -U authentik authentik` while the server and worker are stopped). Older archives hold the raw `postgresql/` folder and `db.sqlite3`: copy them back with the containers stopped, then `docker compose up -d`.
 
 **Restore testing:** Monthly restore to a temporary VM (see [Risk & Mitigation](../design.md#risk--mitigation))
 
@@ -235,11 +249,11 @@ rclone sync --verbose \
 
 ## Monitoring & Alerts
 
-Each job below pings a **distinct** Healthchecks.io check (`HEALTHCHECK_PING_KSUITE`, `HEALTHCHECK_PING_HEARTH`, `HEALTHCHECK_PING_FORGE` — see [Secrets & Credentials](#secrets--credentials)). Configure each check in **Cron** schedule mode (not "Simple"), using the exact cron expression below in UTC — this lets Healthchecks.io flag a run that's late *relative to its own schedule*, rather than just "no ping in the last N hours" (which is a much weaker signal for jobs sequenced this tightly, 30 minutes apart).
+Each job below pings a **distinct** Healthchecks.io check (`HEALTHCHECK_PING_KSUITE`, `HEALTHCHECK_PING_HEARTH`, `HEALTHCHECK_PING_FORGE` — see [Secrets & Credentials](#secrets--credentials)). Configure each check in **Cron** schedule mode (not "Simple"), using the exact cron expression below with the check's time zone set to Europe/Brussels (the servers' time zone, which cron uses) — this lets Healthchecks.io flag a run that's late *relative to its own schedule*, rather than just "no ping in the last N hours" (which is a much weaker signal for jobs sequenced this tightly, 30 minutes apart).
 
-| Job                    | Trigger     | Cron (UTC)   | Suggested grace period | Why                                                                                                                                                                                                                                     |
+| Job                    | Trigger     | Cron (local) | Suggested grace period | Why                                                                                                                                                                                                                                     |
 | ---------------------- | ----------- | ------------ | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| kSuite backup (Hearth) | On-VPS cron | `30 1 * * *` | 25 min                 | Must finish before Hearth's Borg run at 02:00 UTC so Borg archives a complete mirror, not one mid-sync — a grace period longer than the 30-minute gap to the next job would defeat that ordering guarantee                              |
+| kSuite backup (Hearth) | On-VPS cron | `30 1 * * *` | 25 min                 | Must finish before Hearth's Borg run at 02:00 so Borg archives a complete mirror, not one mid-sync — a grace period longer than the 30-minute gap to the next job would defeat that ordering guarantee                              |
 | Borg backup (Hearth)   | On-VPS cron | `0 2 * * *`  | 60 min                 | Small dataset (Authentik/Vaultwarden/config/kSuite mirror) — generous headroom for `borg compact` as the repo grows, while still catching a genuinely stuck run same-morning                                                            |
 | Borg backup (Forge)    | On-VPS cron | `30 2 * * *` | 90 min                 | Does the most work of the three: SQLite datastore backup, three `pg_dumpall`s (Immich, Nextcloud, Firefly III), dynamic PVC discovery + tar, then `borg create`/`prune`/`compact` — budget more time, especially as Postgres data grows |
 
@@ -274,7 +288,7 @@ Each job below pings a **distinct** Healthchecks.io check (`HEALTHCHECK_PING_KSU
 
 **Scope:** every family mailbox's email (via IMAP), calendar, and contacts (via CalDAV/CardDAV)
 
-**Schedule:** Daily at 01:30 UTC (cron on Hearth) — 30 minutes before Hearth's own Borg run at 02:00 UTC
+**Schedule:** Daily at 01:30 Europe/Brussels (cron on Hearth) — 30 minutes before Hearth's own Borg run at 02:00
 
 **Design — why mbsync + vdirsyncer, not a custom script:**
 
@@ -308,9 +322,8 @@ Backup-related secrets stored in **Infisical Cloud:**
 | `KDRIVE_RCLONE_CONFIG`    | rclone sync                         | Quarterly or on Infomaniak password change             |
 
 **Backup encryption key (Borg repokey):**
-- Stored in **Vaultwarden vault** (on Hearth)
-- If Hearth is destroyed, the repokey is also lost — recovery requires a full Hearth restore from Borg (chicken-and-egg). Mitigation: export the repokey to Bitwarden Cloud quarterly
-- **ACTION:** Add annual export of Borg repokey to Bitwarden Cloud (offline backup of the backup key)
+- Stored inside each Borg repository (repokey mode) and, as the off-site copy, in **Infisical Cloud** (both the Hearth and the Forge key, 2026-12-26)
+- To export it again, run `borg key export <sub-account>@<storage box>:./<repo> /dev/stdout` on the server itself — never through a workflow, whose logs are public
 
 ---
 
