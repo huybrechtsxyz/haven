@@ -1,0 +1,34 @@
+name: "Branch guard"
+description: >
+  Refuses a run from main, and a run whose `branch` input is main or is not
+  the branch the workflow runs on. The first step of every server workflow
+  (main requires pull requests: what runs on a server is a branch under
+  review). Values go through env, never straight into the script.
+
+inputs:
+  branch:
+    description: "The workflow's `branch` input: the branch the caller means to run"
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Check the branch
+      shell: bash
+      env:
+        RUNNING: ${{ github.ref_name }}
+        CONFIRMED: ${{ inputs.branch }}
+      run: |
+        if [ "$RUNNING" = "main" ]; then
+          echo "::error::Running from 'main' is blocked. Use a feature branch."
+          exit 1
+        fi
+        if [ "$CONFIRMED" = "main" ]; then
+          echo "::error::The branch input cannot be 'main'. Use a feature branch."
+          exit 1
+        fi
+        if [ "$CONFIRMED" != "$RUNNING" ]; then
+          echo "::error::The branch input '$CONFIRMED' does not match the running branch '$RUNNING'. Run from the right branch."
+          exit 1
+        fi
+        echo "Running from $RUNNING."

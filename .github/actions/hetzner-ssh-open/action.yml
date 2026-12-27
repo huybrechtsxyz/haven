@@ -3,8 +3,10 @@ description: >
   Looks up a Hetzner server's public IP and its firewall's ID, then opens a
   temporary SSH (port 22) rule scoped to the runner's own public IP. Skips
   the actual firewall mutation on dry_run (lookups still run so IDs are
-  available for logging/debugging). Pair with hetzner-ssh-close to remove
-  the rule again at the end of the job.
+  available for logging/debugging). With ssh_private_key it also writes the
+  deploy key to ~/.ssh/haven_ed25519 (0600), so a workflow needs no key step
+  of its own. Pair with hetzner-ssh-close, which removes the rule and the
+  key at the end of the job.
 
 inputs:
   hetzner_api_token:
@@ -20,6 +22,10 @@ inputs:
     description: "Skip the actual firewall rule mutation"
     required: false
     default: "false"
+  ssh_private_key:
+    description: "The deploy key (secrets.HETZNER_PRIVATE_KEY): written to ~/.ssh/haven_ed25519 when given"
+    required: false
+    default: ""
 
 outputs:
   server_ip:
@@ -28,10 +34,27 @@ outputs:
   firewall_id:
     description: "Hetzner Cloud firewall ID (needed by hetzner-ssh-close)"
     value: ${{ steps.fw.outputs.id }}
+  ssh_key:
+    description: "Path of the written deploy key (empty without ssh_private_key)"
+    value: ${{ steps.key.outputs.path }}
 
 runs:
   using: composite
   steps:
+    - name: Write the deploy key
+      id: key
+      shell: bash
+      env:
+        SSH_PRIVATE_KEY: ${{ inputs.ssh_private_key }}
+      run: |
+        if [ -z "$SSH_PRIVATE_KEY" ]; then
+          echo "path=" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        install -d -m 0700 ~/.ssh
+        (umask 077 && printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/haven_ed25519)
+        echo "path=$HOME/.ssh/haven_ed25519" >> "$GITHUB_OUTPUT"
+
     - name: Get runner public IP
       id: runner_ip
       shell: bash

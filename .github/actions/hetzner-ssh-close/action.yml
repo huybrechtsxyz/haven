@@ -1,6 +1,7 @@
 name: "Hetzner - Close temporary SSH access"
 description: >
-  Removes the temporary SSH rule added by hetzner-ssh-open for this run ID.
+  Removes the temporary SSH rule added by hetzner-ssh-open for this run ID,
+  and the deploy key (~/.ssh/haven_ed25519) from the runner.
   Always use with `if: always()` in the calling workflow so the rule is
   removed even if earlier steps failed.
 
@@ -19,6 +20,10 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Remove the deploy key
+      shell: bash
+      run: rm -f ~/.ssh/haven_ed25519
+
     - name: Remove temporary SSH rule for runner
       if: ${{ inputs.dry_run != 'true' }}
       shell: bash

@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Stand-in for kubectl (scripts/test/run.sh). Logs every call to $TEST_LOG.
+#   kubectl get pv -o json                      prints $FAKE_KUBE_PV (a file)
+#   kubectl get deployment,statefulset -o json  prints $FAKE_KUBE_WORKLOADS
+#   kubectl get KIND/NAME -o jsonpath=...       prints 2 (replicas)
+#   kubectl get KIND/NAME -o json               prints a selector app=NAME
+#   kubectl get pods ...                        prints nothing (all stopped)
+#   anything else (scale, exec)                 succeeds without output
+set -euo pipefail
+echo "kubectl $*" >> "$TEST_LOG"
+[[ "$1" == "get" ]] || exit 0
+case "$2" in
+  pv) cat "$FAKE_KUBE_PV" ;;
+  deployment,statefulset) cat "$FAKE_KUBE_WORKLOADS" ;;
+  pods) ;;
+  */*)
+    if [[ " $* " == *" -o jsonpath="* ]]; then
+      echo 2
+    else
+      printf '{"spec":{"selector":{"matchLabels":{"app":"%s"}}}}\n' "${2#*/}"
+    fi
+    ;;
+esac

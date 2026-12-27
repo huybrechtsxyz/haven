@@ -16,6 +16,9 @@
 #     errors and Helm/Terraform template rendering bugs)
 #   Tool versions for every job come from VERSIONS.env (.github/actions/setup-tools).
 #   - terraform fmt -check + terraform validate (no backend, no credentials)
+#   - shellcheck and scripts/test/run.sh on the server scripts (scripts/lib,
+#     scripts/run-remote.sh, scripts/hearth, scripts/forge), against
+#     stand-ins for borg, docker and kubectl
 #   - actionlint on this repo's own GitHub Actions workflow files
 #     (currently disabled — see lint-workflows job)
 # ==============================================================================
@@ -122,6 +125,36 @@ jobs:
       - name: Terraform validate
         working-directory: deploy/terraform
         run: terraform validate
+
+  # ------------------------------------------------------------------
+  # Server scripts — shellcheck + tests (no server, no secrets)
+  # ------------------------------------------------------------------
+  script-tests:
+    name: Server script tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: shellcheck
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t FILES < <(
+            { echo scripts/run-remote.sh
+              find scripts/lib scripts/test scripts/hearth scripts/forge \
+                -type f \( -name '*.sh' -o -path 'scripts/test/fakes/*' \) 2>/dev/null
+            } | sort -u)
+          shellcheck --version | sed -n 2p
+          shellcheck -x --severity=warning "${FILES[@]}"
+
+      - name: Tests (scripts/test/run.sh)
+        shell: bash
+        env:
+          # A test skipped for a missing tool (jq) fails here.
+          REQUIRE_ALL: "1"
+        run: bash scripts/test/run.sh
 
   # ------------------------------------------------------------------
   # GitHub Actions workflows — actionlint
