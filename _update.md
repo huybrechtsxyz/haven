@@ -594,6 +594,14 @@ Order, lowest risk first:
             the guides (branch `backup-fixes`). Done 2026-12-26: the logs
             of every `21`, `22` and `31` run deleted; both repokeys are in
             Infisical (off-site; the comments and guides now say so).
+      - [ ] Hearth backup copies live databases: `borg create` reads
+            `var/data/authentik` (with `postgresql/`, the running data
+            directory) and `var/data/vaultwarden` (SQLite and its WAL) as
+            files, so a restore may not start cleanly. Forge dumps instead
+            (`pg_dumpall`). Before `borg create`: a `pg_dumpall` of the
+            Authentik Postgres and a `sqlite3 .backup` of Vaultwarden into a
+            staging folder (0700, removed after the run), and exclude the
+            raw `postgresql/` folder. Update `backup.md`'s Hearth restore.
 - [ ] **6. Immich** chart `0.13.1` → `0.14.0` (Immich v3.2.2 → v4.0.1). The
       biggest one; follow https://immich.app/blog/v4-migration.
       - [x] **Yuvomi first.** Checked 2026-12-26 against the v3.2.2 and
@@ -881,7 +889,11 @@ the playbooks differ (Docker vs k3s) anyway. Fix the gaps instead:
       - [x] Forge: `backup` in `35` (2026-12-26, for Immich step 2a): runs
             `/opt/haven/scripts/backup.sh` over SSH, output also to the cron
             log. The archive's listing is the script's own `--stats`.
-      - [ ] Hearth: the same in `25`.
+      - [ ] Hearth: the same in `25` (branch `hearth-backup`): runs
+            `/opt/haven/scripts/backup.sh` over SSH, output also to
+            `/var/log/haven-backup.log`; first prints the earlier runs'
+            timestamped lines and the end of the log. Check: `25` with
+            `backup`, rc 0 and "completed successfully".
 - [ ] **Shared steps.** All 12 server workflows repeat the branch guard,
       the SSH key write/remove and the SSH rule open/close. Move the branch
       guard into a composite action (`.github/actions/branch-guard`) and

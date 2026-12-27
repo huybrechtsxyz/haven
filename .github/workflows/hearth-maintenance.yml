@@ -11,6 +11,13 @@
 #                   Never reboots.
 #   upgrade-reboot  As upgrade, then reboot if Ubuntu says it is needed
 #                   (/var/run/reboot-required) and check the containers again.
+#   backup          Run the nightly Borg backup now (the installed
+#                   /opt/haven/scripts/backup.sh, as cron does at 02:00 UTC)
+#                   and wait for it: borg create, prune, compact. First
+#                   prints the end of /var/log/haven-backup.log (the last
+#                   nightly run). Use it right before a one-way migration.
+#                   Note: prune keeps the last archive per day, so the 02:00
+#                   archive of the same day is pruned.
 #
 # Why: unattended-upgrades installs security updates daily but never
 # reboots, so kernel/libc/systemd fixes wait for a manual reboot; and it
@@ -33,13 +40,14 @@ on:
         type: string
         required: true
       action:
-        description: "check = report only; upgrade = install updates; upgrade-reboot = install and reboot if needed"
+        description: "check = report only; upgrade = install updates; upgrade-reboot = install and reboot if needed; backup = run the Borg backup now"
         type: choice
         default: check
         options:
           - check
           - upgrade
           - upgrade-reboot
+          - backup
 
 permissions:
   contents: read
@@ -114,12 +122,42 @@ jobs:
       # Maintenance
       # ------------------------------------------------------------------
       - name: Run hearth-maintenance playbook (${{ inputs.action }})
+        if: ${{ inputs.action != 'backup' }}
         working-directory: deploy/ansible-hearth
         run: |
           ansible-playbook hearth-maintenance.yml \
             -i "${{ steps.ssh.outputs.server_ip }}," \
             --private-key ~/.ssh/haven_ed25519 \
             -e maintenance_action=${{ inputs.action }}
+
+      # backup: the same script and log as the 02:00 UTC cron job. Its
+      # output ends with borg's --stats (archive name, sizes) and
+      # "completed successfully"; it exits non-zero on any failure.
+      - name: Run the Borg backup now
+        if: ${{ inputs.action == 'backup' }}
+        run: |
+          ssh -i ~/.ssh/haven_ed25519 -o StrictHostKeyChecking=no \
+            root@${{ steps.ssh.outputs.server_ip }} 'bash -s' <<'EOF'
+          set -euo pipefail
+          log=/var/log/haven-backup.log
+          script=/opt/haven/scripts/backup.sh
+          # The earlier runs, read before this one appends: their
+          # timestamped lines, then the end of the last run (borg's stats).
+          echo "=== $log before this run: timestamped lines (last 12)"
+          grep -a 'haven-backup —' "$log" 2>/dev/null | tail -n 12 || true
+          echo "=== $log before this run: last 15 lines"
+          tail -n 15 "$log" 2>&1 || true
+          if [ ! -x "$script" ]; then
+            # Installed by "22 - Hearth - Config" only with configure_borg.
+            echo "::error::$script is not installed. What the server has:"
+            echo "=== root crontab"; crontab -l 2>&1 || true
+            echo "=== /opt/haven/scripts"; ls -la /opt/haven/scripts 2>&1 || true
+            echo "=== borg"; command -v borg || echo "(borg not installed)"
+            exit 1
+          fi
+          echo "=== running $script"
+          "$script" 2>&1 | tee -a "$log"
+          EOF
 
       # ------------------------------------------------------------------
       # Cleanup — always remove the key and the temporary SSH rule
