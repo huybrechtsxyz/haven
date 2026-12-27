@@ -1070,13 +1070,116 @@ x4 restore, the same steps on both servers:
 - `restore-rollback`: put the newest `…/restore/<time>/before` back.
 - Everything moved aside goes to `/opt/haven/var/restore/<time>/before`.
 
-Order, one branch each:
+Restore actions on both servers: `list-archives`, `restore-database`,
+`restore-volume`, `restore-all`, `restore-rollback`, `restore-cleanup`
+(delete the kept `before/` copies once a restore is checked).
 
-1. **x4 restore on both servers** (F4, F5, F6, rollback): correctness
-   first. Forge's `restore-postgres` is wrong today.
-2. **Locks, limits, confirm rule** (F7, F8) with the shared `branch-guard`.
-3. **Parameters** (F1, F2, F3, F9, F11).
-4. **Renames** (F10), all at once, then `docs/guides/workflows.md`.
+### 7.3 Plan A: one file per action
+
+Today the actions are shell inline in the workflows (`36` is 727 lines,
+eleven actions in one file); they cannot be read side by side, tested here
+or reused. Target: every action that runs on a server is one script, and
+the Hearth and Forge scripts of the same action have the same name, so
+the symmetry (and every gap in it) shows in the file tree.
+
+```
+scripts/
+  lib/
+    common.sh             log(), die(), borg_env (repo, rsh, passphrase from
+                          stdin), restore_dir(), move_aside(), cleanup trap
+    hearth.sh             compose(), hearth targets (databases, volumes)
+    forge.sh              kubectl helpers, scale_down()/scale_up() with the
+                          previous replica count, forge targets
+  hearth/
+    restore/              list-archives.sh  restore-database.sh
+                          restore-volume.sh restore-all.sh
+                          restore-rollback.sh restore-cleanup.sh
+    maintenance/          backup.sh  backup-log.sh
+    operations/           postgres-reindex.sh  authentik-version-history.sh
+  forge/
+    restore/              the same six names
+    maintenance/          backup.sh  backup-log.sh
+    operations/           postgres-reindex.sh  certificates.sh
+                          nextcloud-files-scan.sh  nextcloud-files-cleanup.sh
+                          jellyfin-db-check.sh  jellyfin-db-recreate.sh
+                          jellyfin-db-replaced-cleanup.sh
+                          immich-check.sh  immich-restart.sh
+                          helm-uninstall.sh (runs on the runner: Helm over
+                          the k3s API tunnel, not on Forge)
+  test/
+    run.sh                every script against stand-ins for borg, docker,
+                          kubectl in a temporary root (HAVEN_ROOT), as done
+                          for hearth-restore.sh; run here and in ci-build
+```
+
+- One shared step runs them: `.github/actions/run-remote` (inputs: the
+  script path, its arguments, optional secrets). It sends
+  `scripts/lib/common.sh`, the server's lib and the script over SSH stdin,
+  secrets first, and the remote shell reads it all before it runs
+  (`bash -c 'eval "$(cat)"'`, as `24` does now). A workflow step is then
+  one line per action: `script: scripts/<server>/<kind>/<action>.sh`.
+- The playbook actions stay playbooks (`check`, `upgrade`,
+  `upgrade-reboot`, `k3s-upgrade` in `25` / `35`; init, config, deploy).
+- `nextcloud-files-scan-and-cleanup` becomes the two scripts run in turn;
+  `authentik-version-history-fix` is not carried over (F11).
+- `scripts/hearth-restore.sh` (2026-12-27) is split into the six restore
+  scripts and the libs.
+- Every script starts with the same header: what it does, what it stops,
+  what it changes, how to undo it.
+
+### 7.4 Plan B: the workflows symmetric, one by one
+
+Each step is one branch and one PR, checked with a run before the next.
+Every server workflow it touches also gets the common rules of 7.2: file
+name `<server>-<kind>.yml`, the shared `branch-guard`, lock `hearth` /
+`forge`, a limit, `confirm` = the action name, the same step names, the
+report in `$GITHUB_STEP_SUMMARY`. A rename starts a new run history for
+that file; references to the old name (docs, error texts that name other
+workflows) are updated in the same step.
+
+0. [ ] **Foundations** (no workflow changes yet): `scripts/lib/*`,
+       `scripts/test/run.sh`, `.github/actions/branch-guard`,
+       `.github/actions/run-remote`, and `hetzner-ssh-open` / `-close`
+       writing and removing the deploy key. ci-build runs the tests.
+1. [ ] **`24` → `hearth-restore.yml`**: the six restore actions on
+       `scripts/hearth/restore/*` (F6, rollback, cleanup). Check:
+       `list-archives`; after a `25` `backup`: `restore-database
+       vaultwarden`, `restore-rollback`, `restore-cleanup`.
+2. [ ] **`34` → `forge-restore.yml`**: the same six on
+       `scripts/forge/restore/*`; `firefly` added; databases loaded into
+       an empty Postgres, volumes swapped instead of untarred over (F4,
+       F5); no dumps left on disk. Check: after a `35` `backup`:
+       `restore-volume system/gatus`, `restore-database firefly`,
+       `restore-cleanup`.
+3. [ ] **`25` → `hearth-maintenance.yml`**: `backup` and `backup-log` on
+       `scripts/hearth/maintenance/*`; lock `hearth`, 60 minutes. Check:
+       `backup-log`, `check`.
+4. [ ] **`35` → `forge-maintenance.yml`**: the same, and `backup-log` new
+       on Forge (F9). Check: `backup-log`, `check`.
+5. [ ] **`26` → `hearth-operations.yml`**: `scripts/hearth/operations/*`;
+       the one-off fix removed (F11). Check: `authentik-version-history`.
+6. [ ] **`36` → `forge-operations.yml`**: `scripts/forge/operations/*`;
+       confirm words become the action names (F8); lock and 60 minutes
+       (F7). Check: `certificates`, `immich-check`, and one destructive
+       action without confirm (refused before SSH opens).
+7. [ ] **`22` → `hearth-config.yml`**: `dry_run` runs the playbook with
+       `--check --diff` (F1). Check: a `dry_run`, then a normal run.
+8. [ ] **`32` → `forge-config.yml`**: the same, and `configure_borg`
+       default true as on Hearth (F2). Check: a `dry_run`, then a normal
+       run.
+9. [ ] **`23` → `hearth-deploy.yml`**: `backup_before_deploy` removed
+       (F3; use x5 `backup`); `dry_run` renders and checks the Compose
+       file without deploying, as `33` validates and builds. Check:
+       `dry_run`, then a normal deploy.
+10. [ ] **`33` → `forge-deploy.yml`**: common rules only. Check: `dry_run`,
+        then a normal deploy.
+11. [ ] **`21` → `hearth-init.yml`**: `dry_run` removed (F1). Check: a
+        re-run on the live server changes only what is expected, or leave
+        the check for the next new server.
+12. [ ] **`31` → `forge-init.yml`**: the same.
+13. [ ] **`10` → `infra.yml`** and `ci-build.yml`: name only; `10` gets
+       lock `infra`. Then `docs/guides/workflows.md` rewritten for the
+       new names and actions (F10 done).
 
 ---
 
