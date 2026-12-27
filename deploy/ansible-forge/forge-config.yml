@@ -490,7 +490,8 @@
     # 02:30 rather than 02:00 so Forge's run doesn't contend with Hearth's on
     # the same Storage Box, and 03:00's rclone-to-kDrive sync still picks up
     # both nights' archives.
-    - name: Install BorgBackup cron job (daily at 02:30 UTC)
+    # cron runs in the server's time zone (haven_timezone), not UTC.
+    - name: Install BorgBackup cron job (daily at 02:30 Europe/Brussels)
       ansible.builtin.cron:
         name: "haven-borg-backup-forge"
         user: "root"
@@ -523,7 +524,7 @@
     # implicit image GC once disk pressure crosses a threshold, but this cron
     # keeps usage low proactively instead of waiting for that to kick in.
 
-    - name: Install containerd image prune cron job (daily at 03:30 UTC)
+    - name: Install containerd image prune cron job (daily at 03:30 Europe/Brussels)
       ansible.builtin.cron:
         name: "haven-containerd-image-prune"
         user: "root"

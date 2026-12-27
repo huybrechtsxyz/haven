@@ -75,7 +75,7 @@
     # actually in use; the `until` filter leaves a short safety buffer so a
     # very recent rollback still has its previous image cached locally.
 
-    - name: Install Docker image prune cron job (daily at 03:30 UTC)
+    - name: Install Docker image prune cron job (daily at 03:30 Europe/Brussels)
       ansible.builtin.cron:
         name: "haven-docker-image-prune"
         user: "root"
@@ -108,6 +108,7 @@
           - gnupg
           - ca-certificates
           - borgbackup
+          - sqlite3 # backup.sh: online .backup of Vaultwarden's database
           - htop
           - ncdu
           - fail2ban
@@ -297,7 +298,8 @@
       when: configure_borg | bool
       no_log: true # contains borg_passphrase
 
-    - name: Install BorgBackup cron job (daily at 02:00 UTC)
+    # cron runs in the server's time zone (haven_timezone), not UTC.
+    - name: Install BorgBackup cron job (daily at 02:00 Europe/Brussels)
       ansible.builtin.cron:
         name: "haven-borg-backup"
         user: "root"
@@ -429,9 +431,9 @@
     #     mode: "0750"
     #   when: configure_ksuite_backup | default(false) | bool
 
-    # # 01:30 UTC — before Hearth's own Borg run at 02:00 UTC, so the same-day
+    # # 01:30 Europe/Brussels — before Hearth's own Borg run at 02:00 Europe/Brussels, so the same-day
     # # Borg archive picks up the freshly-synced kSuite mirror.
-    # - name: Install kSuite backup cron job (daily at 01:30 UTC)
+    # - name: Install kSuite backup cron job (daily at 01:30 Europe/Brussels)
     #   ansible.builtin.cron:
     #     name: "haven-ksuite-backup"
     #     user: "{{ haven_user }}"

@@ -630,7 +630,7 @@ Order, lowest risk first:
             the server's local time, so "02:00 UTC" (Hearth) and "02:30
             UTC" (Forge) in the comments are 02:00 / 02:30 Brussels time
             (archives `…T01:00`, `…T01:30`).
-      - [ ] Hearth backup copies live databases: `borg create` reads
+      - [x] Hearth backup copies live databases: `borg create` reads
             `var/data/authentik` (with `postgresql/`, the running data
             directory) and `var/data/vaultwarden` (SQLite and its WAL) as
             files, so a restore may not start cleanly. Forge dumps instead
@@ -638,6 +638,27 @@ Order, lowest risk first:
             Authentik Postgres and a `sqlite3 .backup` of Vaultwarden into a
             staging folder (0700, removed after the run), and exclude the
             raw `postgresql/` folder. Update `backup.md`'s Hearth restore.
+            Branch `hearth-dumps`: `backup.sh.j2` dumps both into
+            `/opt/haven/var/backup/hearth` (0700, removed on exit, also on
+            failure with the healthchecks `/fail` ping) and excludes
+            `postgresql/` and `db.sqlite3*`; a failed dump logs WARNING and
+            keeps that night's raw files. `sqlite3` added to Hearth's
+            packages. `backup.md`: what is backed up, the restore of both
+            dumps, the repokey in Infisical (not Vaultwarden). Cron times in
+            comments and docs are Europe/Brussels (cron uses the server's
+            zone). Check: `22` with `configure_borg` (sqlite3 installed,
+            backup script changed); `25` `backup`: "dumped authentik
+            postgres (…)", "backed up vaultwarden sqlite (…)", no WARNING,
+            the file list shows `var/backup/hearth/…` and no
+            `authentik/postgresql/…` or `db.sqlite3`, rc 0, "completed
+            successfully". Later: a restore test of the dump into a
+            throwaway Postgres container (a `26` action).
+            Done 2026-12-27: `22` installed sqlite3 and the script; `25`
+            `backup`: "dumped authentik postgres (97M)", "backed up
+            vaultwarden sqlite (900K)", no WARNING; the list shows both
+            files under `var/backup/hearth/` and no raw database files;
+            archive `hearth-2026-12-27T10:50`, 211 files, 105 MB (before:
+            3985 files, 258 MB), rc 0. Left: the restore test above.
 - [ ] **6. Immich** chart `0.13.1` → `0.14.0` (Immich v3.2.2 → v4.0.1). The
       biggest one; follow https://immich.app/blog/v4-migration.
       - [x] **Yuvomi first.** Checked 2026-12-26 against the v3.2.2 and

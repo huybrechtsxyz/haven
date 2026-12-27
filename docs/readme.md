@@ -77,7 +77,7 @@ Follow [guides/index.md](./guides/index.md) for the full deployment walkthrough 
 
 ## Backups
 
-BorgBackup runs daily at 02:00 UTC on both Hearth and Forge, targeting each node's own sub-account/repo on the dedicated `haven-backup` Storage Box over SSH port 23 with `repokey-blake2` encryption. Retention: 7 daily, 4 weekly, 6 monthly.
+BorgBackup runs daily on Hearth (02:00) and Forge (02:30), Europe/Brussels time, targeting each node's own sub-account/repo on the dedicated `haven-backup` Storage Box over SSH port 23 with `repokey-blake2` encryption. Retention: 7 daily, 4 weekly, 6 monthly.
 
 Live Immich/Jellyfin/Nextcloud/Kavita data lives on a **separate** Storage Box (`haven-data`, split into `media` and `docs` sub-accounts) — none of these apps have native S3 support, so a plain filesystem mount is used for all of them rather than object storage. Keeping backups and live data on separate boxes lets each scale to its own cheapest tier independently (Storage Box billing is per-box/fixed-tier). See [architecture.md](./architecture.md) for the full storage layout.
 

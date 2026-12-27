@@ -31,11 +31,11 @@ Healthchecks.io monitors **cron job execution** — it alerts when a scheduled t
 2. Create a check named `hearth-backup` with the following settings:
    - Period: 24 hours
    - Grace: 1 hour
-   - Purpose: Monitor the daily BorgBackup cron job (scheduled at 02:00 UTC)
+   - Purpose: Monitor the daily BorgBackup cron job (scheduled at 02:00 Europe/Brussels)
 
 | Check name      | Period   | Grace  | Purpose                           |
 | --------------- | -------- | ------ | --------------------------------- |
-| `hearth-backup` | 24 hours | 1 hour | BorgBackup daily cron (02:00 UTC) |
+| `hearth-backup` | 24 hours | 1 hour | BorgBackup daily cron (02:00 Europe/Brussels) |
 
 4. Copy the ping URL (e.g. `https://hc-ping.com/<uuid>`)
 5. Add it to Infisical Cloud as `HEALTHCHECK_PING_HEARTH` (see [setup.md → Infisical Secrets](../guides/setup.md#secrets-overview))
