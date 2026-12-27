@@ -58,8 +58,8 @@ permissions:
   contents: read
 
 concurrency:
-  # Never two maintenance runs on Hearth at once (a reboot mid-upgrade).
-  group: hearth-maintenance
+  # One run at a time on Hearth (restore, maintenance, operations).
+  group: hearth
   cancel-in-progress: false
 
 env:

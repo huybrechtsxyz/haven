@@ -30,8 +30,13 @@ die() { echo "::error::$*" >&2; exit 1; }
 # A section header, folded in the GitHub log.
 section() { echo "=== $*"; }
 
+# A line for the run's summary page: the run-remote action copies every
+# "[summary]" line to $GITHUB_STEP_SUMMARY.
+summary() { echo "[summary] $*"; }
+
 # ---------------------------------------------------------------------------
 # Exit handlers: each script adds its own; all of them run, last added first.
+# HAVEN_RC holds the script's exit code while they run.
 # ---------------------------------------------------------------------------
 
 _HAVEN_ON_EXIT=()
@@ -41,6 +46,8 @@ on_exit() {
 }
 _haven_run_on_exit() {
   local rc=$? cmd
+  # shellcheck disable=SC2034 # read by the handlers
+  HAVEN_RC=$rc
   for cmd in "${_HAVEN_ON_EXIT[@]}"; do
     eval "$cmd" || true
   done
@@ -100,6 +107,22 @@ borg_extract() {
   (cd "$dest" && borg extract "$BORG_REPO::$archive" "$@")
 }
 
+# archive_contents: lists every path in $ARCHIVE into $WORK/contents (after
+# restore_dir), for in_archive. borg extract fails on a path the archive
+# does not hold, so a script asks first.
+archive_contents() { borg list --short "$BORG_REPO::$ARCHIVE" > "$WORK/contents"; }
+
+# in_archive PATH: is the absolute PATH (file or folder) in the archive?
+in_archive() { grep -qxF -- "${1#/}" "$WORK/contents"; }
+
+# extract PATH...: extracts the absolute PATHs of $ARCHIVE into $EXTRACT;
+# PATH ends up at $EXTRACT$PATH.
+extract() {
+  local path rels=()
+  for path in "$@"; do rels+=("${path#/}"); done
+  borg_extract "$ARCHIVE" "$EXTRACT" "${rels[@]}"
+}
+
 # ---------------------------------------------------------------------------
 # Restore folders: /opt/haven/var/restore/<time>/{archive,before,moved}
 #
@@ -115,15 +138,19 @@ borg_extract() {
 RESTORE_ROOT="$H/var/restore"
 
 # restore_dir: creates a new restore folder and sets WORK, EXTRACT and BEFORE.
-# EXTRACT is removed on exit.
+# EXTRACT is removed on exit, and WORK too when nothing was moved aside.
 restore_dir() {
   WORK="$RESTORE_ROOT/$(date --utc +%Y%m%dT%H%M%SZ)"
+  if [[ -e "$WORK" ]]; then
+    sleep 1
+    WORK="$RESTORE_ROOT/$(date --utc +%Y%m%dT%H%M%SZ)"
+  fi
   [[ -e "$WORK" ]] && die "$WORK exists already: wait a second and run again"
   EXTRACT="$WORK/archive"
   BEFORE="$WORK/before"
   mkdir -p "$EXTRACT" "$BEFORE"
   chmod 0700 "$RESTORE_ROOT" "$WORK"
-  on_exit 'rm -rf "${EXTRACT:?}"'
+  on_exit 'rm -rf "${EXTRACT:?}"; [[ -f "$WORK/moved" ]] || rm -rf "${WORK:?}"'
 }
 
 # restore_latest: prints the newest restore folder that moved something
@@ -148,6 +175,23 @@ move_aside() {
   mkdir -p "$(dirname "$BEFORE$path")"
   mv "$path" "$BEFORE$path"
   echo "$path" >> "$WORK/moved"
+}
+
+# set_aside PATH: move_aside, unless a folder above PATH was moved aside in
+# this restore already: then the live PATH is a restored copy, and it is
+# deleted (the original is in before/ with its folder).
+set_aside() {
+  local path="$1" moved
+  _abs "$path"
+  if [[ -f "$WORK/moved" ]]; then
+    while IFS= read -r moved; do
+      if [[ "$path" == "$moved"/* ]]; then
+        rm -rf "$path"
+        return 0
+      fi
+    done < "$WORK/moved"
+  fi
+  move_aside "$path"
 }
 
 # put_in_place SRC PATH: moves SRC to PATH; PATH must be gone (moved aside).
@@ -185,4 +229,18 @@ rollback_from() {
     mv "$dir/before$path" "$path"
     echo "$path"
   done < "$dir/moved"
+}
+
+# restore_folders: one line per restore folder: name, size, state.
+restore_folders() {
+  local dir state
+  [[ -d "$RESTORE_ROOT" ]] || return 0
+  for dir in "$RESTORE_ROOT"/*/; do
+    [[ -d "$dir" ]] || continue
+    dir="${dir%/}"
+    if [[ -e "$dir/after" ]]; then state="rolled back"
+    elif [[ -f "$dir/moved" ]]; then state="kept for restore-rollback"
+    else state="nothing moved aside"; fi
+    printf '%s  %s  %s\n' "$(basename "$dir")" "$(du -sh "$dir" | cut -f1)" "$state"
+  done
 }

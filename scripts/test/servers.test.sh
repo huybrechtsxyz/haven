@@ -26,9 +26,9 @@ test_hearth_etc_stops_every_service() {
 
 test_hearth_authentik_db_wait() {
   load hearth
-  authentik_db_wait --fresh
+  authentik_db_wait --fresh 2026-12-27T20:00:00Z
   assert_contains "$TEST_LOG" "docker exec haven-authentik-db-1 pg_isready -U authentik -d authentik"
-  assert_contains "$TEST_LOG" "docker logs haven-authentik-db-1"
+  assert_contains "$TEST_LOG" "docker logs --since 2026-12-27T20:00:00Z haven-authentik-db-1"
 }
 
 test_forge_databases() {

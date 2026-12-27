@@ -12,7 +12,7 @@ description: >
   they are resolved.
 
   Needs the key hetzner-ssh-open writes (ssh_private_key) and the rule it
-  opens.
+  opens. The script's "[summary]" lines also go to the run's summary page.
 
 inputs:
   host:
@@ -63,4 +63,17 @@ runs:
         [ -f "$SSH_KEY" ] || { echo "::error::no SSH key at $SSH_KEY: pass ssh_private_key to hetzner-ssh-open"; exit 2; }
         mapfile -t ARGV < <(printf '%s\n' "$ARGS" | sed '/^[[:space:]]*$/d')
         echo "$SERVER: $SCRIPT ${ARGV[*]}"
-        bash "$GITHUB_WORKSPACE/scripts/run-remote.sh" "$SERVER" "$GITHUB_WORKSPACE/$SCRIPT" "${ARGV[@]}"
+        OUT="$(mktemp)"
+        rc=0
+        bash "$GITHUB_WORKSPACE/scripts/run-remote.sh" "$SERVER" "$GITHUB_WORKSPACE/$SCRIPT" "${ARGV[@]}" 2>&1 \
+          | tee "$OUT" || rc=${PIPESTATUS[0]}
+        # The script's "[summary]" lines (scripts/lib/common.sh summary) go to
+        # the run's summary page.
+        {
+          echo "### $SERVER: $(basename "$SCRIPT" .sh) ${ARGV[*]}"
+          echo
+          grep '^\[summary\] ' "$OUT" | sed 's/^\[summary\] /- /' || true
+          [ "$rc" -eq 0 ] || echo "- **failed** (exit $rc): see the log"
+        } >> "$GITHUB_STEP_SUMMARY"
+        rm -f "$OUT"
+        exit "$rc"

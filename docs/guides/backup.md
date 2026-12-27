@@ -125,7 +125,13 @@ rclone sync --verbose \
    borg extract $BORG_REPO::hearth-2026-09-01T02:00
    ```
 
-3. **Restore to the VPS.** `24 - Hearth - Restore` (`restore-latest` / `restore-specific`, confirm `RESTORE`) does all of this on Hearth with [`scripts/hearth-restore.sh`](../../scripts/hearth-restore.sh), and keeps the replaced folders under `/opt/haven/var/restore/<time>/before` for a rollback. By hand: stop the stack first, then copy extracted files back to `/opt/haven/etc`, `/opt/haven/var/data`, etc. Archives from 2026-12-28 on hold the databases as dumps in `opt/haven/var/backup/hearth/` instead of as live files:
+3. **Restore to the VPS.** `24 - Hearth - Restore` does this on Hearth, one action per script in [`scripts/hearth/restore/`](../../scripts/hearth/restore/), each with confirm = the action name:
+   - `restore-database` `authentik` or `vaultwarden`: only that database, with only its services stopped (a deleted Vaultwarden item no longer rolls back Authentik);
+   - `restore-volume` `etc`, `authentik-media`, `vaultwarden-data` (keeps the live database) or `ksuite`;
+   - `restore-all`: every folder, then both databases;
+   - `restore-rollback` puts back what the newest restore replaced, kept under `/opt/haven/var/restore/<time>/before`; `restore-cleanup` deletes those copies once the restore is checked. `list-archives` shows the archives and the kept copies.
+
+   By hand: stop the stack first, then copy extracted files back to `/opt/haven/etc`, `/opt/haven/var/data`, etc. Archives from 2026-12-28 on hold the databases as dumps in `opt/haven/var/backup/hearth/` instead of as live files:
    ```bash
    # Vaultwarden: put the online copy back as its database (Vaultwarden stopped)
    docker compose stop vaultwarden
@@ -227,13 +233,7 @@ rclone sync --verbose \
 
 2. **If the Storage Box itself was also destroyed** (not just the VPS): order a replacement box, then `rclone sync` the latest copy back down from kDrive (Tier 2) before continuing — kDrive's 30-day version history is what makes the Storage Box itself disposable.
 
-3. **Restore Hearth** — this is just [Option 1](#option-1-restore-from-borg-hearthforge-system-state) end to end:
-   ```bash
-   export BORG_PASSPHRASE="<strata values get haven_deploy_prd BORG_PASSPHRASE_HEARTH --format raw>"
-   borg extract $BORG_REPO::hearth-<latest>
-   docker compose up -d
-   ```
-   This alone restores Authentik, Vaultwarden, and the kSuite email/calendar/contacts mirror.
+3. **Restore Hearth** — after `21` init, `22` config and `23` deploy, run `24 - Hearth - Restore` `restore-all` (confirm `restore-all`, archive empty = the latest); by hand, [Option 1](#option-1-restore-from-borg-hearthforge-system-state) end to end. This alone restores Authentik, Vaultwarden, and the kSuite email/calendar/contacts mirror.
 
 4. **Restore Forge — recreate first, then restore data, in that order:**
    ```bash
