@@ -11,13 +11,16 @@
 #                   Never reboots.
 #   upgrade-reboot  As upgrade, then reboot if Ubuntu says it is needed
 #                   (/var/run/reboot-required) and check the containers again.
-#   backup          Run the nightly Borg backup now (the installed
-#                   /opt/haven/scripts/backup.sh, as cron does at 02:00 UTC)
-#                   and wait for it: borg create, prune, compact. First
-#                   prints the end of /var/log/haven-backup.log (the last
-#                   nightly run). Use it right before a one-way migration.
-#                   Note: prune keeps the last archive per day, so the 02:00
-#                   archive of the same day is pruned.
+#   backup-log      Report only: what starts backup.sh (every crontab,
+#                   /etc/cron*, systemd timers, running processes) and the
+#                   last two runs in /var/log/haven-backup.log, without
+#                   borg's list of changed files.
+#   backup          As backup-log, then run the nightly Borg backup now (the
+#                   installed /opt/haven/scripts/backup.sh, as the nightly
+#                   cron job does) and wait for it: borg create, prune,
+#                   compact. Use it right before a one-way migration.
+#                   Note: prune keeps the last archive per day, so the
+#                   nightly archive of the same day is pruned.
 #
 # Why: unattended-upgrades installs security updates daily but never
 # reboots, so kernel/libc/systemd fixes wait for a manual reboot; and it
@@ -40,13 +43,14 @@ on:
         type: string
         required: true
       action:
-        description: "check = report only; upgrade = install updates; upgrade-reboot = install and reboot if needed; backup = run the Borg backup now"
+        description: "check = report only; upgrade = install updates; upgrade-reboot = install and reboot if needed; backup-log = show what runs the backup and its last runs; backup = run the Borg backup now"
         type: choice
         default: check
         options:
           - check
           - upgrade
           - upgrade-reboot
+          - backup-log
           - backup
 
 permissions:
@@ -122,7 +126,7 @@ jobs:
       # Maintenance
       # ------------------------------------------------------------------
       - name: Run hearth-maintenance playbook (${{ inputs.action }})
-        if: ${{ inputs.action != 'backup' }}
+        if: ${{ inputs.action != 'backup' && inputs.action != 'backup-log' }}
         working-directory: deploy/ansible-hearth
         run: |
           ansible-playbook hearth-maintenance.yml \
@@ -130,27 +134,49 @@ jobs:
             --private-key ~/.ssh/haven_ed25519 \
             -e maintenance_action=${{ inputs.action }}
 
-      # backup: the same script and log as the 02:00 UTC cron job. Its
-      # output ends with borg's --stats (archive name, sizes) and
-      # "completed successfully"; it exits non-zero on any failure.
-      - name: Run the Borg backup now
-        if: ${{ inputs.action == 'backup' }}
+      # backup-log (read only) and backup: first what starts backup.sh
+      # (every crontab, /etc/cron*, systemd timers, running processes) and
+      # the last two runs in the log, without borg's list of changed files.
+      # backup then runs the same script and log as the nightly cron job;
+      # its output ends with borg's --stats and "completed successfully",
+      # and it exits non-zero on any failure.
+      - name: Borg backup (${{ inputs.action }})
+        if: ${{ inputs.action == 'backup' || inputs.action == 'backup-log' }}
         run: |
           ssh -i ~/.ssh/haven_ed25519 -o StrictHostKeyChecking=no \
-            root@${{ steps.ssh.outputs.server_ip }} 'bash -s' <<'EOF'
+            root@${{ steps.ssh.outputs.server_ip }} 'bash -s -- ${{ inputs.action }}' <<'EOF'
           set -euo pipefail
+          action="$1"
           log=/var/log/haven-backup.log
           script=/opt/haven/scripts/backup.sh
-          # The earlier runs, read before this one appends: their
-          # timestamped lines, then the end of the last run (borg's stats).
-          echo "=== $log before this run: timestamped lines (last 12)"
-          grep -a 'haven-backup —' "$log" 2>/dev/null | tail -n 12 || true
-          echo "=== $log before this run: last 15 lines"
-          tail -n 15 "$log" 2>&1 || true
+          echo "=== server time: $(date) / $(date --utc)"
+          echo "=== crontabs that mention backup (every user)"
+          for u in $(cut -d: -f1 /etc/passwd); do
+            crontab -u "$u" -l 2>/dev/null | grep -a 'backup' | sed "s|^|crontab $u: |" || true
+          done
+          echo "=== /etc/crontab and /etc/cron.d"
+          grep -aHn 'backup' /etc/crontab /etc/cron.d/* 2>/dev/null || echo "(none)"
+          echo "=== /var/spool/cron/crontabs"
+          ls -la /var/spool/cron/crontabs 2>&1 || true
+          echo "=== systemd timers that mention backup"
+          systemctl list-timers --all --no-pager 2>/dev/null | grep -i 'backup' || echo "(none)"
+          echo "=== backup.sh or borg running now"
+          pgrep -af 'backup\.sh|borg' || echo "(none)"
+          echo "=== $log: the last two runs, without borg's file list"
+          if [ -f "$log" ]; then
+            from=$(awk '/haven-backup — starting archive/ { if ($NF != last) { k++; first[k] = NR }; last = $NF }
+                        END { print (k >= 2 ? first[k-1] : (k == 1 ? first[1] : 1)) }' "$log")
+            tail -n +"$from" "$log" \
+              | grep -av -e '^[AME] /' -e '^Reading cached archive chunk index' \
+                         -e '^Fetching and building archive index' -e '^Merging into master chunks index' \
+              || true
+          else
+            echo "(no $log)"
+          fi
+          [ "$action" = "backup" ] || exit 0
           if [ ! -x "$script" ]; then
             # Installed by "22 - Hearth - Config" only with configure_borg.
             echo "::error::$script is not installed. What the server has:"
-            echo "=== root crontab"; crontab -l 2>&1 || true
             echo "=== /opt/haven/scripts"; ls -la /opt/haven/scripts 2>&1 || true
             echo "=== borg"; command -v borg || echo "(borg not installed)"
             exit 1

@@ -565,6 +565,8 @@ Order, lowest risk first:
             `backup.sh.j2` and Hearth `ksuite-backup.sh.j2`. Forge checked
             2026-12-26 (times 21:45:06 → 21:49:03). Left: Hearth's 02:00 run,
             `/var/log/haven-backup.log`, times that move.
+            Hearth seen 2026-12-27 with the new `25` `backup`: 09:41:54 →
+            09:42:00 over the run (archive `hearth-2026-12-27T09:41`, rc 0).
       - [x] Remove the stray `/opt/haven/{var` directory on Forge. Cause:
             the first-boot `mkdir -p .../{a,b}` in both Terraform modules
             (cloud-init's shell does not expand braces); Hearth had
@@ -594,6 +596,16 @@ Order, lowest risk first:
             the guides (branch `backup-fixes`). Done 2026-12-26: the logs
             of every `21`, `22` and `31` run deleted; both repokeys are in
             Infisical (off-site; the comments and guides now say so).
+      - [ ] Hearth nightly backup starts twice: every night (25, 26 and
+            27 December) the log has two "starting archive" lines in the
+            same second; on 2026-12-27 the second ended with "Archive
+            hearth-2026-12-27T01:00 already exists", rc 2. The playbook
+            installs one root job (`haven-borg-backup`); the other is an
+            older entry on the server. Find it with `25` `backup-log`
+            (branch `hearth-backup`), then remove it. Also: cron runs in
+            the server's local time, so "02:00 UTC" (Hearth) and "02:30
+            UTC" (Forge) in the comments are 02:00 / 02:30 Brussels time
+            (archives `…T01:00`, `…T01:30`).
       - [ ] Hearth backup copies live databases: `borg create` reads
             `var/data/authentik` (with `postgresql/`, the running data
             directory) and `var/data/vaultwarden` (SQLite and its WAL) as
