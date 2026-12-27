@@ -601,8 +601,21 @@ Order, lowest risk first:
             same second; on 2026-12-27 the second ended with "Archive
             hearth-2026-12-27T01:00 already exists", rc 2. The playbook
             installs one root job (`haven-borg-backup`); the other is an
-            older entry on the server. Find it with `25` `backup-log`
-            (branch `hearth-backup`), then remove it. Also: cron runs in
+            older entry on the server. Found 2026-12-27 with `25`
+            `backup-log`: the same job in the `haven` user's crontab (file
+            of 2026-06-05). Worse than a double run: as `haven`, Borg cannot
+            read `authentik/postgresql`, `authentik/media`,
+            `etc/caddy/config/caddy` and `etc/authentik/templates` and
+            skips them (rc 1), so the night's archive lacked Authentik's
+            database whenever that copy won the race
+            (`hearth-2026-12-27T01:00`: 210 files, 3.56 MB; the manual root
+            run 3985 files, 258 MB). Fix (branch `hearth-backup`):
+            `hearth-config.yml` removes the job from `haven`'s crontab;
+            `backup-log` also prints `borg info --last 20` (user, files,
+            size per archive). Check: `22` with `configure_borg` (the task
+            changed), `25` `backup-log` (only root's entry; which archives
+            are short), next morning one 02:00 run with "completed
+            successfully". Also: cron runs in
             the server's local time, so "02:00 UTC" (Hearth) and "02:30
             UTC" (Forge) in the comments are 02:00 / 02:30 Brussels time
             (archives `…T01:00`, `…T01:30`).

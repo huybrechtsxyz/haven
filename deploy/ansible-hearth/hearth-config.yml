@@ -309,6 +309,18 @@
         state: present
       when: configure_borg | bool
 
+    # An older playbook installed the same job in the haven user's crontab
+    # too. Both started at 02:00; the haven copy cannot read Authentik's
+    # postgresql/ and media/ or parts of etc/, and when it won the race the
+    # night's archive lacked them (2026-12-27: 210 files instead of about
+    # 4000) and the root copy failed with "archive already exists".
+    - name: Remove the old BorgBackup cron job from the haven user's crontab
+      ansible.builtin.cron:
+        name: "haven-borg-backup"
+        user: "{{ haven_user }}"
+        state: absent
+      when: configure_borg | bool
+
     - name: Ensure backup log file exists and is owned by haven user
       ansible.builtin.file:
         path: /var/log/haven-backup.log
