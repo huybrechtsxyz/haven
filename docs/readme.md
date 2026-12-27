@@ -99,6 +99,7 @@ See [guides/hearth.md](./guides/hearth.md) and [guides/forge.md](./guides/forge.
 | [guides/hearth.md](./guides/hearth.md)                       | Hearth deployment — Authentik, Vaultwarden, Portainer, BorgBackup    |
 | [guides/forge.md](./guides/forge.md)                         | Forge deployment — Immich, Jellyfin, Nextcloud, Kavita, Storage Box       |
 | [guides/onboarding.md](./guides/onboarding.md)               | Family onboarding                                                         |
+| [guides/workflows.md](./guides/workflows.md)                 | Every GitHub Actions workflow: what it does, its inputs, locks and limits |
 | [services/bitwarden.md](./services/bitwarden.md)             | Bitwarden Cloud + Vaultwarden setup                                       |
 | [services/infisical.md](./services/infisical.md)             | Infisical Cloud setup                                                     |
 | [services/terraform.md](./services/terraform.md)             | Terraform Cloud setup                                                     |

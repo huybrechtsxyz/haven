@@ -80,5 +80,6 @@ Haven uses **independent GitHub Actions workflows** for independent scheduling a
 | **Haven Forge**     | [forge.md](forge.md)                   | Workload VPS: k3s, Traefik, per-app namespaces                      |
 | **Backup Strategy** | [backup.md](backup.md)                 | Two-tier backup architecture: BorgBackup + offsite kDrive sync      |
 | **Onboarding**      | [onboarding.md](onboarding.md)         | Give a family member access — accounts, groups, per-app first login |
+| **Workflows**       | [workflows.md](workflows.md)           | Every GitHub Actions workflow: what it does, inputs, locks, limits  |
 
 Per-app guides (Immich, Jellyfin, Nextcloud, Kavita, and future self-hosted apps) live under [docs/services/](../services/) — linked from [forge.md](forge.md#what-runs-where).

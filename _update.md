@@ -891,6 +891,24 @@ one action at a time. Merged, one dropdown would mix a monthly check with
 with a `server` input saves files but adds a way to hit the wrong server;
 the playbooks differ (Docker vs k3s) anyway. Fix the gaps instead:
 
+- [ ] **Workflow index.** `docs/guides/workflows.md`: every workflow by
+      number, its inputs and actions, what it does, its lock and limit
+      (branch `hearth-restore`, 2026-12-27).
+- [ ] **`24 - Hearth - Restore` fits the dumps.** It extracted the whole
+      archive over `/opt/haven` while the containers ran, and since the
+      Hearth dumps (2026-12-27) it would put the dumps back without loading
+      them. Now `scripts/hearth-restore.sh` (branch `hearth-restore`):
+      extract into `/opt/haven/var/restore/<time>/archive`, stop the
+      stack, swap each archived folder in (live one kept in `before/`),
+      load the Authentik dump into a new empty Postgres and put the
+      Vaultwarden copy in place (older archives: their raw files; an
+      archive with neither keeps the current databases), start the stack.
+      The passphrase goes over SSH stdin, no longer on the remote command
+      line; `24` gets the `hearth-maintenance` lock and 60 minutes.
+      Tested here with stand-ins for borg and docker (dump, raw, none).
+      Check: `24` `list-archives` (passphrase over stdin works). A real
+      restore replaces live data: right after a `25` `backup`, or on a
+      scratch server (6.1).
 - [ ] **One lock per server.** `36 - Forge - Operations` has no
       `concurrency` group and no `timeout-minutes`: it can run during a Forge
       reboot or `k3s-upgrade`. Give it `group: forge-maintenance` and a

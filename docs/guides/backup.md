@@ -125,7 +125,7 @@ rclone sync --verbose \
    borg extract $BORG_REPO::hearth-2026-09-01T02:00
    ```
 
-3. **Restore to the VPS:** Copy extracted files back to `/opt/haven/etc`, `/opt/haven/var/data`, etc. Archives from 2026-12-28 on hold the databases as dumps in `opt/haven/var/backup/hearth/` instead of as live files:
+3. **Restore to the VPS.** `24 - Hearth - Restore` (`restore-latest` / `restore-specific`, confirm `RESTORE`) does all of this on Hearth with [`scripts/hearth-restore.sh`](../../scripts/hearth-restore.sh), and keeps the replaced folders under `/opt/haven/var/restore/<time>/before` for a rollback. By hand: stop the stack first, then copy extracted files back to `/opt/haven/etc`, `/opt/haven/var/data`, etc. Archives from 2026-12-28 on hold the databases as dumps in `opt/haven/var/backup/hearth/` instead of as live files:
    ```bash
    # Vaultwarden: put the online copy back as its database (Vaultwarden stopped)
    docker compose stop vaultwarden

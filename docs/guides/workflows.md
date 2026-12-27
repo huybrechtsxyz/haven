@@ -1,0 +1,56 @@
+# GitHub Actions workflows
+
+Every workflow in [`.github/workflows/`](../../.github/workflows/), by number. All but CI are started by hand (`workflow_dispatch`) and refuse to run from `main`: run them from a feature branch and type that branch in the `branch` input.
+
+The number says what a workflow touches: `1x` infrastructure, `2x` Hearth, `3x` Forge. Within a server: `x1` init, `x2` config, `x3` deploy, `x4` restore, `x5` maintenance, `x6` operations.
+
+**Lock** is the GitHub concurrency group: runs in the same group wait for each other instead of overlapping (a deploy during a reboot, a restore during a backup). Only one run can wait per group: a third run cancels the one that is waiting, never the one that is running. **Limit** is `timeout-minutes`; without one GitHub stops a job after 6 hours.
+
+## Build and infrastructure
+
+| # | File | Inputs / actions | What it does | Lock | Limit |
+|---|---|---|---|---|---|
+| — | `ci-build.yml` | runs on every pull request and push to `main` | Helm brace guard, `helm lint`, `strata validate --strict` and `build run`, `terraform fmt` / `validate`. No secrets; touches nothing. | — | — |
+| 10 | `deploy-infra.yml` | `dry_run` | Terraform: both servers, the private network, the firewalls (Hetzner API only, no SSH) | — | — |
+
+## Hearth (Docker Compose)
+
+| # | File | Inputs / actions | What it does | Lock | Limit |
+|---|---|---|---|---|---|
+| 21 | `deploy-hearth-init.yml` | `dry_run`, `configure_borg` | One-time setup of a new server: user, Docker, system settings, Borg SSH key and repository | — | — |
+| 22 | `deploy-hearth-config.yml` | `dry_run`, `configure_borg` | Repeatable configuration: updates, SSH hardening, packages, Borg script and cron, Authentik blueprint | — | — |
+| 23 | `deploy-hearth-deploy.yml` | `dry_run`, `full_restart`, `backup_before_deploy` | Deploys the Compose stack: Caddy, Authentik, Vaultwarden, Portainer | — | — |
+| 24 | `restore-hearth.yml` | `list-archives`; `restore-latest`, `restore-specific` (confirm `RESTORE`); `restart_services` | Runs [`scripts/hearth-restore.sh`](../../scripts/hearth-restore.sh): extract aside, stop the stack, swap the archived folders in (the live ones kept under `/opt/haven/var/restore/<time>/before`), load the Authentik dump and the Vaultwarden copy, start the stack | `hearth-maintenance` | 60 min |
+| 25 | `hearth-maintenance.yml` | `check`, `upgrade`, `upgrade-reboot`, `backup-log`, `backup` | OS updates and reboot (Ansible playbook); what runs the backup and its last runs, and a backup now (SSH) | `hearth-maintenance` | 45 min |
+| 26 | `hearth-operations.yml` | `postgres-reindex`, `authentik-version-history`, `authentik-version-history-fix` (confirm `FIX`) | Authentik database fixes and checks | `hearth-maintenance` | 30 min |
+
+## Forge (k3s)
+
+| # | File | Inputs / actions | What it does | Lock | Limit |
+|---|---|---|---|---|---|
+| 31 | `deploy-forge-init.yml` | `dry_run`, `configure_borg`, `configure_smb`, `configure_portainer_agent` | One-time setup: k3s at the pinned release, user, Storage Box SMB mounts, SSH hardening, Borg key and repository | — | — |
+| 32 | `deploy-forge-config.yml` | `dry_run`, `configure_borg` | Repeatable configuration: updates, LAN routing to Hearth, mount checks and app folders, Borg script and cron, image-prune cron | — | — |
+| 33 | `deploy-forge-deploy.yml` | `dry_run` | strata Helm deploy of every Forge namespace over an SSH tunnel to the k3s API; switches single-pod apps to Recreate first | — | — |
+| 34 | `restore-forge.yml` | `list-archives`; `restore-postgres`, `restore-pvc` (confirm `RESTORE`) | Loads a Postgres dump back, or unpacks a volume tar (`.tar` or older `.tar.gz`) with its app scaled to 0 | — | — |
+| 35 | `forge-maintenance.yml` | `check`, `upgrade`, `upgrade-reboot`, `k3s-upgrade`, `backup` | OS updates and reboot, k3s upgrade (Ansible playbook); a backup now (SSH) | `forge-maintenance` | 45 min |
+| 36 | `forge-operations.yml` | `nextcloud-files-scan`, `nextcloud-files-cleanup`, `nextcloud-files-scan-and-cleanup`; `helm-uninstall` (confirm `UNINSTALL`); `postgres-reindex`; `certificates`; `jellyfin-db-check`, `jellyfin-db-recreate` (confirm `RECREATE`), `jellyfin-db-replaced-cleanup` (confirm `DELETE`); `immich-check`, `immich-restart` | App fixes and checks | — | — |
+
+## Shared actions
+
+[`.github/actions/`](../../.github/actions/) holds the steps the server workflows share:
+
+| Action | Used for |
+|---|---|
+| `hetzner-ssh-open` / `hetzner-ssh-close` | Add a temporary firewall rule for the runner's IP and remove it again (always, also when a run fails) |
+| `setup-tools` | Install the tool versions in `VERSIONS.env` (strata, Terraform, Helm, Ansible) |
+| `ansible-collections` | Install the Ansible collections, from GitHub tags when Galaxy is down |
+| `k3s-version` | Read the pinned k3s release for `31` and `35` |
+
+## Open points
+
+Tracked in `_update.md` (Phase 7):
+
+- Locks: `21`–`23` and `31`–`34`, `36` have none; `36` has no limit either.
+- One confirm rule: the confirm words differ (`RESTORE`, `FIX`, `UNINSTALL`, `RECREATE`, `DELETE`).
+- Shared steps: the branch guard and the SSH key write/remove are repeated in every server workflow.
+- `authentik-version-history-fix` in `26` was a one-off and can go.
