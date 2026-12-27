@@ -891,6 +891,34 @@ one action at a time. Merged, one dropdown would mix a monthly check with
 with a `server` input saves files but adds a way to hit the wrong server;
 the playbooks differ (Docker vs k3s) anyway. Fix the gaps instead:
 
+- [ ] **Workflow index.** `docs/guides/workflows.md`: every workflow by
+      number, its inputs and actions, what it does, its lock and limit
+      (branch `hearth-restore`, 2026-12-27).
+- [ ] **`24 - Hearth - Restore` fits the dumps.** It extracted the whole
+      archive over `/opt/haven` while the containers ran, and since the
+      Hearth dumps (2026-12-27) it would put the dumps back without loading
+      them. Now `scripts/hearth-restore.sh` (branch `hearth-restore`):
+      extract into `/opt/haven/var/restore/<time>/archive`, stop the
+      stack, swap each archived folder in (live one kept in `before/`),
+      load the Authentik dump into a new empty Postgres and put the
+      Vaultwarden copy in place (older archives: their raw files; an
+      archive with neither keeps the current databases), start the stack.
+      The passphrase goes over SSH stdin, no longer on the remote command
+      line; `24` gets the `hearth-maintenance` lock and 60 minutes.
+      Tested here with stand-ins for borg and docker (dump, raw, none).
+      Check: `24` `list-archives` (passphrase over stdin works). A real
+      restore replaces live data: right after a `25` `backup`, or on a
+      scratch server (6.1).
+      - [x] `list-archives` 2026-12-27: all 17 archives listed, the
+            passphrase only as `***` in the log.
+      - [ ] A `restore-rollback` action in `24` (confirm `RESTORE`): stop
+            the stack, swap the newest `/opt/haven/var/restore/<time>/before`
+            folders back in, start the stack. Needed before a live test: a
+            restore that fails halfway (stack stopped, Authentik database
+            empty) can now only be undone from a shell on Hearth.
+      - [ ] Live test: `25` `backup`, `24` `restore-latest`, check
+            Authentik sign-in and Vaultwarden, `restore-rollback` only if
+            something is wrong. Or on a scratch server (6.1).
 - [ ] **One lock per server.** `36 - Forge - Operations` has no
       `concurrency` group and no `timeout-minutes`: it can run during a Forge
       reboot or `k3s-upgrade`. Give it `group: forge-maintenance` and a
@@ -959,6 +987,96 @@ the playbooks differ (Docker vs k3s) anyway. Fix the gaps instead:
 - [ ] **Naming.** Same step names in all four ("Block run from main
       branch", not "Block deployment ..." in `36`); headers list every
       action the same way.
+
+### 7.1 Review of all 15 workflows (2026-12-27)
+
+The set is right: per server one workflow per kind of work, split by how
+often it runs and how much it can break (x1 init once, x2 config
+repeatable, x3 deploy apps, x4 restore rare and destructive, x5 routine
+maintenance, x6 on-demand operations). Merging init into config, restore
+into operations, or maintenance with operations was considered and
+rejected (other prerequisites, other risk). What is wrong is that the two
+servers do the same things differently. Findings:
+
+- [ ] **F1 `dry_run` does nothing in `21`, `22`, `31`, `32`:** it skips the
+      playbook, so nothing is checked. (In `10` it is a Terraform plan and
+      in `33` validate + build: useful.)
+- [ ] **F2 `configure_borg` defaults differ:** `22` true, `32` false. Forge
+      ran without backups for weeks because of it.
+- [ ] **F3 `23` `backup_before_deploy`:** runs `backup.sh` as an Ansible
+      ad-hoc command (output not in the backup log); `33` has no such
+      input. `25` / `35` `backup` does the same, properly.
+- [ ] **F4 `34` cannot restore Firefly:** `postgres_target` offers
+      `immich` and `nextcloud` only, while Firefly is dumped every night.
+- [ ] **F5 `34` `restore-postgres` loads `pg_dumpall` into the running
+      database without emptying it:** existing objects give errors and the
+      result is old and restored data mixed (the flaw `24` had).
+- [ ] **F6 Hearth restores all or nothing:** `24` rolls back Authentik,
+      Vaultwarden and `etc` together; restoring only Vaultwarden (a
+      deleted item) also rolls back Authentik. Forge restores per database
+      and per volume.
+- [ ] **F7 Locks and limits:** only `24`, `25`, `26`, `35` have a lock; `21`–
+      `23`, `31`–`34` and `36` none, and no limit (GitHub's 6 hours).
+- [ ] **F8 Confirm words differ:** `RESTORE`, `FIX`, `UNINSTALL`,
+      `RECREATE`, `DELETE`.
+- [ ] **F9 `backup-log` exists on Hearth only** (`25`), not on Forge (`35`).
+- [ ] **F10 File names follow no pattern:** `deploy-hearth-init.yml`,
+      `hearth-maintenance.yml`, `restore-forge.yml`.
+- [ ] **F11 One-off left in `26`:** `authentik-version-history-fix`.
+
+### 7.2 Target design: the same on both servers
+
+Every server workflow, Hearth and Forge alike:
+
+- **File and name:** `<server>-<kind>.yml`, named `<nn> - <Server> - <Kind>`
+  (`hearth-init.yml` "21 - Hearth - Init" … `forge-operations.yml` "36 -
+  Forge - Operations"; `10` becomes `infra.yml`). A rename starts a new
+  run history per file in GitHub: do all renames at once.
+- **First input `branch`,** refused from `main` (a shared
+  `.github/actions/branch-guard`).
+- **One lock per server:** `concurrency: group: hearth` or `forge`,
+  `cancel-in-progress: false`, so no two runs touch one server at once.
+- **A limit on every job:** init 60, config 45, deploy 60, restore 60,
+  maintenance 60 (a reboot plus `k3s-upgrade`), operations 60 minutes.
+- **Destructive actions need `confirm` = the action name** (for example
+  `restore-database`), checked before SSH opens.
+- **`dry_run` only where it shows something:** x2 config runs the playbook
+  with `--check --diff`; x3 deploy validates and builds without deploying;
+  x1 init has none.
+- **SSH key and rule** written and removed by `hetzner-ssh-open` /
+  `-close`; passphrases go over SSH stdin, never on a command line.
+- **The report also goes to `$GITHUB_STEP_SUMMARY`.**
+
+Per kind, inputs and actions (Hearth | Forge where they differ):
+
+| # | Kind | Inputs and actions | Only on one server, and why |
+|---|---|---|---|
+| x1 | init | `configure_borg` (default false: needs the key authorised in Robot first) | Forge: `configure_smb`, `configure_portainer_agent` (Hearth runs Portainer itself; only Forge mounts the data box) |
+| x2 | config | `dry_run`, `configure_borg` (default **true** on both) | — |
+| x3 | deploy | `dry_run` | Hearth: `full_restart` (Compose; Helm has no equivalent). `backup_before_deploy` goes: use x5 `backup` |
+| x4 | restore | `list-archives`, `restore-all`, `restore-database`, `restore-volume`, `restore-rollback`; inputs `archive` (empty = latest), `target`, `confirm` | targets: Hearth databases `authentik`, `vaultwarden`, volumes `etc`, `authentik-media`, `vaultwarden-data`, `ksuite`; Forge databases `immich`, `nextcloud`, `firefly`, volumes `<namespace>/<pvc>` |
+| x5 | maintenance | `check`, `upgrade`, `upgrade-reboot`, `backup-log`, `backup` | Forge: `k3s-upgrade` |
+| x6 | operations | `postgres-reindex`; app actions named `<app>-<verb>` | Hearth: `authentik-version-history`. Forge: `certificates`, `helm-uninstall`, `nextcloud-*`, `jellyfin-*`, `immich-*` |
+
+x4 restore, the same steps on both servers:
+
+- `restore-database`: stop the app, move its data aside, start an empty
+  database, load the dump (Postgres) or put the copy in place (SQLite),
+  start the app, report row counts.
+- `restore-volume`: stop the app (scale to 0), move the folder aside, put
+  the archived one in place, start it.
+- `restore-all`: every database and volume in the archive (after a total
+  loss: Hearth after `21`–`23`, Forge after `31`–`33`).
+- `restore-rollback`: put the newest `…/restore/<time>/before` back.
+- Everything moved aside goes to `/opt/haven/var/restore/<time>/before`.
+
+Order, one branch each:
+
+1. **x4 restore on both servers** (F4, F5, F6, rollback): correctness
+   first. Forge's `restore-postgres` is wrong today.
+2. **Locks, limits, confirm rule** (F7, F8) with the shared `branch-guard`.
+3. **Parameters** (F1, F2, F3, F9, F11).
+4. **Renames** (F10), all at once, then `docs/guides/workflows.md`.
 
 ---
 

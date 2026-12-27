@@ -9,12 +9,19 @@
 # this workflow just runs those same commands remotely instead of requiring
 # a human to SSH in and type them.
 #
-# ⚠️ `restore-latest` and `restore-specific` OVERWRITE live files on Hearth
-# (/opt/haven/etc, /opt/haven/var/data, the kSuite mirror). This is
-# destructive and hard to reverse — the confirm input below requires typing
-# the literal word RESTORE to reduce accidental runs. Always run
-# `list-archives` first to confirm you're extracting the archive you think
-# you are.
+# ⚠️ `restore-latest` and `restore-specific` REPLACE live data on Hearth
+# (/opt/haven/etc, Authentik's and Vaultwarden's data, the kSuite mirror),
+# so the confirm input requires the literal word RESTORE. Always run
+# `list-archives` first to confirm the archive.
+#
+# The restore runs scripts/hearth-restore.sh on Hearth (sent over SSH stdin
+# with the passphrase, which so never appears on a command line): extract
+# into /opt/haven/var/restore/<time>/archive, stop the stack, swap each
+# archived folder in (the live one goes to .../before/ for a rollback), load
+# the Authentik dump into a new empty Postgres and put the Vaultwarden copy
+# in place (archives from 2026-12-27 10:50 UTC on; older ones carry the raw
+# database files), then start the stack when restart_services is true.
+# Delete /opt/haven/var/restore/<time>/before once the restore is checked.
 #
 # Prerequisites: deploy-hearth-init.yml must have run at least once (Borg
 # repo initialised) and BORG_PASSPHRASE_HEARTH must already be in Infisical.
@@ -53,6 +60,11 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  # Never next to another Hearth run (a reboot, a deploy, a backup).
+  group: hearth-maintenance
+  cancel-in-progress: false
+
 env:
   STRATA_OUTPUT: json
   DEPLOYMENT: haven_deploy_prd
@@ -63,6 +75,7 @@ jobs:
     name: Restore Hearth
     runs-on: ubuntu-latest
     environment: production
+    timeout-minutes: 60
 
     steps:
       # ------------------------------------------------------------------
@@ -154,45 +167,34 @@ jobs:
         if: ${{ inputs.action == 'list-archives' }}
         env:
           BORG_PASSPHRASE: ${{ steps.secrets.outputs.borg_passphrase }}
+          BORG_REPO: ${{ vars.STORAGEBOX_BACKUP_HEARTH_SUB }}@${{ vars.STORAGEBOX_BACKUP_HOST }}:./hearth
         run: |
-          ssh -i ~/.ssh/haven_ed25519 -o StrictHostKeyChecking=no \
-            root@${{ steps.ssh.outputs.server_ip }} \
-            "export BORG_PASSPHRASE='$BORG_PASSPHRASE'; \
-             export BORG_RSH='ssh -i /opt/haven/.ssh/borg_ed25519 -p 23 -o StrictHostKeyChecking=yes'; \
-             borg list '${{ vars.STORAGEBOX_BACKUP_HEARTH_SUB }}@${{ vars.STORAGEBOX_BACKUP_HOST }}:./hearth'"
+          # The passphrase goes over stdin, not on the remote command line.
+          {
+            printf 'export BORG_PASSPHRASE=%q BORG_REPO=%q\n' "$BORG_PASSPHRASE" "$BORG_REPO"
+            echo "export BORG_RSH='ssh -i /opt/haven/.ssh/borg_ed25519 -p 23 -o StrictHostKeyChecking=yes'"
+            echo 'borg list "$BORG_REPO"'
+          } | ssh -i ~/.ssh/haven_ed25519 -o StrictHostKeyChecking=no \
+            root@${{ steps.ssh.outputs.server_ip }} 'bash -s'
 
-      - name: Restore latest archive
-        if: ${{ inputs.action == 'restore-latest' }}
+      - name: Restore archive (${{ inputs.action }})
+        if: ${{ inputs.action == 'restore-latest' || inputs.action == 'restore-specific' }}
         env:
           BORG_PASSPHRASE: ${{ steps.secrets.outputs.borg_passphrase }}
+          BORG_REPO: ${{ vars.STORAGEBOX_BACKUP_HEARTH_SUB }}@${{ vars.STORAGEBOX_BACKUP_HOST }}:./hearth
+          ARCHIVE: ${{ inputs.action == 'restore-latest' && 'latest' || inputs.archive_name }}
+          RESTART: ${{ inputs.restart_services }}
         run: |
-          ssh -i ~/.ssh/haven_ed25519 -o StrictHostKeyChecking=no \
-            root@${{ steps.ssh.outputs.server_ip }} \
-            "export BORG_PASSPHRASE='$BORG_PASSPHRASE'; \
-             export BORG_RSH='ssh -i /opt/haven/.ssh/borg_ed25519 -p 23 -o StrictHostKeyChecking=yes'; \
-             export BORG_REPO='${{ vars.STORAGEBOX_BACKUP_HEARTH_SUB }}@${{ vars.STORAGEBOX_BACKUP_HOST }}:./hearth'; \
-             LATEST=\$(borg list --short \$BORG_REPO | tail -1); \
-             echo \"Restoring archive: \$LATEST\"; \
-             cd / && borg extract --list \$BORG_REPO::\$LATEST"
-
-      - name: Restore specific archive
-        if: ${{ inputs.action == 'restore-specific' }}
-        env:
-          BORG_PASSPHRASE: ${{ steps.secrets.outputs.borg_passphrase }}
-        run: |
-          ssh -i ~/.ssh/haven_ed25519 -o StrictHostKeyChecking=no \
-            root@${{ steps.ssh.outputs.server_ip }} \
-            "export BORG_PASSPHRASE='$BORG_PASSPHRASE'; \
-             export BORG_RSH='ssh -i /opt/haven/.ssh/borg_ed25519 -p 23 -o StrictHostKeyChecking=yes'; \
-             export BORG_REPO='${{ vars.STORAGEBOX_BACKUP_HEARTH_SUB }}@${{ vars.STORAGEBOX_BACKUP_HOST }}:./hearth'; \
-             cd / && borg extract --list \$BORG_REPO::${{ inputs.archive_name }}"
-
-      - name: Restart Hearth services
-        if: ${{ inputs.action != 'list-archives' && inputs.restart_services == true }}
-        run: |
-          ssh -i ~/.ssh/haven_ed25519 -o StrictHostKeyChecking=no \
-            root@${{ steps.ssh.outputs.server_ip }} \
-            "docker compose --project-name haven -f /opt/haven/etc/docker-compose.yml up -d"
+          # scripts/hearth-restore.sh does the work; the passphrase goes
+          # over stdin, in front of the script, not on a command line. The
+          # remote shell reads all of stdin before it runs anything, so no
+          # command in the script can read the rest of the script.
+          REMOTE="bash -c 'eval \"\$(cat)\"' hearth-restore $(printf '%q %q' "$ARCHIVE" "$RESTART")"
+          {
+            printf 'export BORG_PASSPHRASE=%q BORG_REPO=%q\n' "$BORG_PASSPHRASE" "$BORG_REPO"
+            cat scripts/hearth-restore.sh
+          } | ssh -i ~/.ssh/haven_ed25519 -o StrictHostKeyChecking=no \
+            root@${{ steps.ssh.outputs.server_ip }} "$REMOTE"
 
       # ------------------------------------------------------------------
       # Cleanup — always remove temporary SSH rule
