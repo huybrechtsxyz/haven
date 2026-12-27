@@ -1137,10 +1137,16 @@ report in `$GITHUB_STEP_SUMMARY`. A rename starts a new run history for
 that file; references to the old name (docs, error texts that name other
 workflows) are updated in the same step.
 
-0. [ ] **Foundations** (no workflow changes yet): `scripts/lib/*`,
+0. [x] **Foundations** (no workflow changes yet): `scripts/lib/*`,
        `scripts/test/run.sh`, `.github/actions/branch-guard`,
        `.github/actions/run-remote`, and `hetzner-ssh-open` / `-close`
        writing and removing the deploy key. ci-build runs the tests.
+       Done 2026-12-27 (`4eb42d8`): `scripts/run-remote.sh` builds the
+       bundle (`--local` for the tests); a restore records what it moved
+       aside in `<time>/moved`, which rollback reads; 19 tests and
+       shellcheck pass in ci-build ("Server script tests"). Still open
+       until step 1: secrets in the step's `env:` reaching the
+       run-remote action.
 1. [ ] **`24` → `hearth-restore.yml`**: the six restore actions on
        `scripts/hearth/restore/*` (F6, rollback, cleanup). Check:
        `list-archives`; after a `25` `backup`: `restore-database
