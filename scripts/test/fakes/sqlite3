@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Stand-in for sqlite3 (scripts/test/run.sh). Logs every call to $TEST_LOG
+# and prints $FAKE_SQLITE_OUT (default 3) as the answer to any query.
+set -euo pipefail
+echo "sqlite3 $*" >> "$TEST_LOG"
+echo "${FAKE_SQLITE_OUT:-3}"

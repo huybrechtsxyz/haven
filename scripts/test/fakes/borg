@@ -2,6 +2,7 @@
 # Stand-in for borg (scripts/test/run.sh). Logs every call to $TEST_LOG.
 #   borg list --short --glob-archives P --last 1 REPO   prints $FAKE_BORG_LATEST
 #   borg list REPO                                      lists $FAKE_BORG_ARCHIVES
+#   borg list --short REPO::ARCHIVE                     the archive's paths
 #   borg extract REPO::ARCHIVE [PATH...]                copies
 #       $FAKE_BORG_ARCHIVES/ARCHIVE (or only PATH...) into the current folder
 # Fails when BORG_PASSPHRASE or BORG_REPO is not set, as the real one would.
@@ -13,7 +14,12 @@ echo "borg $*" >> "$TEST_LOG"
   { echo "fake borg: wrong passphrase" >&2; exit 2; }
 case "$1" in
   list)
-    if [[ " $* " == *" --last 1 "* ]]; then
+    if [[ "$*" == *::* ]]; then
+      archive="${*: -1}"
+      archive="${archive#*::}"
+      [[ -d "$FAKE_BORG_ARCHIVES/$archive" ]] || { echo "fake borg: no archive $archive" >&2; exit 2; }
+      (cd "$FAKE_BORG_ARCHIVES/$archive" && find . -mindepth 1 | sed 's|^\./||' | sort)
+    elif [[ " $* " == *" --last 1 "* ]]; then
       echo "${FAKE_BORG_LATEST:-}"
     else
       ls -1 "$FAKE_BORG_ARCHIVES"

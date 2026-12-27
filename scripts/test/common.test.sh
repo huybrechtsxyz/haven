@@ -44,16 +44,40 @@ test_common_borg_extract() {
 
 test_common_restore_dir_is_private_and_extract_goes() {
   load hearth
+  live "$HAVEN_ROOT/etc/.env" "env"
   (
     restore_dir
     echo "$WORK" > "$T/work"
     echo dump > "$EXTRACT/dump.sql"
+    move_aside "$HAVEN_ROOT/etc"
   )
   WORK="$(cat "$T/work")"
   assert_dir "$WORK/before"
   assert_missing "$WORK/archive"
   assert_mode "$HAVEN_ROOT/var/restore" 700
   assert_mode "$WORK" 700
+}
+
+test_common_restore_dir_goes_when_nothing_moved() {
+  load hearth
+  ( restore_dir; echo "$WORK" > "$T/work" )
+  assert_missing "$(cat "$T/work")"
+}
+
+test_common_set_aside_deletes_copies_under_a_moved_folder() {
+  load hearth
+  live "$HAVEN_ROOT/data/vw/db" "live db"
+  live "$HAVEN_ROOT/data/other" "other"
+  restore_dir
+  live "$T/new/vw/db" "copy of live db"
+  swap_in "$T/new/vw" "$HAVEN_ROOT/data/vw"
+  set_aside "$HAVEN_ROOT/data/vw/db"
+  assert_missing "$HAVEN_ROOT/data/vw/db"
+  assert_content "$BEFORE$HAVEN_ROOT/data/vw/db" "live db"
+  set_aside "$HAVEN_ROOT/data/other"
+  assert_content "$BEFORE$HAVEN_ROOT/data/other" "other"
+  assert_content "$WORK/moved" "$HAVEN_ROOT/data/vw
+$HAVEN_ROOT/data/other"
 }
 
 test_common_swap_and_rollback() {

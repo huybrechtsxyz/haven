@@ -74,18 +74,166 @@ hearth_target_services() {
   esac
 }
 
-# authentik_db_wait: waits (3 minutes at most) until the Authentik Postgres
-# has finished its first start and accepts connections.
+# authentik_db_wait [--fresh SINCE]: waits (3 minutes at most) until the
+# Authentik Postgres accepts connections; with --fresh also until it logged,
+# after SINCE, that it finished initialising a new data folder (during the
+# first start a temporary server answers pg_isready before the real one).
 authentik_db_wait() {
-  local _
+  local _ since=""
+  [[ "${1:-}" == "--fresh" ]] && since="${2:?authentik_db_wait --fresh needs a time}"
   for _ in $(seq 1 60); do
     if docker exec "$AUTHENTIK_DB_CONTAINER" pg_isready -U authentik -d authentik >/dev/null 2>&1; then
-      if [[ "${1:-}" != "--fresh" ]] ||
-         docker logs "$AUTHENTIK_DB_CONTAINER" 2>&1 | grep -q 'PostgreSQL init process complete'; then
+      if [[ -z "$since" ]] ||
+         docker logs --since "$since" "$AUTHENTIK_DB_CONTAINER" 2>&1 | grep -q 'PostgreSQL init process complete'; then
         return 0
       fi
     fi
     sleep "${HAVEN_WAIT_SECONDS:-3}"
   done
   die "the Authentik database did not become ready"
+}
+
+# ---------------------------------------------------------------------------
+# Restore (after restore_dir and archive_contents; the target's services are
+# stopped by the caller, which also starts them again)
+# ---------------------------------------------------------------------------
+
+VAULTWARDEN_DB_FILES=(db.sqlite3 db.sqlite3-wal db.sqlite3-shm)
+
+# hearth_database_source TARGET: what the archive holds for a database:
+#   dump  the nightly dump (archives from 2026-12-27 10:50 UTC on)
+#   raw   the database files themselves (older archives)
+#   none  neither (archives made as the haven user, see _update.md)
+hearth_database_source() {
+  local raw
+  case "$1" in
+    authentik) raw="$H/var/data/authentik/postgresql" ;;
+    vaultwarden) raw="$H/var/data/vaultwarden/db.sqlite3" ;;
+    *) die "'$1' is not a Hearth database" ;;
+  esac
+  if in_archive "$H/$(hearth_target_dump "$1")"; then echo dump
+  elif in_archive "$raw"; then echo raw
+  else echo none; fi
+}
+
+# hearth_restore_database TARGET: the archive's database in place of the
+# live one (moved aside). Authentik: a dump is loaded into a new, empty
+# Postgres, which this starts (authentik-db).
+hearth_restore_database() {
+  local target="$1" source live
+  source="$(hearth_database_source "$target")"
+  live="$(hearth_target_path "$target")"
+  case "$target:$source" in
+    *:none)
+      warn "$target: the archive holds no database; the current one stays"
+      summary "$target: not in the archive, current database kept"
+      ;;
+    authentik:dump) _authentik_load "$live" "$H/$(hearth_target_dump authentik)" ;;
+    authentik:raw)
+      extract "$live"
+      set_aside "$live"
+      put_in_place "$EXTRACT$live" "$live"
+      summary "authentik: the archive's postgresql folder (raw files, archive from before 2026-12-27)"
+      ;;
+    vaultwarden:*) _vaultwarden_put "$source" "$live" "$H/$(hearth_target_dump vaultwarden)" ;;
+  esac
+}
+
+_authentik_load() {
+  local live="$1" dump="$2" since errors users
+  extract "$dump"
+  set_aside "$live"
+  # A new, empty data folder: the postgres image initialises it and creates
+  # the authentik role and database from the Compose environment.
+  mkdir -p "$live"
+  since="$(date --utc +%Y-%m-%dT%H:%M:%SZ)"
+  log "authentik: starting an empty database"
+  compose up -d authentik-db
+  authentik_db_wait --fresh "$since"
+  log "authentik: loading the dump ($(du -h "$EXTRACT$dump" | cut -f1))"
+  # pg_dumpall recreates the role and the database, which the new container
+  # already has: those two "already exists" errors are expected.
+  docker exec -i "$AUTHENTIK_DB_CONTAINER" psql -U authentik -d postgres -q \
+    < "$EXTRACT$dump" > "$WORK/authentik-load.log" 2>&1 || true
+  errors="$(grep -c 'ERROR' "$WORK/authentik-load.log" || true)"
+  grep 'ERROR' "$WORK/authentik-load.log" | head -n 20 || true
+  [[ "$errors" == "2" ]] || warn "authentik: $errors ERROR lines while loading (2 expected); see $WORK/authentik-load.log"
+  users="$(docker exec "$AUTHENTIK_DB_CONTAINER" psql -U authentik -d authentik -tAc \
+    'select count(*) from authentik_core_user' 2>/dev/null || echo '?')"
+  summary "authentik: dump loaded into an empty database, $errors ERROR lines (2 expected), $users users"
+}
+
+_vaultwarden_put() {
+  local source="$1" live="$2" dump="$3" dir f files=() users items
+  dir="$(dirname "$live")"
+  if [[ "$source" == "dump" ]]; then
+    extract "$dump"
+  else
+    for f in "${VAULTWARDEN_DB_FILES[@]}"; do
+      in_archive "$dir/$f" && files+=("$dir/$f")
+    done
+    extract "${files[@]}"
+  fi
+  for f in "${VAULTWARDEN_DB_FILES[@]}"; do set_aside "$dir/$f"; done
+  if [[ "$source" == "dump" ]]; then
+    put_in_place "$EXTRACT$dump" "$live"
+  else
+    for f in "${files[@]}"; do put_in_place "$EXTRACT$f" "$f"; done
+  fi
+  users="$(sqlite3 "$live" 'select count(*) from users' 2>/dev/null || echo '?')"
+  items="$(sqlite3 "$live" 'select count(*) from ciphers' 2>/dev/null || echo '?')"
+  # After the counts: reading may create -wal/-shm files, owned by root.
+  for f in "$dir"/db.sqlite3*; do
+    chown --reference="$dir" "$f"
+    chmod 0600 "$f"
+  done
+  summary "vaultwarden: the archive's $source copy of db.sqlite3, $users users, $items items"
+}
+
+# hearth_restore_volume TARGET: the archive's folder in place of the live one
+# (moved aside). A volume never changes a database: vaultwarden-data keeps
+# the live db.sqlite3 (copied into the restored folder; restore-database
+# vaultwarden restores it).
+hearth_restore_volume() {
+  local target="$1" path f
+  path="$(hearth_target_path "$target")"
+  if ! in_archive "$path"; then
+    warn "$target: not in the archive, left as is"
+    summary "$target: not in the archive, left as is"
+    return 0
+  fi
+  extract "$path"
+  if [[ "$target" == "vaultwarden-data" ]]; then
+    for f in "${VAULTWARDEN_DB_FILES[@]}"; do
+      rm -f "$EXTRACT$path/$f"
+      [[ -e "$path/$f" ]] && cp -a "$path/$f" "$EXTRACT$path/$f"
+    done
+  fi
+  swap_in "$EXTRACT$path" "$path"
+  summary "$target: folder restored"
+}
+
+# hearth_stop [SERVICE...]: stops the services (all of them without any),
+# when the stack is configured at all.
+hearth_stop() {
+  if [[ ! -f "$H/etc/docker-compose.yml" ]]; then
+    warn "no $H/etc/docker-compose.yml: nothing to stop"
+    return 0
+  fi
+  log "stopping ${*:-the Hearth stack}"
+  compose stop "$@"
+}
+
+# hearth_start [SERVICE...]: starts the services (all without any) and shows
+# the stack.
+hearth_start() {
+  log "starting ${*:-the Hearth stack}"
+  compose up -d "$@"
+  compose ps
+}
+
+# hearth_failed_hint: on a failed restore, says what to do.
+hearth_failed_hint() {
+  [[ "${HAVEN_RC:-0}" -eq 0 ]] && return 0
+  echo "::error::the restore stopped halfway: services may be stopped and the moved-aside data is in ${WORK:-the restore folder}. Run restore-rollback to put it back."
 }

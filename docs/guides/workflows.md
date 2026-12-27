@@ -10,7 +10,7 @@ The number says what a workflow touches: `1x` infrastructure, `2x` Hearth, `3x` 
 
 | # | File | Inputs / actions | What it does | Lock | Limit |
 |---|---|---|---|---|---|
-| — | `ci-build.yml` | runs on every pull request and push to `main` | Helm brace guard, `helm lint`, `strata validate --strict` and `build run`, `terraform fmt` / `validate`. No secrets; touches nothing. | — | — |
+| — | `ci-build.yml` | runs on every pull request and push to `main` | Helm brace guard, `helm lint`, `strata validate --strict` and `build run`, `terraform fmt` / `validate`, shellcheck and [`scripts/test/run.sh`](../../scripts/test/run.sh) on the server scripts. No secrets; touches nothing. | — | — |
 | 10 | `deploy-infra.yml` | `dry_run` | Terraform: both servers, the private network, the firewalls (Hetzner API only, no SSH) | — | — |
 
 ## Hearth (Docker Compose)
@@ -20,9 +20,9 @@ The number says what a workflow touches: `1x` infrastructure, `2x` Hearth, `3x` 
 | 21 | `deploy-hearth-init.yml` | `dry_run`, `configure_borg` | One-time setup of a new server: user, Docker, system settings, Borg SSH key and repository | — | — |
 | 22 | `deploy-hearth-config.yml` | `dry_run`, `configure_borg` | Repeatable configuration: updates, SSH hardening, packages, Borg script and cron, Authentik blueprint | — | — |
 | 23 | `deploy-hearth-deploy.yml` | `dry_run`, `full_restart`, `backup_before_deploy` | Deploys the Compose stack: Caddy, Authentik, Vaultwarden, Portainer | — | — |
-| 24 | `restore-hearth.yml` | `list-archives`; `restore-latest`, `restore-specific` (confirm `RESTORE`); `restart_services` | Runs [`scripts/hearth-restore.sh`](../../scripts/hearth-restore.sh): extract aside, stop the stack, swap the archived folders in (the live ones kept under `/opt/haven/var/restore/<time>/before`), load the Authentik dump and the Vaultwarden copy, start the stack | `hearth-maintenance` | 60 min |
-| 25 | `hearth-maintenance.yml` | `check`, `upgrade`, `upgrade-reboot`, `backup-log`, `backup` | OS updates and reboot (Ansible playbook); what runs the backup and its last runs, and a backup now (SSH) | `hearth-maintenance` | 45 min |
-| 26 | `hearth-operations.yml` | `postgres-reindex`, `authentik-version-history`, `authentik-version-history-fix` (confirm `FIX`) | Authentik database fixes and checks | `hearth-maintenance` | 30 min |
+| 24 | `hearth-restore.yml` | `list-archives`; `restore-database`, `restore-volume`, `restore-all`, `restore-rollback`, `restore-cleanup` (confirm = the action name); `target`, `archive` (empty = latest) | One script per action in [`scripts/hearth/restore/`](../../scripts/hearth/restore/): a database (`authentik` dump into an empty Postgres, `vaultwarden` copy) or a folder (`etc`, `authentik-media`, `vaultwarden-data`, `ksuite`) with only its services stopped, or everything; the replaced data is kept under `/opt/haven/var/restore/<time>/before` for `restore-rollback` until `restore-cleanup` | `hearth` | 60 min |
+| 25 | `hearth-maintenance.yml` | `check`, `upgrade`, `upgrade-reboot`, `backup-log`, `backup` | OS updates and reboot (Ansible playbook); what runs the backup and its last runs, and a backup now (SSH) | `hearth` | 45 min |
+| 26 | `hearth-operations.yml` | `postgres-reindex`, `authentik-version-history`, `authentik-version-history-fix` (confirm `FIX`) | Authentik database fixes and checks | `hearth` | 30 min |
 
 ## Forge (k3s)
 
@@ -41,7 +41,9 @@ The number says what a workflow touches: `1x` infrastructure, `2x` Hearth, `3x` 
 
 | Action | Used for |
 |---|---|
-| `hetzner-ssh-open` / `hetzner-ssh-close` | Add a temporary firewall rule for the runner's IP and remove it again (always, also when a run fails) |
+| `branch-guard` | Refuse a run from `main` or with a `branch` input that is not the running branch |
+| `hetzner-ssh-open` / `hetzner-ssh-close` | Add a temporary firewall rule for the runner's IP and remove it again (always, also when a run fails); with `ssh_private_key`, write the deploy key and remove it again |
+| `run-remote` | Run one script from `scripts/<server>/` on the server through [`scripts/run-remote.sh`](../../scripts/run-remote.sh): secrets, `scripts/lib/` and the script over SSH stdin; the script's `[summary]` lines go to the run's summary page |
 | `setup-tools` | Install the tool versions in `VERSIONS.env` (strata, Terraform, Helm, Ansible) |
 | `ansible-collections` | Install the Ansible collections, from GitHub tags when Galaxy is down |
 | `k3s-version` | Read the pinned k3s release for `31` and `35` |
@@ -52,5 +54,5 @@ Tracked in `_update.md` (Phase 7):
 
 - Locks: `21`–`23` and `31`–`34`, `36` have none; `36` has no limit either.
 - One confirm rule: the confirm words differ (`RESTORE`, `FIX`, `UNINSTALL`, `RECREATE`, `DELETE`).
-- Shared steps: the branch guard and the SSH key write/remove are repeated in every server workflow.
+- Shared steps: the branch guard and the SSH key write/remove are still repeated in every server workflow but `24`.
 - `authentik-version-history-fix` in `26` was a one-off and can go.
