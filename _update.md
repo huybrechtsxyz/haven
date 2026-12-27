@@ -560,7 +560,7 @@ Order, lowest risk first:
             `configure_borg`, then `35` `backup`: "tarred
             system/pgadmin-data (…; files changed while reading)", archive
             `forge-2026-12-26T21:45`, rc 0.
-      - [ ] Backup log: every line shows the start time (20:17:27); the
+      - [x] Backup log: every line shows the start time (20:17:27); the
             timestamp is taken once. Fixed per line in Forge and Hearth
             `backup.sh.j2` and Hearth `ksuite-backup.sh.j2`. Forge checked
             2026-12-26 (times 21:45:06 → 21:49:03). Left: Hearth's 02:00 run,
@@ -615,6 +615,17 @@ Order, lowest risk first:
             size per archive). Check: `22` with `configure_borg` (the task
             changed), `25` `backup-log` (only root's entry; which archives
             are short), next morning one 02:00 run with "completed
+            successfully".
+            Done 2026-12-27: `22` removed the `haven` entry (changed);
+            `backup-log` shows only root's. `borg info` of the 17 archives:
+            complete (root, 3747–5783 files, 225–301 MB): 06-30, 07-31,
+            08-31, 09-30, 10-31, 11-29, 12-13, 12-21, 12-23, 12-25, 12-26,
+            12-27T09:41. Short (`haven`, 208–210 files, 3.5–7.6 MB; no
+            Authentik database or media): 11-30, 12-06, 12-20, 12-22,
+            12-24. Kept as they are (they hold Vaultwarden and age out);
+            11-30 is November's monthly, so once 11-29 leaves the weekly
+            rule November has no Authentik restore point. Left: next
+            morning `backup-log` shows one 02:00 run, rc 0, "completed
             successfully". Also: cron runs in
             the server's local time, so "02:00 UTC" (Hearth) and "02:30
             UTC" (Forge) in the comments are 02:00 / 02:30 Brussels time
