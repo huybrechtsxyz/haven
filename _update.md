@@ -630,7 +630,7 @@ Order, lowest risk first:
             the server's local time, so "02:00 UTC" (Hearth) and "02:30
             UTC" (Forge) in the comments are 02:00 / 02:30 Brussels time
             (archives `…T01:00`, `…T01:30`).
-      - [ ] Hearth backup copies live databases: `borg create` reads
+      - [x] Hearth backup copies live databases: `borg create` reads
             `var/data/authentik` (with `postgresql/`, the running data
             directory) and `var/data/vaultwarden` (SQLite and its WAL) as
             files, so a restore may not start cleanly. Forge dumps instead
@@ -653,6 +653,12 @@ Order, lowest risk first:
             `authentik/postgresql/…` or `db.sqlite3`, rc 0, "completed
             successfully". Later: a restore test of the dump into a
             throwaway Postgres container (a `26` action).
+            Done 2026-12-27: `22` installed sqlite3 and the script; `25`
+            `backup`: "dumped authentik postgres (97M)", "backed up
+            vaultwarden sqlite (900K)", no WARNING; the list shows both
+            files under `var/backup/hearth/` and no raw database files;
+            archive `hearth-2026-12-27T10:50`, 211 files, 105 MB (before:
+            3985 files, 258 MB), rc 0. Left: the restore test above.
 - [ ] **6. Immich** chart `0.13.1` → `0.14.0` (Immich v3.2.2 → v4.0.1). The
       biggest one; follow https://immich.app/blog/v4-migration.
       - [x] **Yuvomi first.** Checked 2026-12-26 against the v3.2.2 and
