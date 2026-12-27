@@ -74,3 +74,21 @@ JSON
   scale_up
   assert_contains "$TEST_LOG" "kubectl scale deployment/gatus -n system --replicas=2"
 }
+
+# The libs must not put a real borg, docker or kubectl in front of the
+# stand-ins (the GitHub runner has kubectl and docker in /usr/local/bin and
+# /usr/bin).
+test_libs_keep_the_stand_ins_first() {
+  local server tool
+  for server in hearth forge; do
+    (
+      load "$server"
+      for tool in borg docker kubectl; do
+        case "$(command -v "$tool")" in
+          */scripts/test/fakes/"$tool") ;;
+          *) fail "$server lib: $tool is $(command -v "$tool"), not the stand-in" ;;
+        esac
+      done
+    )
+  done
+}

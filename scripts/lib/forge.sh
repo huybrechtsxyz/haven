@@ -15,7 +15,10 @@
 #             (.tar.gz before 2026-12-26)
 # =============================================================================
 
-export PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
+# k3s installs kubectl in /usr/local/bin. Appended, not put first: the
+# caller's PATH wins, so the tests' stand-ins are used and not a real
+# kubectl (the GitHub runner has one in /usr/local/bin).
+export PATH="$PATH:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 export KUBECONFIG="${KUBECONFIG:-/etc/rancher/k3s/k3s.yaml}"
 
 FORGE_DUMP_DIR="var/backup/forge/postgres"
