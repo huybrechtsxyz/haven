@@ -205,7 +205,9 @@ jobs:
 
       # ------------------------------------------------------------------
       # Restore a local-path PVC — scale to zero first so nothing is
-      # writing to the volume, untar, scale back up
+      # writing to the volume, untar, scale back up. The volume is a plain
+      # `.tar` in archives from 2026-12-27 on and a `.tar.gz` before; the
+      # step takes whichever the archive holds (`tar xf` reads both).
       # ------------------------------------------------------------------
       - name: Restore PVC
         if: ${{ inputs.action == 'restore-pvc' }}
@@ -217,7 +219,10 @@ jobs:
             "export BORG_PASSPHRASE='$BORG_PASSPHRASE'; \
              export BORG_RSH='ssh -i /opt/haven/.ssh/borg_ed25519 -p 23 -o StrictHostKeyChecking=yes'; \
              export BORG_REPO='${{ vars.STORAGEBOX_BACKUP_FORGE_SUB }}@${{ vars.STORAGEBOX_BACKUP_HOST }}:./forge'; \
-             cd / && borg extract --list \$BORG_REPO::${{ inputs.archive_name }} opt/haven/var/backup/forge/pvc/${{ inputs.pvc_namespace }}_${{ inputs.pvc_name }}.tar.gz && \
+             cd / && \
+             PVC_FILE=\$(borg list --short \$BORG_REPO::${{ inputs.archive_name }} opt/haven/var/backup/forge/pvc | grep -Ex 'opt/haven/var/backup/forge/pvc/${{ inputs.pvc_namespace }}_${{ inputs.pvc_name }}\.tar(\.gz)?' | head -1) && \
+             if [ -z \"\$PVC_FILE\" ]; then echo 'No tar for ${{ inputs.pvc_namespace }}/${{ inputs.pvc_name }} in ${{ inputs.archive_name }}' >&2; exit 1; fi && \
+             borg extract --list \$BORG_REPO::${{ inputs.archive_name }} \"\$PVC_FILE\" && \
              DEPLOY=\$(kubectl get deployment -n ${{ inputs.pvc_namespace }} -o json | jq -r '.items[] | select(.spec.template.spec.volumes[]?.persistentVolumeClaim.claimName==\"${{ inputs.pvc_name }}\") | .metadata.name' | head -1) && \
              echo \"Scaling down deployment/\$DEPLOY in ${{ inputs.pvc_namespace }}\" && \
              kubectl scale deployment/\$DEPLOY -n ${{ inputs.pvc_namespace }} --replicas=0 && \
@@ -228,7 +233,7 @@ jobs:
              done && \
              HOST_PATH=\$(kubectl get pv -o json | jq -r '.items[] | select(.spec.claimRef.namespace==\"${{ inputs.pvc_namespace }}\" and .spec.claimRef.name==\"${{ inputs.pvc_name }}\") | (.spec.hostPath.path // .spec.local.path)') && \
              echo \"Restoring into \$HOST_PATH\" && \
-             tar xzf /opt/haven/var/backup/forge/pvc/${{ inputs.pvc_namespace }}_${{ inputs.pvc_name }}.tar.gz -C \"\$HOST_PATH\" && \
+             tar xf \"/\$PVC_FILE\" -C \"\$HOST_PATH\" && \
              kubectl scale deployment/\$DEPLOY -n ${{ inputs.pvc_namespace }} --replicas=1"
 
       # ------------------------------------------------------------------

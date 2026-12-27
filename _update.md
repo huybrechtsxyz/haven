@@ -572,10 +572,20 @@ Order, lowest risk first:
             (user_data is ignored on the live servers); `forge-config.yml`
             and `hearth-config.yml` remove the folders. Done 2026-12-26:
             removed on both (`32`, `22`).
-      - [ ] Forge backup: the volume tars are gzipped, so Borg cannot
+      - [x] Forge backup: the volume tars are gzipped, so Borg cannot
             deduplicate them across nights: the second archive of
             2026-12-26 added 1.19 GB of 2.07 GB. Write plain `.tar` (Borg
             compresses itself) and check the next archive adds little.
+            Branch `backup-dedup`: `backup.sh.j2` writes `<ns>_<pvc>.tar`;
+            `34` `restore-pvc` takes `.tar` or, for older archives,
+            `.tar.gz`; `backup.md` says `tar xf`. Done 2026-12-27: `32`
+            with `configure_borg`, then `35` `backup` twice. The first
+            (`forge-2026-12-27T09:27`) lists the 13 volumes as new `.tar`
+            files and added 2.06 GB; the second (`forge-2026-12-27T09:30`)
+            added 77.36 MB of 3.26 GB, Borg in 18 s instead of 52 s.
+            Not yet run: `34` `restore-pvc` with the new file lookup.
+            Note: a manual `35` `backup` replaces that day's nightly
+            archive (prune keeps one a day).
       - [x] **Borg repokey was public.** The repository and its Actions logs
             are public, and "Show BorgBackup repokey" printed the key (it is
             encrypted with the passphrase, which was never printed) on every

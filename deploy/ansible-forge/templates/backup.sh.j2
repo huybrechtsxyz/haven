@@ -198,12 +198,17 @@ while IFS=$'\t' read -r NAMESPACE PVC_NAME HOST_PATH; do
     echo "WARNING: hostPath $HOST_PATH for $NAMESPACE/$PVC_NAME does not exist, skipping" >&2
     continue
   fi
-  ARCHIVE_FILE="$PVC_DATA_DIR/${NAMESPACE}_${PVC_NAME}.tar.gz"
+  # Plain tar, no gzip: Borg compresses (lz4) and deduplicates by chunk, and
+  # it can only find unchanged files across nights in an uncompressed tar. A
+  # gzipped tar changes almost entirely when one file changes (the second
+  # archive of 2026-12-26 added 1.19 GB of 2.07 GB). Archives before
+  # 2026-12-27 hold `.tar.gz`; `tar xf` reads both.
+  ARCHIVE_FILE="$PVC_DATA_DIR/${NAMESPACE}_${PVC_NAME}.tar"
   # GNU tar exits 1 when a file changed while it was read (a live app
   # writing, such as pgAdmin's sessions): the archive is still written and
   # complete, so keep it. Only 2 is a real failure.
   TAR_RC=0
-  tar czf "$ARCHIVE_FILE" --warning=no-file-changed -C "$HOST_PATH" . || TAR_RC=$?
+  tar cf "$ARCHIVE_FILE" --warning=no-file-changed -C "$HOST_PATH" . || TAR_RC=$?
   if [[ "$TAR_RC" -le 1 ]]; then
     chmod 0600 "$ARCHIVE_FILE"
     if [[ "$TAR_RC" -eq 1 ]]; then
