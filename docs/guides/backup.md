@@ -164,9 +164,10 @@ rclone sync --verbose \
    ```bash
    kubectl scale deployment/jellyfin -n media --replicas=0
    HOST_PATH=$(kubectl get pv -o json | jq -r '.items[] | select(.spec.claimRef.name=="jellyfin-config") | (.spec.hostPath.path // .spec.local.path)')
-   tar xzf opt/haven/var/backup/forge/pvc/media_jellyfin-config.tar.gz -C "$HOST_PATH"
+   tar xf opt/haven/var/backup/forge/pvc/media_jellyfin-config.tar -C "$HOST_PATH"
    kubectl scale deployment/jellyfin -n media --replicas=1
    ```
+   Archives from 2026-12-27 on hold a plain `.tar` (Borg compresses and deduplicates it); older ones hold `<namespace>_<pvc>.tar.gz`. `tar xf` reads both.
 
 > **The k3s datastore snapshot (`opt/haven/var/backup/forge/datastore/`) is NOT part of this procedure on purpose.** It's a fast, same-cluster-corruption recovery shortcut (restore etcd/SQLite in place on the *same* cluster identity), not a mechanism for rebuilding a *different* cluster after total loss — see [Option 3](#option-3-full-disaster-recovery-all-tiers) for why the git-committed Helm/module configs are the real recovery path in that case.
 

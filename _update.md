@@ -576,6 +576,14 @@ Order, lowest risk first:
             deduplicate them across nights: the second archive of
             2026-12-26 added 1.19 GB of 2.07 GB. Write plain `.tar` (Borg
             compresses itself) and check the next archive adds little.
+            Branch `backup-dedup`: `backup.sh.j2` writes `<ns>_<pvc>.tar`;
+            `34` `restore-pvc` takes `.tar` or, for older archives,
+            `.tar.gz`; `backup.md` says `tar xf`. Check: `32` with
+            `configure_borg`, `35` `backup` (lines say tarred, files end in
+            `.tar`; this first one adds a full copy), then `35` `backup`
+            again or the 02:30 run: "This archive" deduplicated size should
+            be tens of MB. Optional: `34` `restore-pvc` on a Gatus volume
+            from the newest archive.
       - [x] **Borg repokey was public.** The repository and its Actions logs
             are public, and "Show BorgBackup repokey" printed the key (it is
             encrypted with the passphrase, which was never printed) on every
