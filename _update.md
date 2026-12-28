@@ -1007,6 +1007,8 @@ servers do the same things differently. Findings:
 - [ ] **F1 `dry_run` does nothing in `21`, `22`, `31`, `32`:** it skips the
       playbook, so nothing is checked. (In `10` it is a Terraform plan and
       in `33` validate + build: useful.)
+      `22` done in step 7 (#67): the playbook with `--check --diff`; `31`,
+      `32` and `21` follow in steps 8, 11, 12.
 - [ ] **F2 `configure_borg` defaults differ:** `22` true, `32` false. Forge
       ran without backups for weeks because of it.
 - [ ] **F3 `23` `backup_before_deploy`:** runs `backup.sh` as an Ansible
@@ -1028,7 +1030,8 @@ servers do the same things differently. Findings:
 - [ ] **F7 Locks and limits:** only `24`, `25`, `26`, `35` have a lock; `21`–
       `23`, `31`–`34` and `36` none, and no limit (GitHub's 6 hours).
       `24`–`26` and `34`–`36` have the server lock and a 60-minute limit
-      (steps 1–6); `21`–`23` and `31`–`33` follow in steps 7–12.
+      (steps 1–6), `22` too (step 7, #67); `21`, `23` and `31`–`33` follow
+      in steps 8–12.
 - [x] **F8 Confirm words differ:** `RESTORE`, `FIX`, `UNINSTALL`,
       `RECREATE`, `DELETE`.
       Done in step 6 (#66): confirm = the action name in `24`, `34`, `36`;
@@ -1039,6 +1042,13 @@ servers do the same things differently. Findings:
       `hearth-maintenance.yml`, `restore-forge.yml`.
 - [x] **F11 One-off left in `26`:** `authentik-version-history-fix`.
       Done in step 5 (#65): removed with its `confirm` input.
+- [ ] **F12 Storage Box names in the public logs:** `STORAGEBOX_BACKUP_HOST`
+      and the `STORAGEBOX_*_SUB` sub-accounts are repository variables, so
+      GitHub prints them: in the script of the vars-file step (`21`, `22`,
+      `31`, `32`) and in `BORG_REPO` (`24`, `34`). `env:` does not help
+      (GitHub prints a step's `env:` too). Seen in the step 7 runs of `22`.
+      Fix: make them repository secrets (masked) and use `secrets.` in
+      every workflow at once (step 14).
 
 ### 7.2 Target design: the same on both servers
 
@@ -1245,8 +1255,19 @@ workflows) are updated in the same step.
        destructive action without `confirm` was not run on the server
        (the same input check as `34`'s); the tests cover `helm-uninstall
        --check`.
-7. [ ] **`22` → `hearth-config.yml`**: `dry_run` runs the playbook with
+7. [x] **`22` → `hearth-config.yml`**: `dry_run` runs the playbook with
        `--check --diff` (F1). Check: a `dry_run`, then a normal run.
+       Done 2026-12-28 (#67): `branch-guard`, the key from
+       `hetzner-ssh-open`, lock `hearth`, 60 minutes. The playbook hides
+       the `backup.sh` diff (healthcheck URL, Storage Box address), runs
+       its read-only `Validate:` tasks in check mode too, and checks
+       root's crontab for the Borg job (it read the haven user's). `dry_run`
+       (ok=43, changed=2: apt cache and the `sudo` security update, nothing
+       else), then a normal run (the same two changes, failed=0). Galaxy
+       answered 503; the GitHub fallback installed the collections. Seen:
+       the Storage Box host in the log (F12); the image-prune check shows
+       only the `#Ansible:` line and the services check prints doubled
+       lines (`systemctl` prints and exits non-zero), both fixed in step 8.
 8. [ ] **`32` → `forge-config.yml`**: the same, and `configure_borg`
        default true as on Hearth (F2). Check: a `dry_run`, then a normal
        run.
@@ -1263,6 +1284,12 @@ workflows) are updated in the same step.
 13. [ ] **`10` → `infra.yml`** and `ci-build.yml`: name only; `10` gets
        lock `infra`. Then `docs/guides/workflows.md` rewritten for the
        new names and actions (F10 done).
+14. [ ] **Storage Box names as secrets** (F12): `STORAGEBOX_BACKUP_HOST`,
+        `STORAGEBOX_BACKUP_HEARTH_SUB`, `STORAGEBOX_BACKUP_FORGE_SUB` and
+        the `STORAGEBOX_DATA_*` values become repository secrets (by hand
+        in the settings); `21`, `22`, `24`, `31`, `32`, `34` use
+        `secrets.`; the variables deleted. Check: a `24` `list-archives`
+        and a `22` `dry_run` without the names in the log.
 
 ---
 
