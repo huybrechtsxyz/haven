@@ -3,6 +3,7 @@
 #   borg list --short --glob-archives P --last 1 REPO   prints $FAKE_BORG_LATEST
 #   borg list REPO                                      lists $FAKE_BORG_ARCHIVES
 #   borg list --short REPO::ARCHIVE                     the archive's paths
+#   borg extract --stdout REPO::ARCHIVE PATH            prints the file
 #   borg extract REPO::ARCHIVE [PATH...]                copies
 #       $FAKE_BORG_ARCHIVES/ARCHIVE (or only PATH...) into the current folder
 # Fails when BORG_PASSPHRASE or BORG_REPO is not set, as the real one would.
@@ -26,6 +27,12 @@ case "$1" in
     fi
     ;;
   extract)
+    if [[ "$2" == "--stdout" ]]; then
+      archive="${3#*::}"
+      [[ -f "$FAKE_BORG_ARCHIVES/$archive/$4" ]] || { echo "fake borg: $4 not in $archive" >&2; exit 1; }
+      cat "$FAKE_BORG_ARCHIVES/$archive/$4"
+      exit 0
+    fi
     archive="${2#*::}"
     shift 2
     src="$FAKE_BORG_ARCHIVES/$archive"

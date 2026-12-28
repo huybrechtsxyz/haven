@@ -168,26 +168,18 @@ rclone sync --verbose \
    borg extract $BORG_REPO::forge-2026-09-01T02:30
    ```
 
-2. **Restore a Postgres database** (Immich, Nextcloud, or Firefly III) — pipe the logical dump back in via `psql`, not a raw file copy:
+2. **Restore on Forge.** `34 - Forge - Restore` does this on Forge, one action per script in [`scripts/forge/restore/`](../../scripts/forge/restore/), each with confirm = the action name:
+   - `restore-database` `immich`, `nextcloud` or `firefly`: the apps that use it are scaled down, its Postgres starts on an empty folder and the dump is loaded into it (streamed from Borg, never written to disk); photos, documents and app volumes stay;
+   - `restore-volume` `<namespace>/<pvc>` (e.g. `system/gatus`, `media/jellyfin-config`): the workloads that mount it are scaled down and the archive's folder replaces the live one (not untarred over it);
+   - `restore-all`: every volume whose PVC exists, then every database (after Option 3's redeploy);
+   - `restore-rollback` puts back what the newest restore replaced, kept under `/opt/haven/var/restore/<time>/before`, and scales the same workloads down and up again; `restore-cleanup` deletes those copies once the restore is checked. `list-archives` shows the archives, the databases and volumes the latest holds, and the kept copies.
+
+3. **By hand**, the same steps. A database: scale its apps and its Postgres to 0, move the Postgres PVC folder aside and create an empty one (same owner and mode), scale the Postgres to 1, wait for `PostgreSQL init process complete` in its log, then load the dump into the empty database (two `already exists` errors, for the role and the database, are expected):
    ```bash
-   kubectl exec -i -n immich deploy/immich-postgres -- \
-     psql -U immich < opt/haven/var/backup/forge/postgres/immich-postgres.sql
-
-   kubectl exec -i -n documents deploy/nextcloud-postgres -- \
-     psql -U nextcloud < opt/haven/var/backup/forge/postgres/nextcloud-postgres.sql
-
    kubectl exec -i -n finance deploy/firefly-postgres -- \
-     psql -U firefly < opt/haven/var/backup/forge/postgres/firefly-postgres.sql
+     psql -U firefly -d postgres < opt/haven/var/backup/forge/postgres/firefly-postgres.sql
    ```
-
-3. **Restore a `local-path` PVC's app config/state** (Jellyfin, Kavita, Gatus) — scale the workload to zero first so nothing is writing to the volume, untar the matching archive back onto the PV's directory, then scale back up:
-   ```bash
-   kubectl scale deployment/jellyfin -n media --replicas=0
-   HOST_PATH=$(kubectl get pv -o json | jq -r '.items[] | select(.spec.claimRef.name=="jellyfin-config") | (.spec.hostPath.path // .spec.local.path)')
-   tar xf opt/haven/var/backup/forge/pvc/media_jellyfin-config.tar -C "$HOST_PATH"
-   kubectl scale deployment/jellyfin -n media --replicas=1
-   ```
-   Archives from 2026-12-27 on hold a plain `.tar` (Borg compresses and deduplicates it); older ones hold `<namespace>_<pvc>.tar.gz`. `tar xf` reads both.
+   (`immich`: namespace `immich`, `deploy/immich-postgres`, user `immich`; `nextcloud`: namespace `documents`, `deploy/nextcloud-postgres`, user `nextcloud`.) Loading into the running database instead mixes old and restored data. A volume: scale the workloads that mount it to 0, unpack the tar into a new folder, swap it with the PV's folder (`kubectl get pv -o json`, `.spec.hostPath.path` or `.spec.local.path`), scale up. Archives from 2026-12-27 on hold a plain `.tar` (Borg compresses and deduplicates it); older ones hold `<namespace>_<pvc>.tar.gz`.
 
 > **The k3s datastore snapshot (`opt/haven/var/backup/forge/datastore/`) is NOT part of this procedure on purpose.** It's a fast, same-cluster-corruption recovery shortcut (restore etcd/SQLite in place on the *same* cluster identity), not a mechanism for rebuilding a *different* cluster after total loss — see [Option 3](#option-3-full-disaster-recovery-all-tiers) for why the git-committed Helm/module configs are the real recovery path in that case.
 
@@ -239,7 +231,7 @@ rclone sync --verbose \
    ```bash
    strata deploy run haven_deploy_prd --stage applications_forge
    ```
-   This recreates every namespace, Helm release, Postgres pod, and PVC **fresh from this repo's own committed config** — the actual source of truth for Forge's desired state, not the k3s datastore snapshot. Only *after* this succeeds, follow [Option 1b](#option-1b-restore-forge-postgres-databases--app-config-immich-nextcloud-jellyfin-kavita-gatus) to restore the Postgres dumps and PVC tars into the now-existing (but empty) resources.
+   This recreates every namespace, Helm release, Postgres pod, and PVC **fresh from this repo's own committed config** — the actual source of truth for Forge's desired state, not the k3s datastore snapshot. Only *after* this succeeds, run `34 - Forge - Restore` `restore-all` (confirm `restore-all`, archive empty = the latest) to restore the Postgres dumps and PVC tars into the now-existing (but empty) resources; by hand, [Option 1b](#option-1b-restore-forge-postgres-databases--app-config-immich-nextcloud-firefly-iii-jellyfin-kavita-gatus).
 
 5. **Immich's photos and the Nextcloud/Kavita/Jellyfin documents tree need no restore action at all** — that data was never inside a Borg archive. It lives directly on the `haven-data` Storage Box (SMB `hostPath` mount), independent of both VPS's lifecycle; Forge simply re-mounts the same paths once it's back up.
 

@@ -214,14 +214,28 @@ hearth_restore_volume() {
 }
 
 # hearth_stop [SERVICE...]: stops the services (all of them without any),
-# when the stack is configured at all.
+# when the stack is configured at all. In a restore (after restore_dir) it
+# records them in $WORK/stopped, for restore-rollback.
 hearth_stop() {
+  if [[ -n "${WORK:-}" && -d "$WORK" ]]; then
+    echo "${*:-all}" >> "$WORK/stopped"
+  fi
   if [[ ! -f "$H/etc/docker-compose.yml" ]]; then
     warn "no $H/etc/docker-compose.yml: nothing to stop"
     return 0
   fi
   log "stopping ${*:-the Hearth stack}"
   compose stop "$@"
+}
+
+# hearth_stopped DIR: prints the services the restore in DIR stopped, one
+# line; "all" when it stopped the whole stack, or when DIR has no record
+# (restores from before the record); nothing when it stopped none (ksuite).
+hearth_stopped() {
+  local file="$1/stopped"
+  [[ -f "$file" ]] || { echo all; return 0; }
+  if grep -qx all "$file"; then echo all; return 0; fi
+  tr ' ' '\n' < "$file" | sed '/^$/d' | awk '!seen[$0]++' | tr '\n' ' ' | sed 's/ $//'
 }
 
 # hearth_start [SERVICE...]: starts the services (all without any) and shows
