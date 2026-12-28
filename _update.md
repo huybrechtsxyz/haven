@@ -596,7 +596,7 @@ Order, lowest risk first:
             the guides (branch `backup-fixes`). Done 2026-12-26: the logs
             of every `21`, `22` and `31` run deleted; both repokeys are in
             Infisical (off-site; the comments and guides now say so).
-      - [ ] Hearth nightly backup starts twice: every night (25, 26 and
+      - [x] Hearth nightly backup starts twice: every night (25, 26 and
             27 December) the log has two "starting archive" lines in the
             same second; on 2026-12-27 the second ended with "Archive
             hearth-2026-12-27T01:00 already exists", rc 2. The playbook
@@ -630,6 +630,9 @@ Order, lowest risk first:
             the server's local time, so "02:00 UTC" (Hearth) and "02:30
             UTC" (Forge) in the comments are 02:00 / 02:30 Brussels time
             (archives `…T01:00`, `…T01:30`).
+            Done 2026-12-28: `backup-log` shows one 02:00 run
+            (`hearth-2026-12-28T01:00`, root, 211 files, "completed
+            successfully"); only root's crontab entry starts it.
       - [x] Hearth backup copies live databases: `borg create` reads
             `var/data/authentik` (with `postgresql/`, the running data
             directory) and `var/data/vaultwarden` (SQLite and its WAL) as
@@ -1180,9 +1183,18 @@ workflows) are updated in the same step.
        what the restore stopped; it is checked on Hearth with the next
        Hearth restore. Open: `BORG_REPO` is a variable, so the storage
        box address is shown in the public logs.
-3. [ ] **`25` → `hearth-maintenance.yml`**: `backup` and `backup-log` on
+3. [x] **`25` → `hearth-maintenance.yml`**: `backup` and `backup-log` on
        `scripts/hearth/maintenance/*`; lock `hearth`, 60 minutes. Check:
        `backup-log`, `check`.
+       Done 2026-12-28 (#63): `backup-log` twice (one starter, root's
+       02:00 cron; last run `hearth-2026-12-28T01:00` completed; last 17
+       archives root 12, haven 5). Fixed on the branch after the first
+       run: Ubuntu's `dpkg-db-backup.timer` counted as a starter, and
+       borg's `Creating archive at` / `Repository:` lines showed the
+       Storage Box address in the public log; now neither. `check` with
+       the key from `hetzner-ssh-open` (ok=12, failed=0; one security
+       update pending, `sudo`). `backup` not run on Hearth: step 4's
+       check runs the shared `backup_run` on Forge.
 4. [ ] **`35` → `forge-maintenance.yml`**: the same, and `backup-log` new
        on Forge (F9). Check: `backup-log`, `check`.
 5. [ ] **`26` → `hearth-operations.yml`**: `scripts/hearth/operations/*`;
