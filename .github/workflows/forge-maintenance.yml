@@ -60,8 +60,8 @@ permissions:
   contents: read
 
 concurrency:
-  # Never two maintenance runs on Forge at once (a reboot mid-upgrade).
-  group: forge-maintenance
+  # One run at a time on Forge (restore, maintenance, operations).
+  group: forge
   cancel-in-progress: false
 
 env:

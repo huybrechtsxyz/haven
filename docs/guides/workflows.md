@@ -31,9 +31,9 @@ The number says what a workflow touches: `1x` infrastructure, `2x` Hearth, `3x` 
 | 31 | `deploy-forge-init.yml` | `dry_run`, `configure_borg`, `configure_smb`, `configure_portainer_agent` | One-time setup: k3s at the pinned release, user, Storage Box SMB mounts, SSH hardening, Borg key and repository | — | — |
 | 32 | `deploy-forge-config.yml` | `dry_run`, `configure_borg` | Repeatable configuration: updates, LAN routing to Hearth, mount checks and app folders, Borg script and cron, image-prune cron | — | — |
 | 33 | `deploy-forge-deploy.yml` | `dry_run` | strata Helm deploy of every Forge namespace over an SSH tunnel to the k3s API; switches single-pod apps to Recreate first | — | — |
-| 34 | `restore-forge.yml` | `list-archives`; `restore-postgres`, `restore-pvc` (confirm `RESTORE`) | Loads a Postgres dump back, or unpacks a volume tar (`.tar` or older `.tar.gz`) with its app scaled to 0 | — | — |
-| 35 | `forge-maintenance.yml` | `check`, `upgrade`, `upgrade-reboot`, `k3s-upgrade`, `backup` | OS updates and reboot, k3s upgrade (Ansible playbook); a backup now (SSH) | `forge-maintenance` | 45 min |
-| 36 | `forge-operations.yml` | `nextcloud-files-scan`, `nextcloud-files-cleanup`, `nextcloud-files-scan-and-cleanup`; `helm-uninstall` (confirm `UNINSTALL`); `postgres-reindex`; `certificates`; `jellyfin-db-check`, `jellyfin-db-recreate` (confirm `RECREATE`), `jellyfin-db-replaced-cleanup` (confirm `DELETE`); `immich-check`, `immich-restart` | App fixes and checks | — | — |
+| 34 | `forge-restore.yml` | `list-archives`; `restore-database`, `restore-volume`, `restore-all`, `restore-rollback`, `restore-cleanup` (confirm = the action name); `target`, `archive` (empty = latest) | One script per action in [`scripts/forge/restore/`](../../scripts/forge/restore/): a database (`immich`, `nextcloud`, `firefly`: the dump into an empty Postgres, its apps scaled down) or a volume (`<namespace>/<pvc>`: the archive's folder in place of the live one, its workloads scaled down), or everything; the replaced data is kept under `/opt/haven/var/restore/<time>/before` for `restore-rollback` until `restore-cleanup` | `forge` | 60 min |
+| 35 | `forge-maintenance.yml` | `check`, `upgrade`, `upgrade-reboot`, `k3s-upgrade`, `backup` | OS updates and reboot, k3s upgrade (Ansible playbook); a backup now (SSH) | `forge` | 45 min |
+| 36 | `forge-operations.yml` | `nextcloud-files-scan`, `nextcloud-files-cleanup`, `nextcloud-files-scan-and-cleanup`; `helm-uninstall` (confirm `UNINSTALL`); `postgres-reindex`; `certificates`; `jellyfin-db-check`, `jellyfin-db-recreate` (confirm `RECREATE`), `jellyfin-db-replaced-cleanup` (confirm `DELETE`); `immich-check`, `immich-restart` | App fixes and checks | `forge` | — |
 
 ## Shared actions
 
@@ -52,7 +52,7 @@ The number says what a workflow touches: `1x` infrastructure, `2x` Hearth, `3x` 
 
 Tracked in `_update.md` (Phase 7):
 
-- Locks: `21`–`23` and `31`–`34`, `36` have none; `36` has no limit either.
+- Locks: `21`–`23` and `31`–`33` have none; `36` has no limit.
 - One confirm rule: the confirm words differ (`RESTORE`, `FIX`, `UNINSTALL`, `RECREATE`, `DELETE`).
-- Shared steps: the branch guard and the SSH key write/remove are still repeated in every server workflow but `24`.
+- Shared steps: the branch guard and the SSH key write/remove are still repeated in every server workflow but `24` and `34`.
 - `authentik-version-history-fix` in `26` was a one-off and can go.

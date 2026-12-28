@@ -36,7 +36,8 @@ if [[ "$TARGET" == "etc" ]]; then
   hearth_start
 else
   read -ra SERVICES <<< "$(hearth_target_services "$TARGET")"
-  [[ ${#SERVICES[@]} -eq 0 ]] || hearth_stop "${SERVICES[@]}"
+  # No services (ksuite): an empty record, so rollback stops nothing either.
+  if [[ ${#SERVICES[@]} -eq 0 ]]; then : >> "$WORK/stopped"; else hearth_stop "${SERVICES[@]}"; fi
   hearth_restore_volume "$TARGET"
   [[ ${#SERVICES[@]} -eq 0 ]] || hearth_start "${SERVICES[@]}"
 fi

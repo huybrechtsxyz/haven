@@ -107,6 +107,10 @@ borg_extract() {
   (cd "$dest" && borg extract "$BORG_REPO::$archive" "$@")
 }
 
+# borg_stream PATH: writes the absolute file PATH of $ARCHIVE to stdout,
+# so a dump or a tar goes straight into psql or tar and never lands on disk.
+borg_stream() { borg extract --stdout "$BORG_REPO::$ARCHIVE" "${1#/}"; }
+
 # archive_contents: lists every path in $ARCHIVE into $WORK/contents (after
 # restore_dir), for in_archive. borg extract fails on a path the archive
 # does not hold, so a script asks first.
@@ -132,6 +136,10 @@ extract() {
 #           path (before/opt/haven/etc, before/var/lib/rancher/...); kept for
 #           restore-rollback until restore-cleanup removes the folder.
 # moved     the absolute paths moved to before/, one per line.
+# stopped   Hearth: the Compose services the restore stopped ("all" for the
+#           whole stack); restore-rollback stops only those.
+# replicas  Forge: "namespace kind/name replicas" for every workload the
+#           restore scaled down; restore-rollback scales the same ones.
 # after/    what restore-rollback took away again (the restored copies).
 # ---------------------------------------------------------------------------
 

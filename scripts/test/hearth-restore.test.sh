@@ -187,8 +187,36 @@ test_hearth_restore_all_then_rollback_then_cleanup() {
 test_hearth_restore_database_then_rollback() {
   _hearth
   hearth_run restore-database vaultwarden > "$T/out1"
+  assert_content "$(_work)/stopped" "vaultwarden"
+  : > "$TEST_LOG"
   hearth_run restore-rollback > "$T/out2"
   assert_content "$HAVEN_ROOT/var/data/vaultwarden/db.sqlite3" "live db"
   assert_content "$HAVEN_ROOT/var/data/vaultwarden/db.sqlite3-wal" "live wal"
   assert_missing "$HAVEN_ROOT/var/data/vaultwarden/db.sqlite3-shm"
+  # Only what the restore stopped: Authentik keeps running.
+  assert_contains "$TEST_LOG" ".env stop vaultwarden"
+  assert_contains "$TEST_LOG" ".env up -d vaultwarden"
+  assert_not_contains "$TEST_LOG" "authentik"
+}
+
+test_hearth_rollback_stops_what_the_restore_stopped() {
+  _hearth
+  hearth_run restore-volume ksuite > "$T/out1"
+  : > "$TEST_LOG"
+  hearth_run restore-rollback > "$T/out2"
+  assert_content "$HAVEN_ROOT/var/backup/ksuite/mail" "live mail"
+  assert_not_contains "$TEST_LOG" "docker"
+  # A restore folder from before the record: the whole stack.
+  hearth_run restore-volume authentik-media > "$T/out3"
+  rm "$(_work)/stopped"
+  : > "$TEST_LOG"
+  hearth_run restore-rollback > "$T/out4"
+  assert_contains "$TEST_LOG" ".env stop"
+  assert_not_contains "$TEST_LOG" ".env stop authentik"
+  load hearth
+  assert_eq "$(hearth_stopped "$T")" all "no record"
+  printf 'authentik-server authentik-worker\nvaultwarden\nvaultwarden\n' > "$T/stopped"
+  assert_eq "$(hearth_stopped "$T")" "authentik-server authentik-worker vaultwarden"
+  printf 'vaultwarden\nall\n' > "$T/stopped"
+  assert_eq "$(hearth_stopped "$T")" all
 }

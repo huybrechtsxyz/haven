@@ -1,0 +1,199 @@
+# shellcheck shell=bash
+# Tests for scripts/forge/restore/*. Run by scripts/test/run.sh.
+
+# A live Forge (PVC folders under $T/storage, the workloads in kubectl's
+# stand-in) and one archive, forge-2026-12-28T01:00 (the latest).
+_forge() {
+  need jq
+  local s="$T/storage" a="${HAVEN_ROOT#/}" d=forge-2026-12-28T01:00
+  live "$s/firefly-postgres/PG_VERSION" "live pg"
+  live "$s/immich-postgres/19/PG_VERSION" "live immich pg"
+  live "$s/gatus/data.db" "live gatus"
+  live "$s/jellyfin-config/system.xml" "live jellyfin"
+  live "$s/kavita-config/kavita.db" "live kavita"
+
+  cat > "$T/pv.json" <<JSON
+{"items":[
+ {"spec":{"claimRef":{"namespace":"finance","name":"firefly-postgres"},"hostPath":{"path":"$s/firefly-postgres"}}},
+ {"spec":{"claimRef":{"namespace":"immich","name":"immich-postgres"},"hostPath":{"path":"$s/immich-postgres"}}},
+ {"spec":{"claimRef":{"namespace":"system","name":"gatus"},"hostPath":{"path":"$s/gatus"}}},
+ {"spec":{"claimRef":{"namespace":"media","name":"jellyfin-config"},"local":{"path":"$s/jellyfin-config"}}},
+ {"spec":{"claimRef":{"namespace":"documents","name":"kavita-config"},"hostPath":{"path":"$s/kavita-config"}}}
+]}
+JSON
+  cat > "$T/workloads.json" <<'JSON'
+{"items":[
+ {"kind":"Deployment","metadata":{"namespace":"finance","name":"firefly-postgres"},"spec":{"template":{"spec":{"volumes":[{"name":"data","persistentVolumeClaim":{"claimName":"firefly-postgres"}}]}}}},
+ {"kind":"Deployment","metadata":{"namespace":"finance","name":"firefly"},"spec":{"template":{"spec":{"containers":[{"name":"app","env":[{"name":"DB_HOST","value":"firefly-postgres"}]}]}}}},
+ {"kind":"Deployment","metadata":{"namespace":"finance","name":"firefly-importer"},"spec":{"template":{"spec":{"containers":[{"name":"app","env":[{"name":"FIREFLY_III_URL","value":"http://firefly"}]}]}}}},
+ {"kind":"Deployment","metadata":{"namespace":"immich","name":"immich-postgres"},"spec":{"template":{"spec":{"volumes":[{"name":"data","persistentVolumeClaim":{"claimName":"immich-postgres"}}]}}}},
+ {"kind":"Deployment","metadata":{"namespace":"immich","name":"immich-server"},"spec":{"template":{"spec":{"containers":[{"name":"app","env":[{"name":"DB_HOSTNAME","value":"immich-postgres"}]}]}}}},
+ {"kind":"Deployment","metadata":{"namespace":"system","name":"gatus"},"spec":{"template":{"spec":{"volumes":[{"name":"d","persistentVolumeClaim":{"claimName":"gatus"}}]}}}},
+ {"kind":"StatefulSet","metadata":{"namespace":"media","name":"jellyfin"},"spec":{"template":{"spec":{"volumes":[{"name":"c","persistentVolumeClaim":{"claimName":"jellyfin-config"}}]}}}}
+]}
+JSON
+
+  archive "$d" "$a/var/backup/forge/postgres/firefly-postgres.sql" "firefly dump"
+  archive "$d" "$a/var/backup/forge/postgres/immich-postgres.sql" "immich dump"
+  mkdir -p "$T/src/gatus" "$T/src/jellyfin" "$FAKE_BORG_ARCHIVES/$d/$a/var/backup/forge/pvc"
+  printf 'old gatus' > "$T/src/gatus/data.db"
+  printf 'old jellyfin' > "$T/src/jellyfin/system.xml"
+  tar cf "$FAKE_BORG_ARCHIVES/$d/$a/var/backup/forge/pvc/system_gatus.tar" -C "$T/src/gatus" .
+  tar czf "$FAKE_BORG_ARCHIVES/$d/$a/var/backup/forge/pvc/media_jellyfin-config.tar.gz" -C "$T/src/jellyfin" .
+  # A volume whose PVC is gone from the cluster.
+  tar cf "$FAKE_BORG_ARCHIVES/$d/$a/var/backup/forge/pvc/gaming_foundry.tar" -C "$T/src/gatus" .
+
+  export FAKE_BORG_LATEST="$d" FAKE_BORG_PASSPHRASE='pass phrase' \
+    FAKE_KUBE_PV="$T/pv.json" FAKE_KUBE_WORKLOADS="$T/workloads.json" \
+    FAKE_PSQL_IN="$T/psql-in" \
+    FAKE_PSQL_OUT=$'ERROR:  role "firefly" already exists\nERROR:  database "firefly" already exists'
+}
+
+# forge_run ACTION [TARGET] [ARCHIVE]: runs the script as the workflow does.
+forge_run() {
+  BORG_PASSPHRASE='pass phrase' BORG_REPO=u2@box:./forge \
+    REMOTE_EXPORT="BORG_PASSPHRASE BORG_REPO" \
+    remote forge "$SCRIPTS/forge/restore/$1.sh" "${2:--}" "${3:-latest}"
+}
+
+_work() { find "$HAVEN_ROOT/var/restore" -mindepth 1 -maxdepth 1 -type d | sort | tail -n 1; }
+
+# _order FIRST SECOND: FIRST appears in the call log before SECOND.
+_order() {
+  local a b
+  a="$(grep -nF -- "$1" "$TEST_LOG" | head -n 1 | cut -d: -f1)"
+  b="$(grep -nF -- "$2" "$TEST_LOG" | tail -n 1 | cut -d: -f1)"
+  [[ -n "$a" && -n "$b" && "$a" -lt "$b" ]] || fail "[$1] should come before [$2]"
+}
+
+test_forge_list_archives() {
+  _forge
+  forge_run list-archives > "$T/out1"
+  assert_contains "$T/out1" "[summary] 1 archives, the latest forge-2026-12-28T01:00"
+  assert_contains "$T/out1" "[summary] databases in forge-2026-12-28T01:00: immich firefly"
+  assert_contains "$T/out1" "[summary] volumes in forge-2026-12-28T01:00: gaming/foundry media/jellyfin-config system/gatus"
+  assert_contains "$T/out1" "[summary] no restore folders on Forge"
+  assert_not_contains "$T/out1" "pass phrase"
+  assert_missing "$HAVEN_ROOT/var/restore"
+}
+
+test_forge_restore_database_firefly() {
+  _forge
+  forge_run restore-database firefly > "$T/out1"
+  local s="$T/storage" w
+  w="$(_work)"
+  assert_dir "$s/firefly-postgres"
+  assert_missing "$s/firefly-postgres/PG_VERSION"
+  assert_content "$w/before$s/firefly-postgres/PG_VERSION" "live pg"
+  assert_content "$T/psql-in" "firefly dump"
+  assert_missing "$w/archive"
+  assert_contains "$TEST_LOG" "kubectl scale deployment/firefly -n finance --replicas=0"
+  assert_not_contains "$TEST_LOG" "deployment/firefly-importer"
+  assert_contains "$TEST_LOG" "borg extract --stdout u2@box:./forge::forge-2026-12-28T01:00 ${HAVEN_ROOT#/}/var/backup/forge/postgres/firefly-postgres.sql"
+  assert_contains "$TEST_LOG" "kubectl exec -i -n finance deploy/firefly-postgres -- psql -U firefly -d postgres -q"
+  # The Postgres stops before its folder moves, starts on the empty one,
+  # then loads; the app starts after the database.
+  _order "scale deployment/firefly-postgres -n finance --replicas=0" "scale deployment/firefly-postgres -n finance --replicas=1"
+  _order "kubectl logs -n finance deploy/firefly-postgres" "psql -U firefly -d postgres -q"
+  _order "scale deployment/firefly-postgres -n finance --replicas=2" "scale deployment/firefly -n finance --replicas=2"
+  assert_content "$w/replicas" $'finance deployment/firefly 2\nfinance deployment/firefly-postgres 2'
+  assert_contains "$T/out1" "[summary] archive forge-2026-12-28T01:00: database firefly, apps stopped: deployment/firefly"
+  assert_contains "$T/out1" "[summary] firefly: dump loaded into an empty database, 2 ERROR lines (2 expected), 5 tables, 5 transactions"
+  assert_not_contains "$T/out1" "::warning::"
+}
+
+test_forge_restore_database_refuses() {
+  _forge
+  assert_fails forge_run restore-database system/gatus
+  assert_contains "$T/failed" "system/gatus is a volume: use restore-volume"
+  assert_fails forge_run restore-database
+  assert_contains "$T/failed" "target is required"
+  assert_fails forge_run restore-database firefly hearth-2026-12-28T01:00
+  assert_contains "$T/failed" "does not start with forge-"
+  assert_fails forge_run restore-database nextcloud
+  assert_contains "$T/failed" "holds no nextcloud dump"
+  # No app found: refuses before it stops anything.
+  jq '{items: [.items[] | select(.metadata.name != "firefly")]}' "$T/workloads.json" > "$T/w2.json"
+  FAKE_KUBE_WORKLOADS="$T/w2.json" assert_fails forge_run restore-database firefly
+  assert_contains "$T/failed" "no workload in finance uses firefly-postgres"
+  assert_not_contains "$TEST_LOG" "kubectl scale"
+  assert_content "$T/storage/firefly-postgres/PG_VERSION" "live pg"
+  assert_eq "$(ls "$HAVEN_ROOT/var/restore")" "" "no restore folder left"
+}
+
+test_forge_restore_volume_gatus_then_rollback() {
+  _forge
+  local s="$T/storage" w
+  forge_run restore-volume system/gatus > "$T/out1"
+  w="$(_work)"
+  assert_content "$s/gatus/data.db" "old gatus"
+  assert_content "$w/before$s/gatus/data.db" "live gatus"
+  assert_missing "$w/archive"
+  assert_content "$w/replicas" "system deployment/gatus 2"
+  _order "scale deployment/gatus -n system --replicas=0" "scale deployment/gatus -n system --replicas=2"
+  assert_contains "$T/out1" "[summary] system/gatus: folder restored ($s/gatus)"
+
+  : > "$TEST_LOG"
+  forge_run restore-rollback > "$T/out2"
+  assert_content "$s/gatus/data.db" "live gatus"
+  assert_content "$w/after$s/gatus/data.db" "old gatus"
+  _order "scale deployment/gatus -n system --replicas=0" "scale deployment/gatus -n system --replicas=2"
+  assert_not_contains "$TEST_LOG" "firefly"
+  assert_contains "$T/out2" "[summary] put back $s/gatus"
+}
+
+test_forge_restore_volume_old_tar_gz_and_refusals() {
+  _forge
+  forge_run restore-volume media/jellyfin-config > "$T/out1"
+  assert_content "$T/storage/jellyfin-config/system.xml" "old jellyfin"
+  assert_contains "$TEST_LOG" "kubectl scale statefulset/jellyfin -n media --replicas=0"
+  assert_fails forge_run restore-volume finance/firefly-postgres
+  assert_contains "$T/failed" "is a database volume: use restore-database"
+  assert_fails forge_run restore-volume firefly
+  assert_contains "$T/failed" "firefly is a database: use restore-database"
+  assert_fails forge_run restore-volume documents/kavita-config
+  assert_contains "$T/failed" "does not hold documents/kavita-config"
+  assert_content "$T/storage/kavita-config/kavita.db" "live kavita"
+}
+
+test_forge_restore_all_then_rollback_then_cleanup() {
+  _forge
+  local s="$T/storage" w
+  forge_run restore-all > "$T/out1"
+  w="$(_work)"
+  assert_content "$s/gatus/data.db" "old gatus"
+  assert_content "$s/jellyfin-config/system.xml" "old jellyfin"
+  assert_missing "$s/firefly-postgres/PG_VERSION"
+  assert_missing "$s/immich-postgres/19"
+  assert_content "$T/psql-in" "immich dumpfirefly dump"
+  assert_content "$s/kavita-config/kavita.db" "live kavita"
+  assert_contains "$T/out1" "gaming/foundry: no such PVC on Forge, left out"
+  # Every app stops before the first folder changes.
+  _order "scale deployment/immich-server -n immich --replicas=0" "kubectl logs"
+  _order "scale deployment/firefly -n finance --replicas=0" "kubectl logs"
+
+  forge_run restore-rollback > "$T/out2"
+  assert_content "$s/gatus/data.db" "live gatus"
+  assert_content "$s/jellyfin-config/system.xml" "live jellyfin"
+  assert_content "$s/firefly-postgres/PG_VERSION" "live pg"
+  assert_content "$s/immich-postgres/19/PG_VERSION" "live immich pg"
+  assert_fails forge_run restore-rollback
+  assert_contains "$T/failed" "no restore to roll back"
+
+  forge_run list-archives > "$T/out3"
+  assert_contains "$T/out3" "rolled back"
+  forge_run restore-cleanup > "$T/out4"
+  assert_contains "$T/out4" "[summary] removed $(basename "$w")"
+  assert_eq "$(ls "$HAVEN_ROOT/var/restore")" "" "restore folders removed"
+}
+
+# A restore that fails before it moved anything starts what it stopped.
+test_forge_restore_failure_before_a_change_scales_up() {
+  _forge
+  printf 'not a tar' > "$FAKE_BORG_ARCHIVES/forge-2026-12-28T01:00/${HAVEN_ROOT#/}/var/backup/forge/pvc/system_gatus.tar"
+  assert_fails forge_run restore-volume system/gatus
+  assert_contains "$T/failed" "tar could not unpack"
+  assert_contains "$T/failed" "stopped before it changed anything"
+  assert_contains "$TEST_LOG" "kubectl scale deployment/gatus -n system --replicas=2"
+  assert_content "$T/storage/gatus/data.db" "live gatus"
+}
