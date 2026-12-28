@@ -325,18 +325,26 @@ backup_last_runs() {
   # counts as one run.
   from="$(awk -v start="$_BACKUP_START" 'index($0, start) { if ($NF != last) { k++; first[k] = NR }; last = $NF }
               END { print (k >= 2 ? first[k-1] : (k == 1 ? first[1] : 1)) }' "$BACKUP_LOG")"
-  tail -n +"$from" "$BACKUP_LOG" \
-    | grep -av -e '^[AME] /' -e '^Reading cached archive chunk index' \
-               -e '^Fetching and building archive index' -e '^Merging into master chunks index' \
-               -e '^Creating archive at ' -e '^Repository: ' \
-    || true
+  tail -n +"$from" "$BACKUP_LOG" | _backup_filter
   backup_last_result
 }
 
+# _backup_filter: backup.sh output without borg's list of changed files, its
+# cache messages and the lines that name the Storage Box (the run logs are
+# public). The log file on the server keeps everything.
+_backup_filter() {
+  grep -av -e '^[AME] /' -e '^Reading cached archive chunk index' \
+           -e '^Fetching and building archive index' -e '^Merging into master chunks index' \
+           -e '^Creating archive at ' -e '^Repository: ' \
+    || true
+}
+
 # backup_last_result: a summary line for the last run in $BACKUP_LOG: its
-# archive, when it started, and whether it completed.
+# archive, when it started, whether it completed, and how many WARNING lines
+# it wrote (both servers' backup.sh warn and carry on when one part fails:
+# a database dump, a PVC tar).
 backup_last_result() {
-  local n line archive started
+  local n line archive started warnings note=""
   n="$(grep -anF -- "$_BACKUP_START" "$BACKUP_LOG" 2>/dev/null | tail -n 1 | cut -d: -f1 || true)"
   if [[ -z "$n" ]]; then
     summary "no run in $BACKUP_LOG"
@@ -345,8 +353,10 @@ backup_last_result() {
   line="$(sed -n "${n}p" "$BACKUP_LOG")"
   archive="${line##* }"
   started="$(sed -n 's/^\[\([^]]*\)\].*/\1/p' <<< "$line")"
+  warnings="$(tail -n +"$n" "$BACKUP_LOG" | grep -ac '^WARNING' || true)"
+  [[ "${warnings:-0}" -eq 0 ]] || note=", $warnings WARNING lines: see the log"
   if tail -n +"$n" "$BACKUP_LOG" | grep -aqF -- "$_BACKUP_DONE"; then
-    summary "last run: $archive (started ${started:-?}), completed successfully"
+    summary "last run: $archive (started ${started:-?}), completed successfully$note"
   else
     summary "last run: $archive (started ${started:-?}), did not complete: see the log"
   fi
@@ -391,9 +401,9 @@ backup_report() {
   backup_archives
 }
 
-# backup_run: runs the installed backup.sh now, as cron does (its output
-# appended to $BACKUP_LOG), and fails when it fails. Refuses while a backup
-# runs.
+# backup_run: runs the installed backup.sh now, as cron does (its whole
+# output appended to $BACKUP_LOG; shown here through _backup_filter), and
+# fails when it fails. Refuses while a backup runs.
 backup_run() {
   local rc=0
   if [[ ! -x "$BACKUP_SCRIPT" ]]; then
@@ -405,7 +415,7 @@ backup_run() {
     die "a backup is running already (see 'backup.sh or borg running now' above)"
   fi
   section "running $BACKUP_SCRIPT (its output also goes to $BACKUP_LOG)"
-  "$BACKUP_SCRIPT" 2>&1 | tee -a "$BACKUP_LOG" || rc=${PIPESTATUS[0]}
+  "$BACKUP_SCRIPT" 2>&1 | tee -a "$BACKUP_LOG" | _backup_filter || rc=${PIPESTATUS[0]}
   backup_last_result
   [[ $rc -eq 0 ]] || die "$BACKUP_SCRIPT failed (exit $rc)"
 }

@@ -17,12 +17,21 @@
 #                   (artifact k3s): one newer patch or the next minor at a
 #                   time, never a downgrade. Waits for the node, the mounts
 #                   and the pods. No apt upgrade, no reboot.
-#   backup          Run the nightly Borg backup now (the installed
-#                   /opt/haven/scripts/backup.sh, as cron does at 02:30 Europe/Brussels)
-#                   and wait for it: database dumps, k3s datastore, PVC tars,
-#                   borg create, prune, compact. Use it right before a
-#                   one-way migration. Note: prune keeps the last archive per
-#                   day, so the 02:30 archive of the same day is pruned.
+#   backup-log      Report only (scripts/forge/maintenance/backup-log.sh):
+#                   what starts backup.sh (every crontab, /etc/cron*,
+#                   systemd timers, running processes), the last two runs
+#                   in /var/log/haven-backup-forge.log without borg's list of
+#                   changed files (with the count of WARNING lines), and per
+#                   archive of the last 20 (borg info): user, start, files,
+#                   size.
+#   backup          As backup-log, then run the nightly Borg backup now
+#                   (scripts/forge/maintenance/backup.sh: the installed
+#                   /opt/haven/scripts/backup.sh, as cron does at 02:30
+#                   Europe/Brussels) and wait for it: database dumps, k3s
+#                   datastore, PVC tars, borg create, prune, compact. Use it
+#                   right before a one-way migration. Note: prune keeps the
+#                   last archive per day, so the 02:30 archive of the same
+#                   day is pruned.
 #
 # Why: unattended-upgrades installs security updates daily but never
 # reboots, so kernel/libc/systemd fixes wait for a manual reboot.
@@ -30,6 +39,10 @@
 #
 # On-demand fixes and cleanups (Nextcloud occ files:scan / files:cleanup, ...)
 # are in forge-operations.yml ("36 - Forge - Operations").
+#
+# backup-log and backup run through the run-remote action; their [summary]
+# lines go to the run's summary page. Borg uses the server's own passphrase
+# file and repository, as cron does.
 #
 # Needs no application secrets: only the Hetzner token (for the temporary SSH
 # rule) and the deploy SSH key. k3s-upgrade also reads the k3s pin with strata
@@ -46,7 +59,7 @@ on:
         type: string
         required: true
       action:
-        description: "check = report only; upgrade = install updates; upgrade-reboot = install and reboot if needed; k3s-upgrade = move k3s to the pinned release; backup = run the Borg backup now"
+        description: "check = report only; upgrade = install updates; upgrade-reboot = install and reboot if needed; k3s-upgrade = move k3s to the pinned release; backup-log = show what runs the backup and its last runs; backup = run the Borg backup now"
         type: choice
         default: check
         options:
@@ -54,6 +67,7 @@ on:
           - upgrade
           - upgrade-reboot
           - k3s-upgrade
+          - backup-log
           - backup
 
 permissions:
@@ -73,48 +87,20 @@ jobs:
     name: Maintain Forge
     runs-on: ubuntu-latest
     environment: production
-    timeout-minutes: 45
+    timeout-minutes: 60
 
     steps:
-      # ------------------------------------------------------------------
-      # Checkout
-      # ------------------------------------------------------------------
       - name: Checkout repository
         uses: actions/checkout@v6
 
-      # ------------------------------------------------------------------
-      # Safety: block main branch runs
-      # ------------------------------------------------------------------
-      - name: Block run from main branch
-        run: |
-          if [ "${{ github.ref_name }}" = "main" ]; then
-            echo "::error::Running from 'main' is blocked. Use a feature branch."
-            exit 1
-          fi
-          if [ "${{ inputs.branch }}" = "main" ]; then
-            echo "::error::Branch input cannot be 'main'. Use a feature branch."
-            exit 1
-          fi
-          if [ "${{ inputs.branch }}" != "${{ github.ref_name }}" ]; then
-            echo "::error::Branch input '${{ inputs.branch }}' does not match the running branch '${{ github.ref_name }}'. Re-run from the correct branch."
-            exit 1
-          fi
-
-      # ------------------------------------------------------------------
-      # Network setup — get IP, open SSH on the Forge firewall
-      # ------------------------------------------------------------------
-      - name: Open temporary SSH access
-        id: ssh
-        uses: ./.github/actions/hetzner-ssh-open
+      - name: Check the branch
+        uses: ./.github/actions/branch-guard
         with:
-          hetzner_api_token: ${{ secrets.HETZNER_API_TOKEN }}
-          server_name: haven-platform-forge
-          firewall_name: haven-platform-fw-forge
+          branch: ${{ inputs.branch }}
 
-      # ------------------------------------------------------------------
-      # Ansible setup
-      # ------------------------------------------------------------------
+      # Ansible only for the playbook actions; strata only for k3s-upgrade.
       - name: Setup tools (VERSIONS.env)
+        if: ${{ inputs.action != 'backup' && inputs.action != 'backup-log' }}
         uses: ./.github/actions/setup-tools
         with:
           strata: ${{ inputs.action == 'k3s-upgrade' }}
@@ -128,19 +114,22 @@ jobs:
         with:
           deployment: ${{ env.DEPLOYMENT }}
 
-      - name: Write deploy SSH private key
-        run: |
-          mkdir -p ~/.ssh
-          echo "${{ secrets.HETZNER_PRIVATE_KEY }}" > ~/.ssh/haven_ed25519
-          chmod 600 ~/.ssh/haven_ed25519
+      - name: Open temporary SSH access
+        id: ssh
+        uses: ./.github/actions/hetzner-ssh-open
+        with:
+          hetzner_api_token: ${{ secrets.HETZNER_API_TOKEN }}
+          server_name: haven-platform-forge
+          firewall_name: haven-platform-fw-forge
+          ssh_private_key: ${{ secrets.HETZNER_PRIVATE_KEY }}
 
-      # ------------------------------------------------------------------
-      # Maintenance
-      # ------------------------------------------------------------------
       - name: Run forge-maintenance playbook (${{ inputs.action }})
-        if: ${{ inputs.action != 'backup' }}
+        if: ${{ inputs.action != 'backup' && inputs.action != 'backup-log' }}
         working-directory: deploy/ansible-forge
         env:
+          ACTION: ${{ inputs.action }}
+          SERVER_IP: ${{ steps.ssh.outputs.server_ip }}
+          SSH_KEY: ${{ steps.ssh.outputs.ssh_key }}
           K3S_VERSION: ${{ steps.k3s.outputs.version }}
         run: |
           K3S_ARGS=()
@@ -148,43 +137,18 @@ jobs:
             K3S_ARGS=(-e "k3s_version=$K3S_VERSION")
           fi
           ansible-playbook forge-maintenance.yml \
-            -i "${{ steps.ssh.outputs.server_ip }}," \
-            --private-key ~/.ssh/haven_ed25519 \
-            -e maintenance_action=${{ inputs.action }} \
+            -i "$SERVER_IP," \
+            --private-key "$SSH_KEY" \
+            -e maintenance_action="$ACTION" \
             "${K3S_ARGS[@]}"
 
-      # backup: the same script and log as the 02:30 Europe/Brussels cron job. Its
-      # output ends with borg's --stats (archive name, sizes) and
-      # "completed successfully"; it exits non-zero on any failure.
-      - name: Run the Borg backup now
-        if: ${{ inputs.action == 'backup' }}
-        run: |
-          ssh -i ~/.ssh/haven_ed25519 -o StrictHostKeyChecking=no \
-            root@${{ steps.ssh.outputs.server_ip }} 'bash -s' <<'EOF'
-          set -euo pipefail
-          script=/opt/haven/scripts/backup.sh
-          if [ ! -x "$script" ]; then
-            # Installed by "32 - Forge - Config" only with configure_borg.
-            echo "::error::$script is not installed. What the server has:"
-            echo "=== root crontab"; crontab -l 2>&1 || true
-            echo "=== /opt/haven"; ls -la /opt/haven 2>&1 || true
-            echo "=== /opt/haven/scripts"; ls -la /opt/haven/scripts 2>&1 || true
-            echo "=== borg"; command -v borg || echo "(borg not installed)"
-            echo "=== borg passphrase / key"; ls -la /opt/haven/.borg_passphrase /opt/haven/.ssh 2>&1 || true
-            echo "=== /var/log/haven-backup-forge.log (last 30 lines)"
-            tail -n 30 /var/log/haven-backup-forge.log 2>&1 || true
-            echo "=== any backup.sh"; find / -xdev -name backup.sh -path '*haven*' 2>/dev/null | head || true
-            exit 1
-          fi
-          "$script" 2>&1 | tee -a /var/log/haven-backup-forge.log
-          EOF
-
-      # ------------------------------------------------------------------
-      # Cleanup — always remove the key and the temporary SSH rule
-      # ------------------------------------------------------------------
-      - name: Remove deploy SSH private key
-        if: ${{ always() }}
-        run: rm -f ~/.ssh/haven_ed25519
+      - name: Run ${{ inputs.action }}
+        if: ${{ inputs.action == 'backup' || inputs.action == 'backup-log' }}
+        uses: ./.github/actions/run-remote
+        with:
+          host: ${{ steps.ssh.outputs.server_ip }}
+          server: forge
+          script: scripts/forge/maintenance/${{ inputs.action }}.sh
 
       - name: Close temporary SSH access
         if: ${{ always() }}
