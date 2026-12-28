@@ -274,7 +274,9 @@ _BACKUP_DONE='— completed successfully'
 
 # backup_starters: everything that can start backup.sh (every user's
 # crontab, /etc/crontab and /etc/cron.d, systemd timers) and a backup or
-# borg running now. A summary line per entry that is not a comment.
+# borg running now. A summary line per entry that is not a comment; a timer
+# only when it names haven or backup.sh (Ubuntu has its own
+# dpkg-db-backup.timer).
 backup_starters() {
   local u line found=0
   section "crontabs that mention backup (every user)"
@@ -296,6 +298,7 @@ backup_starters() {
   section "systemd timers that mention backup"
   while IFS= read -r line; do
     echo "$line"
+    [[ "$line" == *haven* || "$line" == *backup.sh* ]] || continue
     summary "started by systemd timer: $line"
     found=$((found + 1))
   done < <(systemctl list-timers --all --no-pager 2>/dev/null | grep -i 'backup' || true)
@@ -308,10 +311,11 @@ backup_starters() {
 }
 
 # backup_last_runs: the last two runs in $BACKUP_LOG, without borg's list of
-# changed files, and a summary line for the last one.
+# changed files and without the lines that name the Storage Box (the run
+# logs are public), and a summary line for the last one.
 backup_last_runs() {
   local from
-  section "$BACKUP_LOG: the last two runs, without borg's list of changed files"
+  section "$BACKUP_LOG: the last two runs, without borg's list of changed files and the repository address"
   if [[ ! -f "$BACKUP_LOG" ]]; then
     echo "(no $BACKUP_LOG)"
     summary "no backup log ($BACKUP_LOG)"
@@ -324,6 +328,7 @@ backup_last_runs() {
   tail -n +"$from" "$BACKUP_LOG" \
     | grep -av -e '^[AME] /' -e '^Reading cached archive chunk index' \
                -e '^Fetching and building archive index' -e '^Merging into master chunks index' \
+               -e '^Creating archive at ' -e '^Repository: ' \
     || true
   backup_last_result
 }

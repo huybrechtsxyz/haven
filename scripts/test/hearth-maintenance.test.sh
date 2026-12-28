@@ -30,6 +30,9 @@ A /opt/haven/etc/.env
 [2026-12-27T01:00:40Z] haven-backup — completed successfully
 [2026-12-28T01:00:02Z] haven-backup — starting archive hearth-2026-12-28T01:00
 Reading cached archive chunk index for hearth-2026-12-27T01:00
+Creating archive at "u1@box.your-storagebox.de:./hearth::hearth-2026-12-28T01:00"
+Repository: ssh://u1@box.your-storagebox.de/./hearth
+Number of files: 211
 M /opt/haven/var/data/vaultwarden/db.sqlite3
 [2026-12-28T01:00:41Z] haven-backup — completed successfully
 LOG
@@ -53,6 +56,8 @@ test_hearth_backup_log() {
   assert_not_contains "$T/out1" "A /opt/haven/etc/.env"
   assert_not_contains "$T/out1" "M /opt/haven/var/data"
   assert_not_contains "$T/out1" "Reading cached archive chunk index"
+  assert_not_contains "$T/out1" "your-storagebox.de"
+  assert_contains "$T/out1" "Number of files: 211"
   assert_contains "$T/out1" "[summary] last run: hearth-2026-12-28T01:00 (started 2026-12-28T01:00:02Z), completed successfully"
   assert_contains "$T/out1" "[summary] newest archive: hearth-2026-12-28T01:00 by root, 2 files"
   assert_contains "$T/out1" "[summary] last 2 archives by user: root 2"
@@ -65,6 +70,9 @@ test_hearth_backup_log() {
 test_hearth_backup_log_unfinished_run_and_no_cron() {
   _backup_hearth
   rm "$FAKE_CRONTABS/root"
+  # Ubuntu's own timer does not count as a starter.
+  printf 'Tue 2026-12-29 00:00 4h - - dpkg-db-backup.timer dpkg-db-backup.service\n' > "$T/timers"
+  export FAKE_TIMERS="$T/timers"
   printf '[2026-12-28T12:00:02Z] haven-backup — starting archive hearth-2026-12-28T12:00\n' \
     >> "$HAVEN_LOG_DIR/haven-backup.log"
   maint_run backup-log > "$T/out1" 2>&1
@@ -77,12 +85,15 @@ test_hearth_backup_log_other_starters() {
   printf '0 2 * * * %s\n' "$HAVEN_ROOT/scripts/backup.sh" > "$FAKE_CRONTABS/haven"
   printf '# backup comment\n30 3 * * * root /usr/local/bin/backup.sh\n' > "$HAVEN_ETC/cron.d/extra"
   printf 'Mon 2026-12-29 03:00 15h - - haven-backup.timer haven-backup.service\n' > "$T/timers"
+  printf 'Tue 2026-12-29 00:00 4h - - dpkg-db-backup.timer dpkg-db-backup.service\n' >> "$T/timers"
   export FAKE_TIMERS="$T/timers" FAKE_BORG_USER=haven
   maint_run backup-log > "$T/out1" 2>&1
   assert_contains "$T/out1" "[summary] started by crontab haven: 0 2 * * *"
   assert_contains "$T/out1" "[summary] started by $HAVEN_ETC/cron.d/extra: 30 3 * * * root /usr/local/bin/backup.sh"
   assert_not_contains "$T/out1" "[summary] started by $HAVEN_ETC/cron.d/extra: # backup comment"
   assert_contains "$T/out1" "[summary] started by systemd timer: Mon 2026-12-29 03:00"
+  assert_contains "$T/out1" "dpkg-db-backup.timer"
+  assert_not_contains "$T/out1" "[summary] started by systemd timer: Tue 2026-12-29 00:00"
   assert_contains "$T/out1" "[summary] last 2 archives by user: haven 2"
 }
 
