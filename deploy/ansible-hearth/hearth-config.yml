@@ -598,7 +598,7 @@
 
     - name: "Validate: Docker image prune cron job"
       ansible.builtin.shell:
-        cmd: crontab -u root -l 2>&1 | grep -i haven-docker-image-prune || echo "NO IMAGE-PRUNE CRON FOUND"
+        cmd: crontab -u root -l 2>&1 | grep -i haven-docker-image-prune -A1 || echo "NO IMAGE-PRUNE CRON FOUND"
       register: image_prune_cron
       changed_when: false
       failed_when: false
@@ -614,15 +614,17 @@
       ansible.builtin.shell:
         cmd: |
           echo "=== System services ==="
+          # systemctl prints its answer and exits non-zero for inactive or
+          # disabled, so read the answer and fall back only on no output.
           for svc in docker fail2ban ssh; do
-            status=$(systemctl is-active "$svc" 2>/dev/null || echo "not-found")
-            enabled=$(systemctl is-enabled "$svc" 2>/dev/null || echo "not-found")
-            echo "  $svc: active=$status enabled=$enabled"
+            status=$(systemctl is-active "$svc" 2>/dev/null) || true
+            enabled=$(systemctl is-enabled "$svc" 2>/dev/null) || true
+            echo "  $svc: active=${status:-not-found} enabled=${enabled:-not-found}"
           done
           echo "=== Competing web servers (should be inactive) ==="
           for svc in apache2 nginx; do
-            status=$(systemctl is-active "$svc" 2>/dev/null || echo "inactive")
-            echo "  $svc: $status"
+            status=$(systemctl is-active "$svc" 2>/dev/null) || true
+            echo "  $svc: ${status:-inactive}"
           done
         executable: /bin/bash
       register: system_services

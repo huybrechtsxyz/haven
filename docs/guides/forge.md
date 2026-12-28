@@ -67,12 +67,13 @@ Forge's k3s API has no public exposure — the Portainer Kubernetes Edge Agent p
 
 ### Step 3 — Configure LAN routing
 
-Run **`32 - Forge - Config`** (`deploy-forge-config.yml`):
+Run **`32 - Forge - Config`** (`forge-config.yml`):
 
-| Input     | Value         |
-| --------- | ------------- |
-| `branch`  | *your branch* |
-| `dry_run` | `false`       |
+| Input            | Value         | Notes                                                                                                                       |
+| ---------------- | ------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `branch`         | *your branch* | Must match the branch the workflow is running on                                                                            |
+| `dry_run`        | `false`       | `true` runs the playbook with `--check --diff`: shows what would change, changes nothing (the backup script's diff is hidden) |
+| `configure_borg` | `true`        | Installs/refreshes the BorgBackup script, passphrase and cron; set `false` only before `31` has initialised the repository   |
 
 This adds a static `/etc/hosts` entry on the Forge VM routing `auth.{domain}` to Hearth's private IP, keeping Authentik traffic on the internal network. This is an optimisation — app SSO works over public DNS too (see [Architecture notes](#architecture-notes) below).
 
@@ -185,7 +186,7 @@ This keeps the two-node split's purpose intact: **Hearth stays stable** (never t
 
 Both VPSes share a private Hetzner network. Without intervention, Forge pods authenticating against Hearth's Authentik resolve `auth.{domain}` via public DNS — traffic leaves the server and comes back, despite both sitting on the same private network.
 
-`deploy-forge-config.yml` fixes this for VM-level processes: it adds a static `/etc/hosts` entry mapping `auth.{domain}` to Hearth's private LAN IP. TLS still validates correctly because the hostname is unchanged.
+`forge-config.yml` fixes this for VM-level processes: it adds a static `/etc/hosts` entry mapping `auth.{domain}` to Hearth's private LAN IP. TLS still validates correctly because the hostname is unchanged.
 
 **Important:** this `/etc/hosts` override only affects processes running directly on the Forge VM. Kubernetes pods manage their own `/etc/hosts` independently — pod-level OIDC calls (Immich, Jellyfin) resolve via public DNS regardless. Running Forge Config is a networking optimisation, not a prerequisite for SSO. The Portainer Edge Agent pod is an exception — it needed an explicit `hostAliases` patch, now automated in `forge-config.yml`.
 
