@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Stand-in for crontab (scripts/test/run.sh). Logs every call to $TEST_LOG.
+#   crontab -u USER -l   prints $FAKE_CRONTABS/USER, or fails as the real
+#                        one does for a user without a crontab
+set -euo pipefail
+echo "crontab $*" >> "$TEST_LOG"
+[[ "${1:-}" == "-u" && "${3:-}" == "-l" ]] || { echo "fake crontab: unsupported: $*" >&2; exit 2; }
+[[ -f "${FAKE_CRONTABS:-/nonexistent}/$2" ]] || { echo "no crontab for $2" >&2; exit 1; }
+cat "$FAKE_CRONTABS/$2"

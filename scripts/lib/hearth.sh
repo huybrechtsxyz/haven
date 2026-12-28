@@ -20,6 +20,9 @@ HEARTH_PROJECT="haven"
 AUTHENTIK_DB_CONTAINER="haven-authentik-db-1"
 HEARTH_DUMP_DIR="var/backup/hearth"
 
+# The nightly backup's log (cron and 25 backup append to it; common.sh).
+BACKUP_LOG="$LOG_DIR/haven-backup.log"
+
 HEARTH_DATABASES=(authentik vaultwarden)
 HEARTH_VOLUMES=(etc authentik-media vaultwarden-data ksuite)
 

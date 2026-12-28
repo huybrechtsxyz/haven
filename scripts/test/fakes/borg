@@ -6,6 +6,8 @@
 #   borg extract --stdout REPO::ARCHIVE PATH            prints the file
 #   borg extract REPO::ARCHIVE [PATH...]                copies
 #       $FAKE_BORG_ARCHIVES/ARCHIVE (or only PATH...) into the current folder
+#   borg info --last N REPO                             per archive: name,
+#       user ($FAKE_BORG_USER, default root), start, file count, size
 # Fails when BORG_PASSPHRASE or BORG_REPO is not set, as the real one would.
 set -euo pipefail
 echo "borg $*" >> "$TEST_LOG"
@@ -46,6 +48,19 @@ case "$1" in
         cp -a "$src/$p" "$p"
       done
     fi
+    ;;
+  info)
+    for dir in "$FAKE_BORG_ARCHIVES"/*/; do
+      [[ -d "$dir" ]] || continue
+      archive="$(basename "$dir")"
+      echo "Archive name: $archive"
+      echo "Archive fingerprint: 0000"
+      echo "Username: ${FAKE_BORG_USER:-root}"
+      echo "Time (start): Mon, ${archive#*-}:00"
+      echo "Number of files: $(find "$FAKE_BORG_ARCHIVES/$archive" -type f | wc -l | tr -d ' ')"
+      echo "This archive: 1.00 MB 0.50 MB 0.10 MB"
+      echo
+    done
     ;;
   *) echo "fake borg: unsupported: $*" >&2; exit 2 ;;
 esac
