@@ -1030,7 +1030,8 @@ servers do the same things differently. Findings:
       Done in step 4 (#64): both servers, one shared report.
 - [ ] **F10 File names follow no pattern:** `deploy-hearth-init.yml`,
       `hearth-maintenance.yml`, `restore-forge.yml`.
-- [ ] **F11 One-off left in `26`:** `authentik-version-history-fix`.
+- [x] **F11 One-off left in `26`:** `authentik-version-history-fix`.
+      Done in step 5 (#65): removed with its `confirm` input.
 
 ### 7.2 Target design: the same on both servers
 
@@ -1213,8 +1214,15 @@ workflows) are updated in the same step.
        counts WARNING lines (both servers). `check` with the key from
        `hetzner-ssh-open` (ok=19, failed=0; one security update pending,
        `sudo`).
-5. [ ] **`26` → `hearth-operations.yml`**: `scripts/hearth/operations/*`;
+5. [x] **`26` → `hearth-operations.yml`**: `scripts/hearth/operations/*`;
        the one-off fix removed (F11). Check: `authentik-version-history`.
+       Done 2026-12-28 (#65): `authentik-version-history` (server and
+       worker run 2026.11.1; newest history row 2026.11.1 of 2026-12-26
+       08:10, the last migration 22 s later; the 2024.12.3 row of June is
+       three rows deep, so the one-off fix is not needed any more),
+       `postgres-reindex` (PostgreSQL 16.16; `authentik`, `postgres`,
+       `template1` reindexed, no invalid indexes; about 17 s). `26` has no
+       `confirm` left: no action changes data.
 6. [ ] **`36` → `forge-operations.yml`**: `scripts/forge/operations/*`;
        confirm words become the action names (F8); lock and 60 minutes
        (F7). Check: `certificates`, `immich-check`, and one destructive

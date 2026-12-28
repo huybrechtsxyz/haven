@@ -2,13 +2,26 @@
 # Stand-in for docker (scripts/test/run.sh). Logs every call to $TEST_LOG.
 #   docker compose ... config --services   prints $FAKE_COMPOSE_SERVICES
 #   docker logs C                          prints the Postgres init line
-#   docker exec ... pg_isready / psql      succeed; psql prints $FAKE_PSQL_OUT
+#   docker exec ... pg_isready / psql      succeed; psql prints $FAKE_PSQL_OUT,
+#       except: SHOW server_version          $FAKE_PSQL_VERSION (default 17.6)
+#               SELECT datname ...           $FAKE_PSQL_DATABASES (default
+#                                            postgres authentik), one a line
+#               ... NOT indisvalid           in database $FAKE_PSQL_INVALID_DB
+#                                            only: $FAKE_PSQL_INVALID
+#   docker exec ... reindexdb              fails when $FAKE_REINDEX_FAIL is set
+#   docker inspect ...                     prints $FAKE_DOCKER_IMAGE
 #   anything else                          succeeds without output
 set -euo pipefail
 echo "docker $*" >> "$TEST_LOG"
 case " $* " in
   *" config --services "*) printf '%s\n' ${FAKE_COMPOSE_SERVICES:-caddy authentik-db authentik-server authentik-worker vaultwarden portainer} ;;
   " logs "*) echo "PostgreSQL init process complete; ready for start up." ;;
+  *" psql "*"SHOW server_version"*) echo "${FAKE_PSQL_VERSION:-17.6}" ;;
+  *" psql "*"SELECT datname FROM pg_database"*) printf '%s\n' ${FAKE_PSQL_DATABASES:-postgres authentik} ;;
+  *" psql "*"NOT indisvalid"*)
+    if [[ " $* " == *" -d ${FAKE_PSQL_INVALID_DB:-none} "* ]]; then echo "${FAKE_PSQL_INVALID:-}"; fi ;;
   *" psql "*) cat >/dev/null 2>&1 || true; echo "${FAKE_PSQL_OUT:-}" ;;
+  *" reindexdb "*) [[ -z "${FAKE_REINDEX_FAIL:-}" ]] || { echo "reindexdb: error: fake failure" >&2; exit 1; } ;;
+  " inspect "*) echo "${FAKE_DOCKER_IMAGE:-ghcr.io/goauthentik/server:2026.5.2}" ;;
   *) ;;
 esac
