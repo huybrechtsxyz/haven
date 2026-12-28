@@ -57,7 +57,7 @@ Unlike Firefly III/FoundryVTT/RPGKeeper, pgAdmin didn't need to skip straight to
 
 pgAdmin has **native OAuth2 support built into its Flask backend** (`config_local.py`'s `OAUTH2_CONFIG` list) — no plugin, no forwardAuth proxy needed. This is a genuinely proven config shape: it's adapted from a real, working Keycloak-backed setup from an earlier (pre-Haven) project of ours, just re-pointed at Authentik's endpoints.
 
-**Authentik side**: `deploy/ansible-hearth/templates/authentik-blueprint.yaml.j2` creates the OAuth2 Provider + Application for pgAdmin (client ID `pgadmin`, `admins` group policy, `issuer_mode: per_provider`) every time `deploy-hearth-config.yml` runs, using the `PGADMIN_SSO_CLIENT_SECRET` Infisical secret.
+**Authentik side**: `deploy/ansible-hearth/templates/authentik-blueprint.yaml.j2` creates the OAuth2 Provider + Application for pgAdmin (client ID `pgadmin`, `admins` group policy, `issuer_mode: per_provider`) every time `hearth-config.yml` runs, using the `PGADMIN_SSO_CLIENT_SECRET` Infisical secret.
 
 **pgAdmin side**: `services/forge/pgadmin/templates/configmap.yaml` renders `config_local.py` with the OAuth2 block, mounted at `/pgadmin4/config_local.py`. Uses Authentik's real, provider-agnostic OAuth2 endpoints (`/application/o/authorize/`, `/application/o/token/`, `/application/o/userinfo/`) plus the per-provider issuer path for discovery/logout — the same convention already confirmed working for Immich/Kavita/Grimoire/Gatus's native OIDC integrations.
 

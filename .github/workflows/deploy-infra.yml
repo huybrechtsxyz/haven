@@ -6,7 +6,7 @@
 #
 # Run order (full stack from scratch):
 #   1. deploy-infra.yml   (this file — terraform)
-#   2. deploy-hearth-init.yml / deploy-hearth-config.yml / deploy-hearth-deploy.yml
+#   2. deploy-hearth-init.yml / hearth-config.yml / deploy-hearth-deploy.yml
 #      (server init + config + Docker Compose deploy)
 #   3. deploy-forge-init.yml / deploy-forge-config.yml / deploy-forge-deploy.yml
 #      (server init + config + k3s Helm deploy)
