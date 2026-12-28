@@ -151,7 +151,7 @@ You will need the following tools installed on your workstation to follow this g
 
 | Tool       | Version (see `VERSIONS.env`) | Install                                                                                   |
 | ---------- | ---------------------------- | ----------------------------------------------------------------------------------------- |
-| `strata`   | 2.19.0                       | `pip install "xyz-strata @ git+https://github.com/huybrechtsxyz/strata.git@v2.19.0"`      |
+| `strata`   | 2.21.1                       | `pip install "xyz-strata @ git+https://github.com/huybrechtsxyz/strata.git@v2.21.1"`      |
 | Python     | 3.13                         | `winget install Python.Python.3.13`                                                       |
 | Terraform  | 1.17.2                       | `winget install Hashicorp.Terraform` or [terraform.io](https://developer.hashicorp.com/terraform/install) |
 | Helm       | 4.3.2                        | `winget install Helm.Helm` (strata needs Helm 4)                                         |
@@ -179,7 +179,7 @@ Install on your local workstation before running any deployment commands.
 
 | Tool       | Version (see `VERSIONS.env`) | Install                                                                                   |
 | ---------- | ---------------------------- | ----------------------------------------------------------------------------------------- |
-| `strata`   | 2.19.0                       | `pip install "xyz-strata @ git+https://github.com/huybrechtsxyz/strata.git@v2.19.0"`      |
+| `strata`   | 2.21.1                       | `pip install "xyz-strata @ git+https://github.com/huybrechtsxyz/strata.git@v2.21.1"`      |
 | Python     | 3.13                         | `winget install Python.Python.3.13`                                                       |
 | Terraform  | 1.17.2                       | `winget install Hashicorp.Terraform` or [terraform.io](https://developer.hashicorp.com/terraform/install) |
 | Helm       | 4.3.2                        | `winget install Helm.Helm` (strata needs Helm 4)                                         |

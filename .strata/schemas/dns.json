@@ -87,14 +87,14 @@
           "anyOf": [
             {
               "maximum": 65535,
-              "minimum": 1,
+              "minimum": 0,
               "type": "integer"
             },
             {
               "type": "null"
             }
           ],
-          "description": "Priority, 1-65535. Only valid for MX and SRV records."
+          "description": "Priority, 0-65535 (lower is preferred). Only valid for MX and SRV records."
         },
         "description": {
           "anyOf": [
@@ -157,7 +157,7 @@
     },
     "DnsSpecModel": {
       "additionalProperties": false,
-      "description": "The DNS provider and the zones it manages.\n\nRules:\n- Zone names must be unique within the document.",
+      "description": "The DNS provider and the zones it manages.\n\nRules:\n- Zone names must be unique within the document, case and a trailing dot ignored.",
       "properties": {
         "provider": {
           "anyOf": [
@@ -171,7 +171,7 @@
           "description": "DNS provider name, e.g. 'inwx', 'cloudflare', 'route53'"
         },
         "zones": {
-          "description": "List of DNS zones (at least one required)\n\nRules:\n- A record is a duplicate when its name, type and value are all the same. Records whose value contains a token are skipped in this comparison.\n- A `CNAME` record's name cannot be shared with any other record in the zone, including another `CNAME`.",
+          "description": "List of DNS zones (at least one required)\n\nRules:\n- A record is a duplicate when its name, type and value are all the same. Records whose value contains a token are skipped in this comparison.\n- A `CNAME` record's name cannot be shared with any other record in the zone, including another `CNAME`.\n- Names are compared as DNS compares them: case ignored, and `@`, the zone's domain and a full name (`www.example.com`, with or without the trailing dot) mean the same as the short form.",
           "items": {
             "$ref": "#/$defs/DnsZoneModel"
           },
@@ -186,7 +186,7 @@
     },
     "DnsZoneModel": {
       "additionalProperties": false,
-      "description": "One DNS zone (a domain) and its records. Each zone is its own cloud resource, so its configuration, custom values and tags are set here; one document can hold several zones.\n\nRules:\n- A record is a duplicate when its name, type and value are all the same. Records whose value contains a token are skipped in this comparison.\n- A `CNAME` record's name cannot be shared with any other record in the zone, including another `CNAME`.",
+      "description": "One DNS zone (a domain) and its records. Each zone is its own cloud resource, so its configuration, custom values and tags are set here; one document can hold several zones.\n\nRules:\n- A record is a duplicate when its name, type and value are all the same. Records whose value contains a token are skipped in this comparison.\n- A `CNAME` record's name cannot be shared with any other record in the zone, including another `CNAME`.\n- Names are compared as DNS compares them: case ignored, and `@`, the zone's domain and a full name (`www.example.com`, with or without the trailing dot) mean the same as the short form.",
       "properties": {
         "name": {
           "description": "Domain name for this zone, e.g. 'huybrechts.xyz'",
@@ -333,7 +333,7 @@
     },
     "spec": {
       "$ref": "#/$defs/DnsSpecModel",
-      "description": "DNS specification (provider, zones)\n\nRules:\n- Zone names must be unique within the document."
+      "description": "DNS specification (provider, zones)\n\nRules:\n- Zone names must be unique within the document, case and a trailing dot ignored."
     }
   },
   "required": [
