@@ -265,3 +265,132 @@ forge_failed_hint() {
   fi
   echo "::error::the restore stopped halfway: workloads may be scaled down and the moved-aside data is in ${WORK:-the restore folder}. Run restore-rollback to put it back."
 }
+
+# ---------------------------------------------------------------------------
+# Operations (x6): Immich after a Postgres upgrade
+# ---------------------------------------------------------------------------
+
+IMMICH_NS="immich"
+IMMICH_PG_MAJOR="19"
+
+_immich_sql() { kubectl exec -n "$IMMICH_NS" deploy/immich-postgres -- psql -U immich -d immich -Atc "$1"; }
+
+# immich_check: the immich pods and events, Postgres (version, data folder,
+# extensions, invalid indexes, the vector indexes and row counts), the
+# folders on its volume, and the log lines about the upgrade, the reindex
+# and the schema check. Returns 1 when a deployment is not ready, Postgres
+# is not $IMMICH_PG_MAJOR, vchord or clip_index / face_index is missing, or
+# an index is invalid. Each check tests its own result: a caller's
+# "immich_check || die" turns set -e off in here.
+immich_check() {
+  local ns="$IMMICH_NS" bad=0 name ready want version exts invalid idx def t dir assets
+  section "pods ($ns)"
+  kubectl get pods -n "$ns" -o wide || true
+  section "deployments and images"
+  kubectl get deployments -n "$ns" --no-headers \
+    -o custom-columns='NAME:.metadata.name,READY:.status.readyReplicas,WANT:.spec.replicas,IMAGE:.spec.template.spec.containers[*].image' || true
+  while read -r name ready want; do
+    [[ -n "$name" ]] || continue
+    if [[ "${ready:-0}" != "$want" ]]; then
+      echo "::error::deployment $name: $ready of $want ready"
+      summary "immich: deployment $name has $ready of $want ready"
+      bad=1
+    fi
+  done < <(kubectl get deployments -n "$ns" --no-headers \
+    -o custom-columns='NAME:.metadata.name,READY:.status.readyReplicas,WANT:.spec.replicas' | sed 's/<none>/0/g')
+  section "recent events ($ns)"
+  kubectl get events -n "$ns" --sort-by=.lastTimestamp | tail -n 20 || true
+
+  version="$(_immich_sql 'SHOW server_version' || echo '?')"
+  section "Postgres $version, data directory $(_immich_sql 'SHOW data_directory' || echo '?')"
+  if [[ "$(_immich_sql 'SHOW server_version_num' || true)" != "$IMMICH_PG_MAJOR"* ]]; then
+    echo "::error::Postgres is not $IMMICH_PG_MAJOR ($version)"
+    summary "immich: Postgres is $version, not $IMMICH_PG_MAJOR"
+    bad=1
+  fi
+  section "extensions"
+  exts="$(_immich_sql "SELECT extname || ' ' || extversion FROM pg_extension ORDER BY 1" || true)"
+  echo "$exts"
+  # The upgrade image drops vchord; the Immich server creates it again when
+  # it starts (immich-restart).
+  if ! grep -q '^vchord ' <<< "$exts"; then
+    echo "::error::extension vchord is missing: restart the Immich server (immich-restart)"
+    summary "immich: extension vchord is missing (immich-restart)"
+    bad=1
+  fi
+  section "invalid indexes (expected: none)"
+  invalid="$(_immich_sql 'SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid' | tr '\n' ' ' | sed 's/ $//' || true)"
+  if [[ -n "$invalid" ]]; then
+    echo "::error::invalid indexes: $invalid"
+    summary "immich: invalid indexes: $invalid"
+    bad=1
+  else
+    echo "(none)"
+  fi
+  section "vector indexes and row counts"
+  for idx in clip_index face_index; do
+    def="$(_immich_sql "SELECT indexdef FROM pg_indexes WHERE indexname = '$idx'" || true)"
+    if [[ -n "$def" ]]; then
+      echo "$idx: $def"
+    else
+      echo "::error::index $idx is missing: restart the Immich server (immich-restart)"
+      summary "immich: index $idx is missing (immich-restart)"
+      bad=1
+    fi
+  done
+  for t in asset smart_search face_search; do
+    echo "$t: $(_immich_sql "SELECT count(*) FROM $t" 2>&1 || true)"
+  done
+  assets="$(_immich_sql 'SELECT count(*) FROM asset' 2>/dev/null || echo '?')"
+
+  dir="$(_pvc_host_path "$ns" immich-postgres)"
+  if [[ -n "$dir" ]]; then
+    section "volume immich-postgres: $dir"
+    ls -la --time-style=full-iso "$dir" || true
+    du -sh "$dir"/* 2>/dev/null || true
+    df -h "$dir" || true
+  fi
+  _immich_logs immich-postgres 'upgrad|pg_upgrade|major|ready to accept|fatal|error|panic'
+  _immich_logs immich-server 'reindex|drift|migration|immich server is listening|error|fatal'
+  if [[ $bad -eq 0 ]]; then
+    summary "immich: deployments ready, Postgres $version, vchord installed, clip_index and face_index present, no invalid indexes, $assets assets"
+  fi
+  return "$bad"
+}
+
+_immich_logs() {
+  local what="$1" pattern="$2"
+  section "logs: $what (matching lines)"
+  kubectl logs -n "$IMMICH_NS" "deploy/$what" --tail=-1 2>&1 | grep -iE "$pattern" | tail -n 40 || echo "(no matching lines)"
+  if kubectl logs -n "$IMMICH_NS" "deploy/$what" --previous --tail=1 >/dev/null 2>&1; then
+    echo "--- previous container"
+    kubectl logs -n "$IMMICH_NS" "deploy/$what" --previous --tail=-1 2>&1 | grep -iE "$pattern" | tail -n 40 || true
+  fi
+}
+
+# jellyfin_dir: the host folder of Jellyfin's jellyfin-config volume.
+jellyfin_dir() { pvc_host_path media jellyfin-config; }
+
+# nextcloud_occ COMMAND...: php occ COMMAND in the Nextcloud container, with
+# summary lines: files:scan's table (Folders, Files, ..., Errors) and every
+# line that starts with how many entries a cleanup deleted. Dies when occ
+# fails.
+nextcloud_occ() {
+  local occ_out occ_rc=0
+  occ_out="$(mktemp)"
+  log "nextcloud: occ $*"
+  kubectl exec -n documents deploy/nextcloud -c nextcloud -- php occ "$@" 2>&1 | tee "$occ_out" || occ_rc=${PIPESTATUS[0]}
+  awk -F'|' -v cmd="$1" '
+    header == "" && /Folders/ { header = $0; next }
+    header != "" && $2 ~ /[0-9]/ {
+      n = split(header, h, "|"); s = ""
+      for (i = 2; i < n; i++) {
+        gsub(/^ +| +$/, "", h[i]); v = $i; gsub(/^ +| +$/, "", v)
+        s = s (s == "" ? "" : ", ") h[i] " " v
+      }
+      print "[summary] nextcloud " cmd ": " s; header = ""
+    }' "$occ_out"
+  grep -iE '^[0-9]+ .*(deleted|removed)' "$occ_out" | sed "s/^/[summary] nextcloud $1: /" || true
+  rm -f "$occ_out"
+  [[ $occ_rc -eq 0 ]] || die "occ $* failed (exit $occ_rc)"
+}

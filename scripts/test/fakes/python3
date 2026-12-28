@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Stand-in for python3 (scripts/test/run.sh). Logs every call to $TEST_LOG,
+# reads the program from stdin and prints $FAKE_QUICK_CHECK (default ok): the
+# answer jellyfin-db-check's PRAGMA quick_check gets.
+set -euo pipefail
+echo "python3 $*" >> "$TEST_LOG"
+cat > /dev/null
+echo "${FAKE_QUICK_CHECK:-ok}"

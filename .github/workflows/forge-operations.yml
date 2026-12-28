@@ -1,82 +1,36 @@
 # ==============================================================================
-# Workflow: Forge — Operations (on-demand fixes and cleanups)
+# Workflow: 36 - Forge - Operations (on-demand fixes and checks)
 # ==============================================================================
-# A "pick a script, run it" workflow for the small operational tasks that
-# come up between full deploys. OS updates and reboots are not here: they
-# live in forge-maintenance.yml ("35 - Forge - Maintenance").
+# The small operational tasks that come up between full deploys, the Forge
+# counterpart of hearth-operations.yml ("26 - Hearth - Operations"). OS
+# updates, reboots, k3s and the backup are in forge-maintenance.yml ("35 -
+# Forge - Maintenance").
 #
-# Action names start with the app they touch (nextcloud-..., immich-...).
-# Add new actions to the `action` choice list + a matching step below as new
-# recurring needs come up — this is meant to grow over time rather than be a
-# one-off script for a single incident.
+# Each action is one script under scripts/forge/operations/; the header of
+# each script says what it stops, what it changes and how to undo it.
+# helm-uninstall runs on the runner (Helm over the k3s API tunnel); every
+# other script runs on Forge through the run-remote action. Action names
+# start with what they touch. A new action is a new script and a new choice.
 #
-# Nextcloud: `occ` filecache maintenance is needed whenever the shared
-# haven-data-docs tree gets changed outside Nextcloud's own file operations
-# (Ansible-created folders, direct console access, SMB writes from other
-# tools) and Nextcloud's filecache ends up disagreeing with what's actually
-# on disk — e.g. a folder renamed+deleted via the Files UI that still shows
-# up as a ghost entry, or a new External Storage mount (Media/Books) showing
-# empty until scanned.
+#   postgres-reindex     Nextcloud's and Firefly's indexes, rebuilt (the apps
+#                        keep running)
+#   certificates         cert-manager, issuers and certificates (read-only)
+#   nextcloud-files-scan / nextcloud-files-cleanup /
+#   nextcloud-files-scan-and-cleanup
+#                        Nextcloud's file cache against the disk
+#   jellyfin-db-check    Jellyfin's database, quick_check on a copy (read-only)
+#   jellyfin-db-recreate a new, empty Jellyfin database (destructive)
+#   jellyfin-db-replaced-cleanup
+#                        delete the old databases jellyfin-db-recreate kept
+#                        (destructive)
+#   immich-check         Immich after a Postgres upgrade (read-only)
+#   immich-restart       restart the Immich server, wait for its vector
+#                        indexes, then immich-check
+#   helm-uninstall       remove a retired app's Helm release, volumes and TLS
+#                        secrets (destructive; target <namespace>/<release>)
 #
-# The nextcloud-* actions are read/rescan/cleanup-orphaned-entries
-# operations: safe by design, no confirmation needed.
-#
-# helm-uninstall is the exception: it removes a retired app's Helm release
-# and the data it leaves behind. strata deploys what is configured; it does
-# not remove what is no longer listed, so retiring an app is two steps:
-# delete its module from config/forge (and its namespace document's list),
-# merge, then run this with the release and namespace. It refuses to run
-# while a module of that name still exists, in kube-system (k3s's own
-# Traefik/CoreDNS charts) or without `confirm` = UNINSTALL. First used for
-# RPGKeeper (2026-12-24, see docs/history.md).
-#
-# postgres-reindex rebuilds every index of the Nextcloud and Firefly
-# databases (reindexdb --all --concurrently: the apps keep running). Run it
-# after a PostgreSQL minor update whose release notes ask for a REINDEX, as
-# 16.16 does. Immich's database is left out: it runs its own image
-# (VectorChord) and is not on that update path. Authentik's database is on
-# Hearth: "26 - Hearth - Operations" has the same action.
-#
-# certificates is read-only: cert-manager's deployments and images, the
-# ClusterIssuers, every Certificate (Ready, expiry, next renewal) and what is
-# still in flight. Fails when an issuer or a certificate is not Ready: the
-# baseline before, and the check after, each cert-manager upgrade.
-#
-# jellyfin-db-check is read-only: the media pods and events, the files of
-# Jellyfin's SQLite database on its volume, free space, kernel I/O errors and
-# PRAGMA quick_check on a copy of jellyfin.db, then the pod's log tail. Added
-# for the 2026-12-26 12.4 upgrade, where the database went "malformed".
-#
-# jellyfin-db-recreate is destructive (confirm = RECREATE): it stops Jellyfin,
-# moves jellyfin.db and its -wal/-shm into data/db-replaced-<UTC time>/ (kept,
-# not deleted), sets the startup wizard back to not completed, and starts
-# Jellyfin, which creates an empty database. Lost: users, settings held in the
-# database, API keys and watch state. Kept: everything else on the volume
-# (library definitions, metadata, plugins and the SSO configuration). The
-# wizard reset matters: with no users Jellyfin creates a default admin with no
-# password, and the wizard is where it gets a name and password. Afterwards:
-# finish the wizard at once, scan the library, mint a new API key and store it
-# as JELLYFIN_API_KEY (the deploy's SSO registration uses it).
-#
-# jellyfin-db-replaced-cleanup is destructive (confirm = DELETE): it deletes
-# the data/db-replaced-<UTC time>/ folders jellyfin-db-recreate leaves on the
-# jellyfin-config volume (the old database files), and nothing else. It lists
-# them with their sizes first and shows data/ afterwards. Jellyfin keeps
-# running: it never opens those folders.
-#
-# immich-check is read-only: the immich pods and recent events, Postgres's
-# version, data directory and extensions, the folders on its volume (the
-# Postgres 19 upgrade leaves the old cluster as data/14.bak until it is
-# deleted), invalid indexes and the vector index tables, then the lines of
-# the Postgres and Immich server logs about the upgrade, the reindex and the
-# schema check. Added for the 2026-12-26 Postgres 14 -> 19 upgrade. Fails
-# when a pod is not ready, Postgres is not 19, the vchord extension or
-# clip_index/face_index is missing, or an index is invalid.
-#
-# immich-restart restarts the Immich server (a short outage), waits for it
-# to rebuild the vector indexes, then runs the immich-check checks. Needed
-# after a Postgres major upgrade: the upgrade drops vchord and the vector
-# indexes, and the server only recreates them when it starts.
+# Destructive actions need confirm = the action name; the inputs are checked
+# before SSH opens.
 # ==============================================================================
 
 name: 36 - Forge - Operations
@@ -89,32 +43,27 @@ on:
         type: string
         required: true
       action:
-        description: "Which maintenance script to run"
+        description: "Which operation to run (each is a script in scripts/forge/operations/)"
         type: choice
         options:
+          - postgres-reindex
+          - certificates
           - nextcloud-files-scan
           - nextcloud-files-cleanup
           - nextcloud-files-scan-and-cleanup
-          - helm-uninstall
-          - postgres-reindex
-          - certificates
           - jellyfin-db-check
           - jellyfin-db-recreate
           - jellyfin-db-replaced-cleanup
           - immich-check
           - immich-restart
-      release:
-        description: "helm-uninstall only: Helm release name (= the retired strata module's name)"
+          - helm-uninstall
+      target:
+        description: "helm-uninstall only: <namespace>/<release>, e.g. games/rpgkeeper (the retired strata module's name); otherwise -"
         type: string
         required: false
-        default: ""
-      namespace:
-        description: "helm-uninstall only: namespace of the release"
-        type: string
-        required: false
-        default: ""
+        default: "-"
       confirm:
-        description: "Destructive actions only: UNINSTALL for helm-uninstall, RECREATE for jellyfin-db-recreate, DELETE for jellyfin-db-replaced-cleanup"
+        description: "Destructive actions only (helm-uninstall, jellyfin-db-recreate, jellyfin-db-replaced-cleanup): type the action name"
         type: string
         required: false
         default: ""
@@ -135,77 +84,45 @@ jobs:
     name: Run Forge operation
     runs-on: ubuntu-latest
     environment: production
+    timeout-minutes: 60
 
     steps:
-      # ------------------------------------------------------------------
-      # Checkout
-      # ------------------------------------------------------------------
       - name: Checkout repository
         uses: actions/checkout@v6
 
-      # ------------------------------------------------------------------
-      # Safety: block main branch deployments
-      # ------------------------------------------------------------------
-      - name: Block deployment from main branch
+      - name: Check the branch
+        uses: ./.github/actions/branch-guard
+        with:
+          branch: ${{ inputs.branch }}
+
+      # Before SSH opens, so a bad input never reaches Forge.
+      - name: Check the inputs
+        env:
+          ACTION: ${{ inputs.action }}
+          TARGET: ${{ inputs.target }}
+          CONFIRM: ${{ inputs.confirm }}
         run: |
-          if [ "${{ github.ref_name }}" = "main" ]; then
-            echo "::error::Running from 'main' is blocked. Use a feature branch."
-            exit 1
-          fi
-          if [ "${{ inputs.branch }}" = "main" ]; then
-            echo "::error::Branch input cannot be 'main'. Use a feature branch."
-            exit 1
-          fi
-          if [ "${{ inputs.branch }}" != "${{ github.ref_name }}" ]; then
-            echo "::error::Branch input '${{ inputs.branch }}' does not match the running branch '${{ github.ref_name }}'. Re-run from the correct branch."
+          case "$ACTION" in
+            helm-uninstall|jellyfin-db-recreate|jellyfin-db-replaced-cleanup)
+              if [ "$CONFIRM" != "$ACTION" ]; then
+                echo "::error::$ACTION changes Forge: type $ACTION in confirm"
+                exit 1
+              fi ;;
+          esac
+          if [ "$ACTION" = "helm-uninstall" ]; then
+            bash scripts/forge/operations/helm-uninstall.sh --check "$TARGET"
+          elif [ -n "$TARGET" ] && [ "$TARGET" != "-" ]; then
+            echo "::error::$ACTION takes no target: leave it at -"
             exit 1
           fi
 
-      # Runs before SSH opens, so a bad input never reaches Forge.
-      - name: Check helm-uninstall inputs
+      - name: Setup tools (Helm)
         if: ${{ inputs.action == 'helm-uninstall' }}
-        env:
-          CONFIRM: ${{ inputs.confirm }}
-          RELEASE: ${{ inputs.release }}
-          NS: ${{ inputs.namespace }}
-        run: |
-          set -euo pipefail
-          fail() { echo "::error::$1"; exit 1; }
-          [ "$CONFIRM" = "UNINSTALL" ] \
-            || fail "helm-uninstall deletes an app and its data volumes. Re-run with confirm = UNINSTALL."
-          dns='^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
-          [[ "$RELEASE" =~ $dns ]] || fail "release '$RELEASE' is not a valid Helm release name."
-          [[ "$NS" =~ $dns ]] || fail "namespace '$NS' is not a valid namespace name."
-          [ "$NS" != "kube-system" ] \
-            || fail "kube-system holds k3s's own charts (Traefik, CoreDNS): not uninstallable here."
-          if grep -lE "^  name: ['\"]?${RELEASE}['\"]?\s*$" config/forge/modules/*.yaml; then
-            fail "'$RELEASE' is still a strata module (file above): the next deploy would reinstall it. Remove the module first."
-          fi
-          echo "OK: will uninstall release '$RELEASE' in namespace '$NS'."
+        uses: ./.github/actions/setup-tools
+        with:
+          strata: "false"
+          helm: "true"
 
-      - name: Check jellyfin-db-replaced-cleanup inputs
-        if: ${{ inputs.action == 'jellyfin-db-replaced-cleanup' }}
-        env:
-          CONFIRM: ${{ inputs.confirm }}
-        run: |
-          [ "$CONFIRM" = "DELETE" ] || {
-            echo "::error::jellyfin-db-replaced-cleanup deletes the old Jellyfin databases in data/db-replaced-*. Re-run with confirm = DELETE."
-            exit 1
-          }
-
-      - name: Check jellyfin-db-recreate inputs
-        if: ${{ inputs.action == 'jellyfin-db-recreate' }}
-        env:
-          CONFIRM: ${{ inputs.confirm }}
-        run: |
-          [ "$CONFIRM" = "RECREATE" ] || {
-            echo "::error::jellyfin-db-recreate replaces Jellyfin's database (users, settings, API keys, watch state). Re-run with confirm = RECREATE."
-            exit 1
-          }
-
-      # ------------------------------------------------------------------
-      # Network setup — get IP, open SSH on Forge firewall
-      # ------------------------------------------------------------------
       - name: Open temporary SSH access
         id: ssh
         uses: ./.github/actions/hetzner-ssh-open
@@ -213,438 +130,39 @@ jobs:
           hetzner_api_token: ${{ secrets.HETZNER_API_TOKEN }}
           server_name: haven-platform-forge
           firewall_name: haven-platform-fw-forge
+          ssh_private_key: ${{ secrets.HETZNER_PRIVATE_KEY }}
 
-      - name: Write deploy SSH private key
-        run: |
-          mkdir -p ~/.ssh
-          echo "${{ secrets.HETZNER_PRIVATE_KEY }}" > ~/.ssh/haven_ed25519
-          chmod 600 ~/.ssh/haven_ed25519
-
-      # ------------------------------------------------------------------
-      # Nextcloud — files:scan
-      # ------------------------------------------------------------------
-      # Re-reads what's actually on disk right now. Needed after anything
-      # writes into haven-data-docs outside Nextcloud's own upload/API (a
-      # new Ansible-created folder, a fresh External Storage mount, direct
-      # SMB writes) — otherwise Nextcloud has no idea the content exists.
-      - name: Nextcloud — files:scan --all
-        if: ${{ contains(inputs.action, 'scan') }}
-        run: |
-          ssh -i ~/.ssh/haven_ed25519 -o StrictHostKeyChecking=no \
-            root@${{ steps.ssh.outputs.server_ip }} \
-            "kubectl exec -n documents deploy/nextcloud -c nextcloud -- php occ files:scan --all"
-
-      # ------------------------------------------------------------------
-      # Nextcloud — files:cleanup
-      # ------------------------------------------------------------------
-      # Removes filecache entries for files/folders that no longer
-      # physically exist — the fix for a "ghost" file/folder that still
-      # shows in the Files app after being deleted outside Nextcloud's own
-      # delete operation (e.g. renamed + deleted via a console/kubectl exec
-      # directly on the underlying storage instead of through the UI).
-      - name: Nextcloud — files:cleanup
-        if: ${{ contains(inputs.action, 'cleanup') }}
-        run: |
-          ssh -i ~/.ssh/haven_ed25519 -o StrictHostKeyChecking=no \
-            root@${{ steps.ssh.outputs.server_ip }} \
-            "kubectl exec -n documents deploy/nextcloud -c nextcloud -- php occ files:cleanup"
-
-      # ------------------------------------------------------------------
-      # cert-manager — certificate status (read-only)
-      # ------------------------------------------------------------------
-      # What runs (cert-manager deployments and images), whether each
-      # ClusterIssuer is Ready, every Certificate with its Ready state,
-      # expiry and next renewal, and any CertificateRequest, Order or
-      # Challenge still in flight. Fails when an issuer or a certificate is
-      # not Ready, so it doubles as the check after a cert-manager upgrade.
-      - name: cert-manager — certificates
-        if: ${{ inputs.action == 'certificates' }}
-        run: |
-          ssh -i ~/.ssh/haven_ed25519 -o StrictHostKeyChecking=no \
-            root@${{ steps.ssh.outputs.server_ip }} 'bash -s' <<'EOF'
-          set -euo pipefail
-          ready='{.status.conditions[?(@.type=="Ready")].status}'
-          echo "=== cert-manager deployments"
-          kubectl get deployments -A --no-headers \
-            -o custom-columns='NS:.metadata.namespace,NAME:.metadata.name,READY:.status.readyReplicas,IMAGE:.spec.template.spec.containers[*].image' \
-            | grep -i 'cert-manager' || echo "(none found)"
-          echo
-          echo "=== ClusterIssuers"
-          kubectl get clusterissuers \
-            -o custom-columns="NAME:.metadata.name,READY:.status.conditions[?(@.type==\"Ready\")].status,MESSAGE:.status.conditions[?(@.type==\"Ready\")].message"
-          echo
-          echo "=== Certificates"
-          kubectl get certificates -A \
-            -o custom-columns="NS:.metadata.namespace,NAME:.metadata.name,READY:.status.conditions[?(@.type==\"Ready\")].status,NOT_AFTER:.status.notAfter,RENEWAL:.status.renewalTime,SECRET:.spec.secretName"
-          echo
-          # Only what is still open: cert-manager keeps finished requests
-          # and orders as history (one per certificate from v1.18).
-          echo "=== In flight (CertificateRequests not Ready, Orders not valid, Challenges)"
-          kubectl get certificaterequests -A --no-headers \
-            -o custom-columns="NS:.metadata.namespace,NAME:.metadata.name,READY:.status.conditions[?(@.type==\"Ready\")].status,REASON:.status.conditions[?(@.type==\"Ready\")].reason" \
-            | awk '$3 != "True"' || true
-          kubectl get orders -A --no-headers \
-            -o custom-columns='NS:.metadata.namespace,NAME:.metadata.name,STATE:.status.state,REASON:.status.reason' \
-            | awk '$3 != "valid"' || true
-          kubectl get challenges -A --no-headers \
-            -o custom-columns='NS:.metadata.namespace,NAME:.metadata.name,STATE:.status.state,DOMAIN:.spec.dnsName,REASON:.status.reason' || true
-          echo "(end; empty means nothing open)"
-          echo
-          bad=0
-          for name in $(kubectl get clusterissuers -o jsonpath='{.items[*].metadata.name}'); do
-            [ "$(kubectl get clusterissuer "$name" -o jsonpath="$ready")" = "True" ] \
-              || { echo "::error::ClusterIssuer $name is not Ready"; bad=1; }
-          done
-          while read -r ns name; do
-            [ -n "$name" ] || continue
-            [ "$(kubectl get certificate -n "$ns" "$name" -o jsonpath="$ready")" = "True" ] \
-              || { echo "::error::Certificate $ns/$name is not Ready"; bad=1; }
-          done < <(kubectl get certificates -A --no-headers -o custom-columns='NS:.metadata.namespace,NAME:.metadata.name')
-          [ "$bad" = 0 ] && echo "OK: every ClusterIssuer and Certificate is Ready."
-          exit "$bad"
-          EOF
-
-      # ------------------------------------------------------------------
-      # Jellyfin — database check (read-only)
-      # ------------------------------------------------------------------
-      # The pods and recent events of the media namespace, the files in the
-      # jellyfin-config volume's data/ folder (jellyfin.db with its -wal and
-      # -shm), free space, kernel I/O errors, and PRAGMA quick_check on a
-      # copy of the database taken to /tmp (the copy is deleted; the live
-      # file is never opened). Then the tail of the pod's logs. Fails when
-      # quick_check does not answer "ok".
-      - name: Jellyfin — database check
-        if: ${{ inputs.action == 'jellyfin-db-check' }}
-        run: |
-          ssh -i ~/.ssh/haven_ed25519 -o StrictHostKeyChecking=no \
-            root@${{ steps.ssh.outputs.server_ip }} 'bash -s' <<'EOF'
-          set -euo pipefail
-          echo "=== Pods (media)"
-          kubectl get pods -n media -o wide
-          echo
-          echo "=== Recent events (media)"
-          kubectl get events -n media --sort-by=.lastTimestamp | tail -n 25 || true
-          echo
-          pv=$(kubectl get pvc jellyfin-config -n media -o jsonpath='{.spec.volumeName}')
-          dir=$(kubectl get pv "$pv" -o jsonpath='{.spec.hostPath.path}{.spec.local.path}')
-          echo "=== Volume: pvc jellyfin-config -> pv $pv -> $dir"
-          [ -d "$dir/data" ] || { echo "::error::$dir/data not found"; exit 1; }
-          ls -la --time-style=full-iso "$dir/data"
-          echo
-          echo "=== Free space"
-          df -h "$dir"
-          echo
-          echo "=== Kernel I/O errors (last 20)"
-          dmesg -T 2>/dev/null | grep -iE 'i/o error|ext4-fs error|blk_update_request|buffer i/o' | tail -n 20 || true
-          echo "(end)"
-          echo
-          tmp=$(mktemp -d)
-          trap 'rm -rf "$tmp"' EXIT
-          for f in jellyfin.db jellyfin.db-wal jellyfin.db-shm; do
-            if [ -f "$dir/data/$f" ]; then cp -p "$dir/data/$f" "$tmp/"; fi
-          done
-          echo "=== PRAGMA quick_check on a copy (with its -wal, when there is one)"
-          result=$(python3 - "$tmp/jellyfin.db" <<'PY'
-          import sqlite3, sys
-          con = sqlite3.connect(sys.argv[1])
-          rows = [r[0] for r in con.execute("PRAGMA quick_check").fetchall()]
-          print("\n".join(rows))
-          PY
-          ) || result="python3/sqlite3 failed (exit $?)"
-          echo "$result" | head -n 50
-          echo
-          pod=$(kubectl get pods -n media -l app.kubernetes.io/name=jellyfin -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
-          if [ -n "$pod" ]; then
-            echo "=== Logs: $pod / install-sso-plugin"
-            kubectl logs -n media "$pod" -c install-sso-plugin --tail=20 || true
-            echo
-            echo "=== Logs: $pod / jellyfin (last 60)"
-            kubectl logs -n media "$pod" -c jellyfin --tail=60 || true
-          else
-            echo "(no pod with label app.kubernetes.io/name=jellyfin)"
-          fi
-          echo
-          if [ "$result" = "ok" ]; then
-            echo "OK: quick_check reports the database intact."
-          else
-            echo "::error::quick_check did not report ok: see above."
-            exit 1
-          fi
-          EOF
-
-      # ------------------------------------------------------------------
-      # Jellyfin — recreate the database (destructive, confirm = RECREATE)
-      # ------------------------------------------------------------------
-      # Scale to 0 and wait until no Jellyfin pod is left, so nothing holds
-      # the file. Move the database aside, reset the startup wizard in
-      # config/system.xml, scale back to 1 and wait for the rollout.
-      - name: Jellyfin — recreate the database
-        if: ${{ inputs.action == 'jellyfin-db-recreate' }}
-        run: |
-          ssh -i ~/.ssh/haven_ed25519 -o StrictHostKeyChecking=no \
-            root@${{ steps.ssh.outputs.server_ip }} 'bash -s' <<'EOF'
-          set -euo pipefail
-          sel=app.kubernetes.io/name=jellyfin
-          pv=$(kubectl get pvc jellyfin-config -n media -o jsonpath='{.spec.volumeName}')
-          dir=$(kubectl get pv "$pv" -o jsonpath='{.spec.hostPath.path}{.spec.local.path}')
-          [ -f "$dir/data/jellyfin.db" ] || { echo "::error::$dir/data/jellyfin.db not found"; exit 1; }
-          echo "=== Stopping Jellyfin"
-          kubectl scale deployment/jellyfin -n media --replicas=0
-          for i in $(seq 1 36); do
-            [ -z "$(kubectl get pods -n media -l "$sel" -o name)" ] && break
-            sleep 5
-          done
-          if [ -n "$(kubectl get pods -n media -l "$sel" -o name)" ]; then
-            echo "::error::Jellyfin pod still present after 3 minutes; database not touched. Scaling back to 1."
-            kubectl scale deployment/jellyfin -n media --replicas=1
-            exit 1
-          fi
-          echo
-          aside="$dir/data/db-replaced-$(date -u +%Y%m%dT%H%M%SZ)"
-          echo "=== Moving the database to $aside"
-          mkdir "$aside"
-          for f in jellyfin.db jellyfin.db-wal jellyfin.db-shm; do
-            if [ -e "$dir/data/$f" ]; then mv -v "$dir/data/$f" "$aside/"; fi
-          done
-          echo
-          sys="$dir/config/system.xml"
-          echo "=== Startup wizard ($sys)"
-          if [ -f "$sys" ]; then
-            sed -i 's#<IsStartupWizardCompleted>true</IsStartupWizardCompleted>#<IsStartupWizardCompleted>false</IsStartupWizardCompleted>#' "$sys"
-            grep -n 'IsStartupWizardCompleted' "$sys" || echo "(no IsStartupWizardCompleted element)"
-          else
-            echo "(no system.xml: Jellyfin starts with the wizard)"
-          fi
-          echo
-          echo "=== Starting Jellyfin"
-          kubectl scale deployment/jellyfin -n media --replicas=1
-          kubectl rollout status deployment/jellyfin -n media --timeout=300s
-          kubectl get pods -n media -l "$sel" -o wide
-          echo
-          sleep 20
-          pod=$(kubectl get pods -n media -l "$sel" -o jsonpath='{.items[0].metadata.name}')
-          echo "=== Logs: $pod / jellyfin (last 40)"
-          kubectl logs -n media "$pod" -c jellyfin --tail=40 || true
-          echo
-          ls -la --time-style=full-iso "$dir/data"
-          echo
-          echo "Done. Open https://media.huybrechts.xyz now and finish the startup wizard."
-          EOF
-
-      # ------------------------------------------------------------------
-      # Immich — health after an upgrade (read-only)
-      # ------------------------------------------------------------------
-      # Pods and events of the immich namespace, then Postgres: server
-      # version, data directory, extensions, invalid indexes and the row
-      # counts of the vector tables. The folders on the immich-postgres
-      # volume with their sizes. Then the log lines of the Postgres pod
-      # (the upgrade) and of the Immich server (reindex, schema drift,
-      # errors), from the current container and, when it restarted, the
-      # previous one.
-      #
-      # immich-restart first restarts the Immich server: at start it
-      # creates the vchord extension when it is missing and rebuilds the
-      # vector indexes (clip_index, face_index), which the Postgres major
-      # upgrade drops. It waits for the rollout and then up to 10 minutes
-      # for both indexes; the check below then runs as for immich-check.
-      - name: Immich — restart the server
-        if: ${{ inputs.action == 'immich-restart' }}
-        run: |
-          ssh -i ~/.ssh/haven_ed25519 -o StrictHostKeyChecking=no \
-            root@${{ steps.ssh.outputs.server_ip }} 'bash -s' <<'EOF'
-          set -euo pipefail
-          ns=immich
-          echo "=== Restarting deployment/immich-server"
-          kubectl rollout restart deployment/immich-server -n "$ns"
-          kubectl rollout status deployment/immich-server -n "$ns" --timeout=600s
-          echo
-          echo "=== Waiting for clip_index and face_index (up to 10 minutes)"
-          sql() { kubectl exec -n "$ns" deploy/immich-postgres -- psql -U immich -d immich -Atc "$1" </dev/null; }
-          for i in $(seq 1 60); do
-            n=$(sql "SELECT count(*) FROM pg_indexes WHERE indexname IN ('clip_index','face_index')" || echo 0)
-            if [ "$n" = 2 ]; then echo "Both indexes present after about $((i * 10)) s."; exit 0; fi
-            sleep 10
-          done
-          echo "::warning::The indexes did not appear within 10 minutes: see the check below."
-          EOF
-
-      - name: Immich — check
-        if: ${{ inputs.action == 'immich-check' || inputs.action == 'immich-restart' }}
-        run: |
-          ssh -i ~/.ssh/haven_ed25519 -o StrictHostKeyChecking=no \
-            root@${{ steps.ssh.outputs.server_ip }} 'bash -s' <<'EOF'
-          set -euo pipefail
-          ns=immich
-          bad=0
-          echo "=== Pods ($ns)"
-          kubectl get pods -n "$ns" -o wide
-          echo
-          echo "=== Images"
-          kubectl get deployments -n "$ns" --no-headers \
-            -o custom-columns='NAME:.metadata.name,READY:.status.readyReplicas,WANT:.spec.replicas,IMAGE:.spec.template.spec.containers[*].image'
-          while read -r name ready want; do
-            [ "${ready:-0}" = "$want" ] || { echo "::error::deployment $name: $ready of $want ready"; bad=1; }
-          done < <(kubectl get deployments -n "$ns" --no-headers \
-            -o custom-columns='NAME:.metadata.name,READY:.status.readyReplicas,WANT:.spec.replicas' | sed 's/<none>/0/')
-          echo
-          echo "=== Recent events ($ns)"
-          kubectl get events -n "$ns" --sort-by=.lastTimestamp | tail -n 20 || true
-          echo
-          sql() { kubectl exec -n "$ns" deploy/immich-postgres -- psql -U immich -d immich -Atc "$1" </dev/null; }
-          version=$(sql 'SHOW server_version_num')
-          echo "=== Postgres: $(sql 'SHOW server_version'), data directory $(sql 'SHOW data_directory')"
-          [ "${version:0:2}" = "19" ] || { echo "::error::Postgres is not 19 (server_version_num $version)"; bad=1; }
-          echo
-          echo "=== Extensions"
-          exts=$(sql "SELECT extname || ' ' || extversion FROM pg_extension ORDER BY 1")
-          echo "$exts"
-          # The upgrade image drops vchord; the Immich server creates it
-          # again when it starts (immich-restart).
-          echo "$exts" | grep -q '^vchord ' \
-            || { echo "::error::extension vchord is missing: restart the Immich server (immich-restart)"; bad=1; }
-          echo
-          echo "=== Invalid indexes (expected: none)"
-          invalid=$(sql "SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid")
-          if [ -n "$invalid" ]; then echo "::error::invalid indexes: $invalid"; bad=1; else echo "(none)"; fi
-          echo
-          echo "=== Vector indexes and row counts"
-          for idx in clip_index face_index; do
-            def=$(sql "SELECT indexdef FROM pg_indexes WHERE indexname = '$idx'")
-            if [ -n "$def" ]; then
-              echo "$idx: $def"
-            else
-              echo "::error::index $idx is missing: restart the Immich server (immich-restart)"
-              bad=1
-            fi
-          done
-          for t in asset smart_search face_search; do
-            echo "$t: $(sql "SELECT count(*) FROM $t" 2>&1 || true)"
-          done
-          echo
-          pv=$(kubectl get pvc immich-postgres -n "$ns" -o jsonpath='{.spec.volumeName}')
-          dir=$(kubectl get pv "$pv" -o jsonpath='{.spec.hostPath.path}{.spec.local.path}')
-          echo "=== Volume: pvc immich-postgres -> pv $pv -> $dir"
-          ls -la --time-style=full-iso "$dir"
-          du -sh "$dir"/* 2>/dev/null || true
-          df -h "$dir"
-          echo
-          logs() {
-            local what=$1 pattern=$2
-            echo "=== Logs: $what (matching lines)"
-            kubectl logs -n "$ns" "deploy/$what" --tail=-1 2>&1 | grep -iE "$pattern" | tail -n 40 || echo "(no matching lines)"
-            if kubectl logs -n "$ns" "deploy/$what" --previous --tail=1 >/dev/null 2>&1; then
-              echo "--- previous container"
-              kubectl logs -n "$ns" "deploy/$what" --previous --tail=-1 2>&1 | grep -iE "$pattern" | tail -n 40 || true
-            fi
-            echo
-          }
-          logs immich-postgres 'upgrad|pg_upgrade|major|ready to accept|fatal|error|panic'
-          logs immich-server 'reindex|drift|migration|immich server is listening|error|fatal'
-          if [ "$bad" = 0 ]; then
-            echo "OK: pods ready, Postgres 19, vchord installed, clip_index and face_index present, no invalid indexes."
-          fi
-          exit "$bad"
-          EOF
-      # ------------------------------------------------------------------
-      # Jellyfin — delete the replaced databases (destructive, confirm = DELETE)
-      # ------------------------------------------------------------------
-      # Only folders named db-replaced-* directly under the volume's data/
-      # folder; each is checked to be a real directory, not a link.
-      - name: Jellyfin — delete the replaced databases
-        if: ${{ inputs.action == 'jellyfin-db-replaced-cleanup' }}
-        run: |
-          ssh -i ~/.ssh/haven_ed25519 -o StrictHostKeyChecking=no \
-            root@${{ steps.ssh.outputs.server_ip }} 'bash -s' <<'EOF'
-          set -euo pipefail
-          pv=$(kubectl get pvc jellyfin-config -n media -o jsonpath='{.spec.volumeName}')
-          dir=$(kubectl get pv "$pv" -o jsonpath='{.spec.hostPath.path}{.spec.local.path}')
-          [ -n "$dir" ] && [ -d "$dir/data" ] || { echo "::error::$dir/data not found"; exit 1; }
-          echo "=== Volume: pvc jellyfin-config -> pv $pv -> $dir"
-          shopt -s nullglob
-          found=("$dir"/data/db-replaced-*)
-          if [ "${#found[@]}" -eq 0 ]; then
-            echo "No data/db-replaced-* folders: nothing to delete."
-            exit 0
-          fi
-          echo "=== To delete"
-          du -sh "${found[@]}"
-          for d in "${found[@]}"; do
-            if [ -d "$d" ] && [ ! -L "$d" ]; then
-              rm -rf -- "$d"
-              echo "deleted $d"
-            else
-              echo "::warning::skipped $d (not a plain directory)"
-            fi
-          done
-          echo
-          echo "=== data/ afterwards"
-          ls -la --time-style=full-iso "$dir/data"
-          EOF
-
-      # ------------------------------------------------------------------
-      # PostgreSQL — rebuild every index
-      # ------------------------------------------------------------------
-      # Per database: show the server version, run reindexdb on every
-      # database of the server, then fail if an invalid index is left (a
-      # concurrent rebuild that fails leaves an invalid *_ccnew index).
-      # System catalogs cannot be rebuilt concurrently: reindexdb skips them
-      # with a warning, which is expected.
-      - name: PostgreSQL — reindex Nextcloud and Firefly
-        if: ${{ inputs.action == 'postgres-reindex' }}
-        run: |
-          ssh -i ~/.ssh/haven_ed25519 -o StrictHostKeyChecking=no \
-            root@${{ steps.ssh.outputs.server_ip }} 'bash -s' <<'EOF'
-          set -euo pipefail
-          rc=0
-          # <namespace>|<deployment>|<postgres user>, as in the Forge backup.
-          for target in "documents|nextcloud-postgres|nextcloud" "finance|firefly-postgres|firefly"; do
-            IFS='|' read -r ns deploy user <<< "$target"
-            pg() { kubectl exec -n "$ns" "deploy/$deploy" -- "$@" </dev/null; }
-            echo "=== $ns/$deploy: $(pg psql -U "$user" -d postgres -Atc 'SHOW server_version')"
-            pg reindexdb -U "$user" --all --concurrently
-            for db in $(pg psql -U "$user" -d postgres -Atc \
-                "SELECT datname FROM pg_database WHERE datallowconn"); do
-              bad=$(pg psql -U "$user" -d "$db" -Atc \
-                "SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid")
-              if [ -n "$bad" ]; then
-                echo "::error::$ns/$deploy database $db has invalid indexes: $bad"
-                rc=1
-              fi
-            done
-            echo "$ns/$deploy: done"
-          done
-          exit $rc
-          EOF
-
-      # ------------------------------------------------------------------
-      # Helm uninstall — remove a retired app
-      # ------------------------------------------------------------------
-      # 1. Show the release and every object it labels or owns.
-      # 2. Note what Helm will leave behind: PVCs labelled with the release
-      #    (StatefulSet volume templates) and the TLS secrets cert-manager
-      #    made for the release's Ingresses.
-      # 3. helm uninstall, then delete those leftovers.
-      # 4. Show the namespace afterwards; fail if the release or a labelled
-      #    object remains.
-      - name: Helm uninstall — set up Helm
-        if: ${{ inputs.action == 'helm-uninstall' }}
-        uses: ./.github/actions/setup-tools
+      # nextcloud-files-scan-and-cleanup: the scan first, the cleanup below.
+      - name: Run nextcloud-files-scan
+        if: ${{ inputs.action == 'nextcloud-files-scan-and-cleanup' }}
+        uses: ./.github/actions/run-remote
         with:
-          strata: "false"
-          helm: "true"
+          host: ${{ steps.ssh.outputs.server_ip }}
+          server: forge
+          script: scripts/forge/operations/nextcloud-files-scan.sh
 
-      # Forge's k3s API is only reachable on the node: fetch its kubeconfig
-      # and tunnel 6443, as 33 - Forge - Deploy does.
-      - name: Helm uninstall — open the k3s API tunnel
+      - name: Run ${{ inputs.action == 'nextcloud-files-scan-and-cleanup' && 'nextcloud-files-cleanup' || inputs.action }}
+        if: ${{ inputs.action != 'helm-uninstall' }}
+        uses: ./.github/actions/run-remote
+        with:
+          host: ${{ steps.ssh.outputs.server_ip }}
+          server: forge
+          script: scripts/forge/operations/${{ inputs.action == 'nextcloud-files-scan-and-cleanup' && 'nextcloud-files-cleanup' || inputs.action }}.sh
+
+      # helm-uninstall: Forge's k3s API is only reachable on the node; fetch
+      # its kubeconfig and tunnel 6443, as 33 - Forge - Deploy does.
+      - name: Open the k3s API tunnel
         if: ${{ inputs.action == 'helm-uninstall' }}
+        env:
+          SERVER_IP: ${{ steps.ssh.outputs.server_ip }}
+          SSH_KEY: ${{ steps.ssh.outputs.ssh_key }}
         run: |
-          scp -o StrictHostKeyChecking=no -i ~/.ssh/haven_ed25519 \
-            root@${{ steps.ssh.outputs.server_ip }}:/etc/rancher/k3s/k3s.yaml \
-            /tmp/forge-kubeconfig.yaml
+          scp -o StrictHostKeyChecking=no -i "$SSH_KEY" \
+            "root@$SERVER_IP:/etc/rancher/k3s/k3s.yaml" /tmp/forge-kubeconfig.yaml
           chmod 600 /tmp/forge-kubeconfig.yaml
           ssh -f -N -L 6443:127.0.0.1:6443 \
             -o StrictHostKeyChecking=no -o ExitOnForwardFailure=yes \
-            -i ~/.ssh/haven_ed25519 root@${{ steps.ssh.outputs.server_ip }}
+            -i "$SSH_KEY" "root@$SERVER_IP"
           for attempt in $(seq 1 12); do
             kubectl --kubeconfig /tmp/forge-kubeconfig.yaml --request-timeout=10s \
               get --raw='/readyz' >/dev/null 2>&1 && exit 0
@@ -653,77 +171,25 @@ jobs:
           echo "::error::Forge Kubernetes API not reachable through the tunnel."
           exit 1
 
-      - name: Helm uninstall — uninstall the release
+      - name: Run helm-uninstall
         if: ${{ inputs.action == 'helm-uninstall' }}
         env:
           KUBECONFIG: /tmp/forge-kubeconfig.yaml
-          RELEASE: ${{ inputs.release }}
-          NS: ${{ inputs.namespace }}
-          KINDS: deployment,statefulset,daemonset,replicaset,pod,service,ingress,configmap,secret,pvc,certificate,job,cronjob
+          TARGET: ${{ inputs.target }}
         run: |
           set -euo pipefail
+          OUT="$(mktemp)"
+          rc=0
+          bash scripts/forge/operations/helm-uninstall.sh "$TARGET" 2>&1 | tee "$OUT" || rc=${PIPESTATUS[0]}
+          {
+            echo "### forge: helm-uninstall $TARGET"
+            echo
+            grep '^\[summary\] ' "$OUT" | sed 's/^\[summary\] /- /' || true
+            [ "$rc" -eq 0 ] || echo "- **failed** (exit $rc): see the log"
+          } >> "$GITHUB_STEP_SUMMARY"
+          rm -f "$OUT" /tmp/forge-kubeconfig.yaml
+          exit "$rc"
 
-          # Objects Helm owns (annotation) or that carry the release's label.
-          labelled() {
-            kubectl get "$KINDS" -n "$NS" -o json | jq -r --arg r "$RELEASE" '
-              .items[]
-              | select(.metadata.annotations["meta.helm.sh/release-name"] == $r
-                       or .metadata.labels["app.kubernetes.io/instance"] == $r
-                       or .metadata.labels["release"] == $r)
-              | "\(.kind | ascii_downcase)/\(.metadata.name)"'
-          }
-
-          echo "=== Before ==="
-          helm list -n "$NS"
-          if ! helm status "$RELEASE" -n "$NS" >/dev/null 2>&1; then
-            echo "::error::No Helm release '$RELEASE' in namespace '$NS'."
-            exit 1
-          fi
-          echo "--- objects of release $RELEASE"
-          labelled
-
-          # Leftovers Helm does not delete.
-          PVCS=$(kubectl get pvc -n "$NS" -o json | jq -r --arg r "$RELEASE" '
-            .items[]
-            | select(.metadata.labels["app.kubernetes.io/instance"] == $r
-                     or .metadata.labels["release"] == $r
-                     or .metadata.annotations["meta.helm.sh/release-name"] == $r)
-            | "pvc/\(.metadata.name)"')
-          TLS=$(kubectl get ingress -n "$NS" -o json | jq -r --arg r "$RELEASE" '
-            .items[]
-            | select(.metadata.annotations["meta.helm.sh/release-name"] == $r)
-            | .spec.tls[]?.secretName // empty
-            | "secret/\(.)"' | sort -u)
-
-          echo "=== helm uninstall $RELEASE -n $NS"
-          helm uninstall "$RELEASE" -n "$NS" --wait --timeout 5m
-
-          LEFT=$(printf '%s\n%s\n' "$PVCS" "$TLS" | sed '/^$/d' | sort -u)
-          if [ -n "$LEFT" ]; then
-            echo "=== Deleting what Helm left (volumes, TLS secrets)"
-            echo "$LEFT"
-            echo "$LEFT" | xargs kubectl delete -n "$NS" --ignore-not-found --wait=true --timeout=5m
-          fi
-
-          echo "=== After ==="
-          helm list -n "$NS"
-          kubectl get pods,pvc,ingress -n "$NS"
-          REST=$(labelled)
-          if helm status "$RELEASE" -n "$NS" >/dev/null 2>&1 || [ -n "$REST" ]; then
-            echo "::error::Release '$RELEASE' or some of its objects are still present:"
-            echo "$REST"
-            exit 1
-          fi
-          OTHER=$(kubectl get "$KINDS" -n "$NS" -o name | grep -E "/${RELEASE}(-|$)" || true)
-          if [ -n "$OTHER" ]; then
-            echo "::warning::Objects named like '$RELEASE' remain but are not labelled with it (left alone; check by hand):"
-            echo "$OTHER"
-          fi
-          echo "Release '$RELEASE' is gone. The local-path provisioner deletes released volumes' folders."
-
-      # ------------------------------------------------------------------
-      # Cleanup — always remove temporary SSH rule
-      # ------------------------------------------------------------------
       - name: Close temporary SSH access
         if: ${{ always() }}
         uses: ./.github/actions/hetzner-ssh-close
