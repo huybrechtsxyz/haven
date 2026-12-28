@@ -334,9 +334,11 @@ backup_last_runs() {
 }
 
 # backup_last_result: a summary line for the last run in $BACKUP_LOG: its
-# archive, when it started, and whether it completed.
+# archive, when it started, whether it completed, and how many WARNING lines
+# it wrote (both servers' backup.sh warn and carry on when one part fails:
+# a database dump, a PVC tar).
 backup_last_result() {
-  local n line archive started
+  local n line archive started warnings note=""
   n="$(grep -anF -- "$_BACKUP_START" "$BACKUP_LOG" 2>/dev/null | tail -n 1 | cut -d: -f1 || true)"
   if [[ -z "$n" ]]; then
     summary "no run in $BACKUP_LOG"
@@ -345,8 +347,10 @@ backup_last_result() {
   line="$(sed -n "${n}p" "$BACKUP_LOG")"
   archive="${line##* }"
   started="$(sed -n 's/^\[\([^]]*\)\].*/\1/p' <<< "$line")"
+  warnings="$(tail -n +"$n" "$BACKUP_LOG" | grep -ac '^WARNING' || true)"
+  [[ "${warnings:-0}" -eq 0 ]] || note=", $warnings WARNING lines: see the log"
   if tail -n +"$n" "$BACKUP_LOG" | grep -aqF -- "$_BACKUP_DONE"; then
-    summary "last run: $archive (started ${started:-?}), completed successfully"
+    summary "last run: $archive (started ${started:-?}), completed successfully$note"
   else
     summary "last run: $archive (started ${started:-?}), did not complete: see the log"
   fi

@@ -26,6 +26,9 @@ FORGE_DUMP_DIR="var/backup/forge/postgres"
 FORGE_PVC_DIR="var/backup/forge/pvc"
 FORGE_DATABASES=(immich nextcloud firefly)
 
+# The nightly backup's log (cron and 35 backup append to it; common.sh).
+BACKUP_LOG="$LOG_DIR/haven-backup-forge.log"
+
 # forge_database TARGET: sets PG_NS, PG_DEPLOY, PG_USER for a database
 # target (the same table as backup.sh's PG_TARGETS).
 forge_database() {
