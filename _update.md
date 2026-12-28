@@ -321,6 +321,9 @@ while cert-manager upgrades.
       v1.18 default). On 2026-12-28 run `36` → `certificates`: `docs-tls`
       `Ready` with a new expiry (late March 2027), nothing in flight. Again
       after 2026-12-29 for `status-tls`.
+      2026-12-28 (`36` `certificates`): `docs-tls` renewed, `Ready`, valid
+      until 2027-03-27; nothing in flight. Left: `status-tls` (renewal due
+      2026-12-29 19:41 UTC).
 - [ ] **Later:** `v1.21.4` → `v1.22.x`. Default ECDSA curve P-384, ECDSA keys
       drop `key encipherment`, stricter validation; our RSA certificates are
       unaffected. `v1.22.0` is from 2026-12-17: wait for a patch release.
@@ -1024,8 +1027,12 @@ servers do the same things differently. Findings:
       services stopped; rollback since step 2 (#60) too.
 - [ ] **F7 Locks and limits:** only `24`, `25`, `26`, `35` have a lock; `21`–
       `23`, `31`–`34` and `36` none, and no limit (GitHub's 6 hours).
-- [ ] **F8 Confirm words differ:** `RESTORE`, `FIX`, `UNINSTALL`,
+      `24`–`26` and `34`–`36` have the server lock and a 60-minute limit
+      (steps 1–6); `21`–`23` and `31`–`33` follow in steps 7–12.
+- [x] **F8 Confirm words differ:** `RESTORE`, `FIX`, `UNINSTALL`,
       `RECREATE`, `DELETE`.
+      Done in step 6 (#66): confirm = the action name in `24`, `34`, `36`;
+      `26` has none.
 - [x] **F9 `backup-log` exists on Hearth only** (`25`), not on Forge (`35`).
       Done in step 4 (#64): both servers, one shared report.
 - [ ] **F10 File names follow no pattern:** `deploy-hearth-init.yml`,
@@ -1223,10 +1230,21 @@ workflows) are updated in the same step.
        `postgres-reindex` (PostgreSQL 16.16; `authentik`, `postgres`,
        `template1` reindexed, no invalid indexes; about 17 s). `26` has no
        `confirm` left: no action changes data.
-6. [ ] **`36` → `forge-operations.yml`**: `scripts/forge/operations/*`;
+6. [x] **`36` → `forge-operations.yml`**: `scripts/forge/operations/*`;
        confirm words become the action names (F8); lock and 60 minutes
        (F7). Check: `certificates`, `immich-check`, and one destructive
        action without confirm (refused before SSH opens).
+       Done 2026-12-28 (#66): `certificates` (cert-manager v1.21.4; 2
+       ClusterIssuers and 13 Certificates Ready, nothing in flight; first
+       to expire `system/status-tls` 2027-01-28, renewal due 2026-12-29
+       19:41 UTC; `docs-tls` renewed, valid until 2027-03-27),
+       `immich-check` (deployments ready, Postgres 19.0, vchord 1.5.0,
+       both vector indexes, no invalid indexes, 1806 assets; `14.bak`
+       still 415M), `postgres-reindex` (Nextcloud and Firefly, PostgreSQL
+       16.16, 3 databases each, no invalid indexes). The refusal of a
+       destructive action without `confirm` was not run on the server
+       (the same input check as `34`'s); the tests cover `helm-uninstall
+       --check`.
 7. [ ] **`22` → `hearth-config.yml`**: `dry_run` runs the playbook with
        `--check --diff` (F1). Check: a `dry_run`, then a normal run.
 8. [ ] **`32` → `forge-config.yml`**: the same, and `configure_borg`
