@@ -1009,20 +1009,25 @@ servers do the same things differently. Findings:
 - [ ] **F3 `23` `backup_before_deploy`:** runs `backup.sh` as an Ansible
       ad-hoc command (output not in the backup log); `33` has no such
       input. `25` / `35` `backup` does the same, properly.
-- [ ] **F4 `34` cannot restore Firefly:** `postgres_target` offers
+- [x] **F4 `34` cannot restore Firefly:** `postgres_target` offers
       `immich` and `nextcloud` only, while Firefly is dumped every night.
-- [ ] **F5 `34` `restore-postgres` loads `pg_dumpall` into the running
+      Done in step 2 (#60): `restore-database firefly`.
+- [x] **F5 `34` `restore-postgres` loads `pg_dumpall` into the running
       database without emptying it:** existing objects give errors and the
       result is old and restored data mixed (the flaw `24` had).
-- [ ] **F6 Hearth restores all or nothing:** `24` rolls back Authentik,
+      Done in step 2 (#60): the dump goes into an empty Postgres.
+- [x] **F6 Hearth restores all or nothing:** `24` rolls back Authentik,
       Vaultwarden and `etc` together; restoring only Vaultwarden (a
       deleted item) also rolls back Authentik. Forge restores per database
       and per volume.
+      Done in step 1 (#58): per database and per volume, only their
+      services stopped; rollback since step 2 (#60) too.
 - [ ] **F7 Locks and limits:** only `24`, `25`, `26`, `35` have a lock; `21`–
       `23`, `31`–`34` and `36` none, and no limit (GitHub's 6 hours).
 - [ ] **F8 Confirm words differ:** `RESTORE`, `FIX`, `UNINSTALL`,
       `RECREATE`, `DELETE`.
-- [ ] **F9 `backup-log` exists on Hearth only** (`25`), not on Forge (`35`).
+- [x] **F9 `backup-log` exists on Hearth only** (`25`), not on Forge (`35`).
+      Done in step 4 (#64): both servers, one shared report.
 - [ ] **F10 File names follow no pattern:** `deploy-hearth-init.yml`,
       `hearth-maintenance.yml`, `restore-forge.yml`.
 - [ ] **F11 One-off left in `26`:** `authentik-version-history-fix`.
@@ -1195,8 +1200,19 @@ workflows) are updated in the same step.
        the key from `hetzner-ssh-open` (ok=12, failed=0; one security
        update pending, `sudo`). `backup` not run on Hearth: step 4's
        check runs the shared `backup_run` on Forge.
-4. [ ] **`35` → `forge-maintenance.yml`**: the same, and `backup-log` new
+4. [x] **`35` → `forge-maintenance.yml`**: the same, and `backup-log` new
        on Forge (F9). Check: `backup-log`, `check`.
+       Done 2026-12-28 (#64): `backup-log` (first on Forge: one starter,
+       root's 02:30 cron; last runs `forge-2026-12-28T01:30` and `09:28`
+       completed, no WARNING lines; 4 archives, all root, 65–66 files),
+       `backup` (first live `backup_run`: `forge-2026-12-28T20:48`,
+       completed, about 50 s). Fixed on the branch after the first
+       `backup`: the live output showed borg's file list and the Storage
+       Box address; it now goes through the report's filter (both
+       servers), the log file keeps everything. The last-run summary
+       counts WARNING lines (both servers). `check` with the key from
+       `hetzner-ssh-open` (ok=19, failed=0; one security update pending,
+       `sudo`).
 5. [ ] **`26` → `hearth-operations.yml`**: `scripts/hearth/operations/*`;
        the one-off fix removed (F11). Check: `authentik-version-history`.
 6. [ ] **`36` → `forge-operations.yml`**: `scripts/forge/operations/*`;
