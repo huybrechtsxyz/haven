@@ -8,7 +8,7 @@
 #
 # Prerequisites: deploy-infra.yml and deploy-forge-init.yml must have run
 # at least once (VPS exists and is initialised). Pair with
-# deploy-forge-config.yml for routine LAN-routing drift correction.
+# forge-config.yml for routine LAN-routing drift correction.
 #
 # Which Forge namespaces get deployed, and in which order, is the
 # `applications_forge` step's `namespaces` list in config/workspace.yaml.

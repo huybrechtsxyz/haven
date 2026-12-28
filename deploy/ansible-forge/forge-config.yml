@@ -10,6 +10,14 @@
 #     -i <forge_public_ip>, \
 #     --private-key ~/.ssh/haven_ed25519 \
 #     -e hearth_private_ip=<hearth_private_ip>
+#
+# CHECK MODE:
+#   The workflow ".github/workflows/forge-config.yml" (32) runs this playbook
+#   with --check --diff on dry_run. Tasks whose diff would show a secret or
+#   the Storage Box address set diff: false or no_log: true (the Actions logs
+#   are public). The read-only commands that later tasks depend on (the
+#   Storage Box mounts, the Edge Agent's aliases and image) set
+#   check_mode: false so they still run.
 # =============================================================================
 
 - name: Forge — idempotent configuration enforcement
@@ -185,6 +193,7 @@
       register: portainer_agent_present
       failed_when: false
       changed_when: false
+      check_mode: false
       when: hearth_private_ip is defined
 
     # Patched only when the aliases differ, so a routine run reports no change
@@ -218,6 +227,7 @@
       register: portainer_agent_image_current
       failed_when: false
       changed_when: false
+      check_mode: false
 
     - name: Set the Portainer Edge Agent image ({{ portainer_agent_image }})
       ansible.builtin.command:
@@ -258,6 +268,7 @@
       register: storagebox_mounts
       changed_when: false
       failed_when: false
+      check_mode: false
 
     - name: Fail if a Storage Box share is not mounted
       ansible.builtin.assert:
@@ -476,6 +487,7 @@
         group: "{{ haven_group }}"
         mode: "0750"
       when: configure_borg | bool
+      diff: false # holds the healthcheck URL and the Storage Box address
 
     - name: Write BorgBackup passphrase to protected file
       ansible.builtin.copy:

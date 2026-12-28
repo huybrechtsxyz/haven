@@ -28,7 +28,7 @@ Follow [guides/index.md](./guides/index.md) for the full deployment walkthrough 
 3. [DNS and domain setup](./guides/domains.md)
 4. [Infrastructure provisioning](./guides/infrastructure.md) (`deploy-infra.yml`)
 5. Hearth deployment — see [guides/hearth.md](./guides/hearth.md) (`deploy-hearth-init.yml` → `hearth-config.yml` → `deploy-hearth-deploy.yml`)
-6. Forge deployment — see [guides/forge.md](./guides/forge.md) (`deploy-forge-init.yml` → `deploy-forge-config.yml` → `deploy-forge-deploy.yml`)
+6. Forge deployment — see [guides/forge.md](./guides/forge.md) (`deploy-forge-init.yml` → `forge-config.yml` → `deploy-forge-deploy.yml`)
 7. [Family onboarding](./guides/onboarding.md)
 
 ---
@@ -39,7 +39,7 @@ Follow [guides/index.md](./guides/index.md) for the full deployment walkthrough 
 - **k3s cluster on Forge** — Immich (photos), Jellyfin (media streaming), Nextcloud (document archive), Kavita (EPUB/PDF library)
 - **Cloud services** — Bitwarden Cloud (deployment credentials), Infisical Cloud (app secrets), Terraform Cloud (state)
 - **Two Hetzner Storage Boxes** — `haven-backup` (Hearth + Forge BorgBackup repos, `repokey-blake2` encrypted) and `haven-data` (Immich/Jellyfin/Nextcloud/Kavita live data via SMB, split into `media` and `docs` sub-accounts) — kept separate so backups and live media/documents scale independently
-- **Independent GitHub Actions workflows** — `deploy-infra.yml`, `deploy-hearth-init.yml` / `hearth-config.yml` / `deploy-hearth-deploy.yml`, `deploy-forge-init.yml` / `deploy-forge-config.yml` / `deploy-forge-deploy.yml`
+- **Independent GitHub Actions workflows** — `deploy-infra.yml`, `deploy-hearth-init.yml` / `hearth-config.yml` / `deploy-hearth-deploy.yml`, `deploy-forge-init.yml` / `forge-config.yml` / `deploy-forge-deploy.yml`
 - **No lock-in** — build output is plain Terraform + Ansible
 
 ---
