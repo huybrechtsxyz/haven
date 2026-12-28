@@ -1161,12 +1161,25 @@ workflows) are updated in the same step.
        Follow-up: `restore-rollback` stops the whole stack; it should
        stop only the services of the paths it puts back (next Hearth
        step, or with step 2's shared rollback).
-2. [ ] **`34` → `forge-restore.yml`**: the same six on
+2. [x] **`34` → `forge-restore.yml`**: the same six on
        `scripts/forge/restore/*`; `firefly` added; databases loaded into
        an empty Postgres, volumes swapped instead of untarred over (F4,
        F5); no dumps left on disk. Check: after a `35` `backup`:
        `restore-volume system/gatus`, `restore-database firefly`,
        `restore-cleanup`.
+       Done 2026-12-28 (#60): after a `35` `backup`
+       (`forge-2026-12-28T09:28`, 3 dumps, 14 volumes): `list-archives`,
+       `restore-volume system/gatus` (only Gatus stopped, about 8 s),
+       `restore-database firefly` (`firefly` then `firefly-postgres`
+       stopped, dump loaded into an empty Postgres with the 2 expected
+       errors, 81 tables; Firefly has no transactions yet, so only the
+       mechanics were checked), `restore-rollback` twice (newest folder
+       not yet rolled back, only the recorded workloads, in reverse
+       order), `restore-cleanup` (both folders removed). The step 1
+       follow-up is fixed in #60: Hearth `restore-rollback` stops only
+       what the restore stopped; it is checked on Hearth with the next
+       Hearth restore. Open: `BORG_REPO` is a variable, so the storage
+       box address is shown in the public logs.
 3. [ ] **`25` → `hearth-maintenance.yml`**: `backup` and `backup-log` on
        `scripts/hearth/maintenance/*`; lock `hearth`, 60 minutes. Check:
        `backup-log`, `check`.
