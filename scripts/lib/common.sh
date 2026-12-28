@@ -252,3 +252,155 @@ restore_folders() {
     printf '%s  %s  %s\n' "$(basename "$dir")" "$(du -sh "$dir" | cut -f1)" "$state"
   done
 }
+
+# ---------------------------------------------------------------------------
+# The nightly backup (x5 backup-log and backup): the backup.sh that x2 config
+# installs, what starts it and its log; the server's lib sets BACKUP_LOG.
+# Borg runs with the server's own passphrase file and repository (what cron
+# uses): nothing comes from the runner. HAVEN_ETC and HAVEN_LOG_DIR move
+# /etc and /var/log for the tests.
+# ---------------------------------------------------------------------------
+
+BACKUP_SCRIPT="$H/scripts/backup.sh"
+BACKUP_PASSPHRASE_FILE="$H/.borg_passphrase"
+SYS_ETC="${HAVEN_ETC:-/etc}"
+# shellcheck disable=SC2034 # the servers' libs set BACKUP_LOG from it
+LOG_DIR="${HAVEN_LOG_DIR:-/var/log}"
+
+# Both servers' backup.sh log "<name> — starting archive <archive>" and
+# "<name> — completed successfully".
+_BACKUP_START='— starting archive '
+_BACKUP_DONE='— completed successfully'
+
+# backup_starters: everything that can start backup.sh (every user's
+# crontab, /etc/crontab and /etc/cron.d, systemd timers) and a backup or
+# borg running now. A summary line per entry that is not a comment.
+backup_starters() {
+  local u line found=0
+  section "crontabs that mention backup (every user)"
+  for u in $(cut -d: -f1 "$SYS_ETC/passwd"); do
+    while IFS= read -r line; do
+      echo "crontab $u: $line"
+      [[ "$line" =~ ^[[:space:]]*# ]] && continue
+      summary "started by crontab $u: $line"
+      found=$((found + 1))
+    done < <(crontab -u "$u" -l 2>/dev/null | grep -a 'backup' || true)
+  done
+  section "$SYS_ETC/crontab and $SYS_ETC/cron.d"
+  while IFS= read -r line; do
+    echo "$line"
+    [[ "${line#*:}" =~ ^[[:space:]]*# ]] && continue
+    summary "started by ${line%%:*}: ${line#*:}"
+    found=$((found + 1))
+  done < <(grep -aH 'backup' "$SYS_ETC/crontab" "$SYS_ETC"/cron.d/* 2>/dev/null || true)
+  section "systemd timers that mention backup"
+  while IFS= read -r line; do
+    echo "$line"
+    summary "started by systemd timer: $line"
+    found=$((found + 1))
+  done < <(systemctl list-timers --all --no-pager 2>/dev/null | grep -i 'backup' || true)
+  if [[ $found -eq 0 ]]; then
+    warn "nothing starts backup.sh: no crontab entry and no timer"
+    summary "nothing starts backup.sh"
+  fi
+  section "backup.sh or borg running now"
+  pgrep -af 'backup\.sh|borg' || echo "(none)"
+}
+
+# backup_last_runs: the last two runs in $BACKUP_LOG, without borg's list of
+# changed files, and a summary line for the last one.
+backup_last_runs() {
+  local from
+  section "$BACKUP_LOG: the last two runs, without borg's list of changed files"
+  if [[ ! -f "$BACKUP_LOG" ]]; then
+    echo "(no $BACKUP_LOG)"
+    summary "no backup log ($BACKUP_LOG)"
+    return 0
+  fi
+  # A run that logged the same archive twice (two starts in one minute)
+  # counts as one run.
+  from="$(awk -v start="$_BACKUP_START" 'index($0, start) { if ($NF != last) { k++; first[k] = NR }; last = $NF }
+              END { print (k >= 2 ? first[k-1] : (k == 1 ? first[1] : 1)) }' "$BACKUP_LOG")"
+  tail -n +"$from" "$BACKUP_LOG" \
+    | grep -av -e '^[AME] /' -e '^Reading cached archive chunk index' \
+               -e '^Fetching and building archive index' -e '^Merging into master chunks index' \
+    || true
+  backup_last_result
+}
+
+# backup_last_result: a summary line for the last run in $BACKUP_LOG: its
+# archive, when it started, and whether it completed.
+backup_last_result() {
+  local n line archive started
+  n="$(grep -anF -- "$_BACKUP_START" "$BACKUP_LOG" 2>/dev/null | tail -n 1 | cut -d: -f1 || true)"
+  if [[ -z "$n" ]]; then
+    summary "no run in $BACKUP_LOG"
+    return 0
+  fi
+  line="$(sed -n "${n}p" "$BACKUP_LOG")"
+  archive="${line##* }"
+  started="$(sed -n 's/^\[\([^]]*\)\].*/\1/p' <<< "$line")"
+  if tail -n +"$n" "$BACKUP_LOG" | grep -aqF -- "$_BACKUP_DONE"; then
+    summary "last run: $archive (started ${started:-?}), completed successfully"
+  else
+    summary "last run: $archive (started ${started:-?}), did not complete: see the log"
+  fi
+}
+
+# backup_archives: user, start, files and size of the last 20 archives
+# (borg info), with the installed script's repository and the server's
+# passphrase file; a summary line for the newest and the users.
+backup_archives() {
+  local out info
+  section "borg info --last 20 (user, start, files and size per archive)"
+  if [[ ! -r "$BACKUP_SCRIPT" || ! -r "$BACKUP_PASSPHRASE_FILE" ]]; then
+    echo "(no $BACKUP_SCRIPT or no passphrase file)"
+    summary "borg info skipped: no backup.sh or passphrase file installed"
+    return 0
+  fi
+  if ! out="$(
+    BORG_PASSPHRASE="$(cat "$BACKUP_PASSPHRASE_FILE")"
+    export BORG_PASSPHRASE
+    eval "$(grep -E '^export BORG_(RSH|REPO)=' "$BACKUP_SCRIPT")"
+    borg info --last 20 "$BORG_REPO" 2>&1
+  )"; then
+    echo "$out" | tail -n 5
+    warn "borg info failed"
+    summary "borg info failed"
+    return 0
+  fi
+  info="$(grep -aE '^(Archive name|Username|Time \(start\)|Number of files|This archive):' <<< "$out" || true)"
+  echo "$info"
+  awk -F': ' '/^Archive name:/ { n = $2 } /^Username:/ { u = $2; users[u]++ } /^Number of files:/ { f = $2 }
+              END { if (n != "") print "[summary] newest archive: " n " by " u ", " f " files" }' <<< "$info"
+  awk -F': ' '/^Username:/ { if (!(($2) in c)) order[++k] = $2; c[$2]++; total++ }
+              END { if (total) { s = ""; for (i = 1; i <= k; i++) s = s (i > 1 ? ", " : "") order[i] " " c[order[i]];
+                    print "[summary] last " total " archives by user: " s } }' <<< "$info"
+}
+
+# backup_report: backup_starters, backup_last_runs and backup_archives.
+backup_report() {
+  section "server time: $(date) / $(date --utc)"
+  backup_starters
+  backup_last_runs
+  backup_archives
+}
+
+# backup_run: runs the installed backup.sh now, as cron does (its output
+# appended to $BACKUP_LOG), and fails when it fails. Refuses while a backup
+# runs.
+backup_run() {
+  local rc=0
+  if [[ ! -x "$BACKUP_SCRIPT" ]]; then
+    section "$H/scripts"; ls -la "$H/scripts" 2>&1 || true
+    section "borg"; command -v borg || echo "(borg not installed)"
+    die "$BACKUP_SCRIPT is not installed: x2 config installs it with configure_borg"
+  fi
+  if pgrep -f "$BACKUP_SCRIPT" >/dev/null 2>&1; then
+    die "a backup is running already (see 'backup.sh or borg running now' above)"
+  fi
+  section "running $BACKUP_SCRIPT (its output also goes to $BACKUP_LOG)"
+  "$BACKUP_SCRIPT" 2>&1 | tee -a "$BACKUP_LOG" || rc=${PIPESTATUS[0]}
+  backup_last_result
+  [[ $rc -eq 0 ]] || die "$BACKUP_SCRIPT failed (exit $rc)"
+}

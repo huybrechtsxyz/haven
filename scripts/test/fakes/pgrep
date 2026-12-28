@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Stand-in for pgrep (scripts/test/run.sh). Logs every call to $TEST_LOG.
+# Prints $FAKE_PGREP and succeeds when it is set (a process matches), fails
+# otherwise (none does).
+set -euo pipefail
+echo "pgrep $*" >> "$TEST_LOG"
+[[ -n "${FAKE_PGREP:-}" ]] || exit 1
+echo "$FAKE_PGREP"

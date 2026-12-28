@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Stand-in for systemctl (scripts/test/run.sh). Logs every call to $TEST_LOG.
+#   systemctl list-timers ...   prints $FAKE_TIMERS (a file), if set
+set -euo pipefail
+echo "systemctl $*" >> "$TEST_LOG"
+case "${1:-}" in
+  list-timers)
+    echo "NEXT LEFT LAST PASSED UNIT ACTIVATES"
+    [[ -z "${FAKE_TIMERS:-}" ]] || cat "$FAKE_TIMERS"
+    ;;
+  *) echo "fake systemctl: unsupported: $*" >&2; exit 2 ;;
+esac
