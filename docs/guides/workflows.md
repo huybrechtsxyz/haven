@@ -19,7 +19,7 @@ The number says what a workflow touches: `1x` infrastructure, `2x` Hearth, `3x` 
 |---|---|---|---|---|---|
 | 21 | `deploy-hearth-init.yml` | `dry_run`, `configure_borg` | One-time setup of a new server: user, Docker, system settings, Borg SSH key and repository | — | — |
 | 22 | `hearth-config.yml` | `dry_run` (`--check --diff`), `configure_borg` | Repeatable configuration (Ansible playbook): updates, SSH hardening, packages, Borg script and cron, Authentik blueprint. `dry_run` shows what would change and changes nothing; diffs that hold secrets are hidden | `hearth` | 60 min |
-| 23 | `deploy-hearth-deploy.yml` | `dry_run`, `full_restart`, `backup_before_deploy` | Deploys the Compose stack: Caddy, Authentik, Vaultwarden, Portainer | — | — |
+| 23 | `hearth-deploy.yml` | `dry_run` (build, `docker compose config`, `--check --diff` up to `.env`), `full_restart` | Deploys the Compose stack (Ansible playbook): Caddy, Authentik, Vaultwarden, Portainer. For a backup first, use `25` `backup` | `hearth` | 60 min |
 | 24 | `hearth-restore.yml` | `list-archives`; `restore-database`, `restore-volume`, `restore-all`, `restore-rollback`, `restore-cleanup` (confirm = the action name); `target`, `archive` (empty = latest) | One script per action in [`scripts/hearth/restore/`](../../scripts/hearth/restore/): a database (`authentik` dump into an empty Postgres, `vaultwarden` copy) or a folder (`etc`, `authentik-media`, `vaultwarden-data`, `ksuite`) with only its services stopped, or everything; the replaced data is kept under `/opt/haven/var/restore/<time>/before` for `restore-rollback` until `restore-cleanup` | `hearth` | 60 min |
 | 25 | `hearth-maintenance.yml` | `check`, `upgrade`, `upgrade-reboot`, `backup-log`, `backup` | OS updates and reboot (Ansible playbook); what starts the nightly backup, its last runs and the last 20 archives, and a backup now ([`scripts/hearth/maintenance/`](../../scripts/hearth/maintenance/)) | `hearth` | 60 min |
 | 26 | `hearth-operations.yml` | `postgres-reindex`, `authentik-version-history` | Authentik's database: rebuild its indexes, read its version history ([`scripts/hearth/operations/`](../../scripts/hearth/operations/)) | `hearth` | 60 min |
@@ -52,5 +52,5 @@ The number says what a workflow touches: `1x` infrastructure, `2x` Hearth, `3x` 
 
 Tracked in `_update.md` (Phase 7):
 
-- Locks and limits: `21`, `23`, `31` and `33` have no lock and no limit.
-- Shared steps: `21`, `23`, `31` and `33` still have their own branch check and SSH key steps; the others use `branch-guard` and `hetzner-ssh-open` / `-close`.
+- Locks and limits: `21`, `31` and `33` have no lock and no limit.
+- Shared steps: `21`, `31` and `33` still have their own branch check and SSH key steps; the others use `branch-guard` and `hetzner-ssh-open` / `-close`.

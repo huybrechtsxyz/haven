@@ -1,0 +1,169 @@
+# ==============================================================================
+# Workflow: Hearth — Deploy (Docker Compose services)
+# ==============================================================================
+# Deploys/updates the Hearth Docker Compose stack (Caddy, Authentik,
+# Vaultwarden, Portainer) through deploy/ansible-hearth/hearth-deploy.yml.
+# Run after hearth-config.yml on every routine deploy. For a backup first,
+# run "25 - Hearth - Maintenance" -> backup.
+#
+# Every run validates and builds the strata deployment and checks the built
+# docker-compose.yml with `docker compose config` (placeholder values, no
+# secrets). dry_run then runs the playbook with --check --diff: the secret
+# checks, the folders, and the diffs of docker-compose.yml and the Caddyfile
+# against the server (the compose file holds ${KEY} references only; .env is
+# never shown). The play stops there: no container is touched.
+#
+# Prerequisites: deploy-hearth-init.yml and hearth-config.yml must
+# have run at least once.
+# ==============================================================================
+
+name: 23 - Hearth - Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "Confirm branch to deploy (must match the branch this workflow runs on)"
+        type: string
+        required: true
+      dry_run:
+        description: "Dry run: build, check the Compose file, show the file diffs on the server; touch no container"
+        type: boolean
+        default: false
+      full_restart:
+        description: "Stop ALL containers before deploying and wipe Portainer's data (clean restart — use when containers have stale state)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  # One run at a time on Hearth (config, deploy, restore, maintenance, operations).
+  group: hearth
+  cancel-in-progress: false
+
+env:
+  STRATA_OUTPUT: json
+  DEPLOYMENT: haven_deploy_prd
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
+jobs:
+  hearth-deploy:
+    name: Deploy Hearth
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Check the branch
+        uses: ./.github/actions/branch-guard
+        with:
+          branch: ${{ inputs.branch }}
+
+      - name: Setup tools (VERSIONS.env)
+        uses: ./.github/actions/setup-tools
+        with:
+          ansible: "true"
+
+      # ------------------------------------------------------------------
+      # Build — hearth-deploy.yml copies docker-compose.yml from
+      # build/<deployment>/hearth/, which strata generates. build/ is
+      # gitignored, so it is built fresh on every run.
+      # ------------------------------------------------------------------
+      # Scoped to the deployment: only the documents it uses can fail the run
+      # (a stale pin in an unused version document is ci-build's job).
+      - name: Validate deployment file
+        run: strata validate --deployment "$DEPLOYMENT" --strict
+
+      - name: Build platform artifacts
+        run: strata build run "$DEPLOYMENT"
+
+      # strata writes each secret as ${secret:KEY}; the playbook rewrites them
+      # to Compose's ${KEY}. Done the same way here, with a placeholder for
+      # every key, so Compose checks the file without the real secrets.
+      - name: Check the Compose file (docker compose config)
+        run: |
+          COMPOSE="build/$DEPLOYMENT/hearth/docker-compose.yml"
+          CHECK_DIR="$RUNNER_TEMP/compose-check"
+          mkdir -p "$CHECK_DIR"
+          sed -E 's/\$\{secret:([A-Za-z0-9_]+)\}/${\1}/g' "$COMPOSE" > "$CHECK_DIR/docker-compose.yml"
+          grep -oE '\$\{secret:[A-Za-z0-9_]+\}' "$COMPOSE" \
+            | sed -E 's/^\$\{secret:(.*)\}$/\1=placeholder/' | sort -u > "$CHECK_DIR/.env"
+          docker compose --project-name haven --project-directory "$CHECK_DIR" \
+            -f "$CHECK_DIR/docker-compose.yml" config --quiet
+          echo "docker compose config: $(grep -c . "$CHECK_DIR/.env") secrets, file valid"
+          rm -rf "$CHECK_DIR"
+
+      - name: Open temporary SSH access
+        id: ssh
+        uses: ./.github/actions/hetzner-ssh-open
+        with:
+          hetzner_api_token: ${{ secrets.HETZNER_API_TOKEN }}
+          server_name: haven-platform-hearth
+          firewall_name: haven-platform-fw-hearth
+          ssh_private_key: ${{ secrets.HETZNER_PRIVATE_KEY }}
+
+      # ------------------------------------------------------------------
+      # Deploy (Docker Compose services)
+      # ------------------------------------------------------------------
+      - name: Write Ansible vars file for deploy secrets
+        env:
+          INFISICAL_CLIENT_ID: ${{ secrets.INFISICAL_CLIENT_ID }}
+          INFISICAL_CLIENT_SECRET: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+          INFISICAL_PROJECT_ID: ${{ vars.INFISICAL_PROJECT_ID }}
+        run: |
+          # The secrets Hearth needs are exactly the `${secret:KEY}` tokens strata
+          # wrote into the built compose file — no list to keep in sync here.
+          COMPOSE="build/$DEPLOYMENT/hearth/docker-compose.yml"
+          mapfile -t KEYS < <(grep -oE '\$\{secret:[A-Za-z0-9_]+\}' "$COMPOSE" | sed -E 's/^\$\{secret:(.*)\}$/\1/' | sort -u)
+          if [ ${#KEYS[@]} -eq 0 ]; then
+            echo "::error::No \${secret:KEY} tokens found in $COMPOSE — did the build run?"
+            exit 1
+          fi
+          echo "Hearth secrets: ${KEYS[*]}"
+          set +e
+          VALUES=$(strata values get "$DEPLOYMENT" "${KEYS[@]}" --output json)
+          STATUS=$?
+          set -e
+          if [ $STATUS -ne 0 ]; then
+            echo "::error::strata values get failed (exit $STATUS). Non-sensitive error detail:"
+            echo "$VALUES" | jq -r '.diagnostics[]? | "\(.location // "-"): \(.message)"' 2>/dev/null || echo "(no parseable error detail)"
+            exit $STATUS
+          fi
+          # hearth-deploy.yml takes the map as-is (`hearth_secrets`) and writes .env from it.
+          umask 077
+          echo "$VALUES" | jq '{hearth_secrets: .data.results}' > "$RUNNER_TEMP/deploy_vars.json"
+
+      - name: Run hearth-deploy playbook${{ inputs.dry_run && ' (--check --diff)' || '' }}
+        working-directory: deploy/ansible-hearth
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          FULL_RESTART: ${{ inputs.full_restart }}
+          SERVER_IP: ${{ steps.ssh.outputs.server_ip }}
+          SSH_KEY: ${{ steps.ssh.outputs.ssh_key }}
+        run: |
+          CHECK=()
+          if [ "$DRY_RUN" = "true" ]; then
+            CHECK=(--check --diff)
+          fi
+          ansible-playbook hearth-deploy.yml \
+            -i "$SERVER_IP," \
+            --private-key "$SSH_KEY" \
+            "${CHECK[@]}" \
+            -e full_restart="$FULL_RESTART" \
+            -e @"$RUNNER_TEMP/deploy_vars.json"
+
+      - name: Clean up deploy vars file
+        if: ${{ always() }}
+        run: rm -f "$RUNNER_TEMP/deploy_vars.json"
+
+      - name: Close temporary SSH access
+        if: ${{ always() }}
+        uses: ./.github/actions/hetzner-ssh-close
+        with:
+          hetzner_api_token: ${{ secrets.HETZNER_API_TOKEN }}
+          firewall_id: ${{ steps.ssh.outputs.firewall_id }}

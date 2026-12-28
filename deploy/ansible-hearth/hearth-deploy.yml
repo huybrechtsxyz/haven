@@ -14,6 +14,14 @@
 #     --private-key ~/.ssh/haven_ed25519 \
 #     -e @/tmp/deploy_secrets.yml
 #
+# Check mode (--check --diff, the workflow's dry_run): the preflight, the
+# folders, and the diffs of docker-compose.yml and the Caddyfile (${KEY}
+# references only; .env is no_log). The play ends after .env, before any
+# docker command: the rest cannot be previewed.
+#
+# full_restart: stops the whole haven stack (after the preflight has
+# passed), wipes Portainer's data, then deploys as usual.
+#
 # Required extra-vars (pass via -e @file):
 #   hearth_secrets  — a map of strata secret key -> value, e.g. the
 #                     `.data.results` object of
@@ -195,6 +203,18 @@
           {% endfor %}
       no_log: true
 
+    - name: Dry run ends here (no container is touched in check mode)
+      ansible.builtin.debug:
+        msg: >-
+          Check mode: the secrets, the folders and the files above are checked;
+          {{ 'full_restart would stop every container and wipe Portainer. ' if full_restart | default(false) | bool else '' }}pulling
+          images and starting containers are not previewed.
+      when: ansible_check_mode
+
+    - name: End the play in check mode
+      ansible.builtin.meta: end_play
+      when: ansible_check_mode
+
     - name: Verify .env keys (values masked)
       ansible.builtin.shell:
         cmd: |
@@ -228,6 +248,18 @@
           fuser -k 443/tcp 2>/dev/null || true
         executable: /bin/bash
       changed_when: false
+
+    # Was a separate `ssh … down` step in the workflow, before this play's
+    # preflight: a missing secret then left every container stopped.
+    - name: Stop the whole haven stack (full_restart only)
+      ansible.builtin.command:
+        cmd: >
+          docker compose
+          --project-name haven
+          -f {{ haven_install_path }}/etc/docker-compose.yml
+          down --remove-orphans
+      when: full_restart | default(false) | bool
+      changed_when: true
 
     - name: Wipe Portainer data (full_restart only — forces fresh admin setup)
       ansible.builtin.file:

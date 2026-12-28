@@ -5,7 +5,7 @@
 # installs Docker, configures system settings, and generates the BorgBackup
 # SSH key pair. Idempotent (safe to re-run) but normally only needed once per
 # server — routine changes go through hearth-config.yml and
-# deploy-hearth-deploy.yml instead.
+# hearth-deploy.yml instead.
 #
 # Prerequisites: deploy-infra.yml must have run at least once (VPS exists).
 # ==============================================================================
