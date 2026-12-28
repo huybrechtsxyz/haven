@@ -18,6 +18,9 @@ export BORG_RSH="ssh -i /opt/haven/.ssh/borg_ed25519 -p 23"
 export BORG_REPO="u1@box:./hearth"
 echo "[2026-12-28T10:00:00Z] haven-backup — starting archive hearth-2026-12-28T10:00"
 echo "A /opt/haven/etc/new-file"
+echo 'Creating archive at "u1@box.your-storagebox.de:./hearth::hearth-2026-12-28T10:00"'
+echo "Repository: ssh://u1@box.your-storagebox.de/./hearth"
+echo "Number of files: 212"
 [[ -z "${FAKE_BACKUP_FAIL:-}" ]] || { echo "borg create failed" >&2; exit 2; }
 echo "[2026-12-28T10:00:09Z] haven-backup — completed successfully"
 SCRIPT
@@ -100,9 +103,14 @@ test_hearth_backup_log_other_starters() {
 test_hearth_backup_runs_the_installed_script() {
   _backup_hearth
   maint_run backup > "$T/out1" 2>&1
-  # As cron: the whole output, file list included, appended to the log.
+  # As cron: the whole output, file list included, appended to the log;
+  # the run's output without the file list and the Storage Box address.
   assert_contains "$HAVEN_LOG_DIR/haven-backup.log" "starting archive hearth-2026-12-28T10:00"
   assert_contains "$HAVEN_LOG_DIR/haven-backup.log" "A /opt/haven/etc/new-file"
+  assert_contains "$HAVEN_LOG_DIR/haven-backup.log" "Repository: ssh://u1@box.your-storagebox.de/./hearth"
+  assert_contains "$T/out1" "Number of files: 212"
+  assert_not_contains "$T/out1" "A /opt/haven/etc/new-file"
+  assert_not_contains "$T/out1" "your-storagebox.de"
   assert_contains "$HAVEN_LOG_DIR/haven-backup.log" "starting archive hearth-2026-12-26T01:00"
   # The report first, then the run.
   assert_contains "$T/out1" "[summary] last run: hearth-2026-12-28T01:00 (started 2026-12-28T01:00:02Z), completed successfully"

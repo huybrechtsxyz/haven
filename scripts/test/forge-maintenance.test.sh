@@ -23,6 +23,7 @@ export BORG_REPO="u1@box:./forge"
 echo "[2026-12-28T20:00:00Z] haven-backup-forge — starting archive forge-2026-12-28T20:00"
 echo "WARNING: failed to tar media/jellyfin-config (/x, tar exit 2)" >&2
 echo "A /opt/haven/var/backup/forge/pvc/system_gatus.tar"
+echo 'Creating archive at "u1@box.your-storagebox.de:./forge::forge-2026-12-28T20:00"'
 echo "[2026-12-28T20:03:00Z] haven-backup-forge — completed successfully"
 SCRIPT
   chmod +x "$h/scripts/backup.sh"
@@ -69,6 +70,10 @@ test_forge_backup_runs_the_installed_script() {
   forge_maint_run backup > "$T/out1" 2>&1
   assert_contains "$HAVEN_LOG_DIR/haven-backup-forge.log" "starting archive forge-2026-12-28T20:00"
   assert_contains "$HAVEN_LOG_DIR/haven-backup-forge.log" "WARNING: failed to tar media/jellyfin-config"
+  assert_contains "$HAVEN_LOG_DIR/haven-backup-forge.log" "A /opt/haven/var/backup/forge/pvc/system_gatus.tar"
+  assert_contains "$T/out1" "WARNING: failed to tar media/jellyfin-config"
+  assert_not_contains "$T/out1" "A /opt/haven/var/backup/forge/pvc/system_gatus.tar"
+  assert_not_contains "$T/out1" "your-storagebox.de"
   assert_contains "$T/out1" "[summary] last run: forge-2026-12-28T09:28 (started 2026-12-28T09:28:02Z), completed successfully"
   assert_contains "$T/out1" "[summary] last run: forge-2026-12-28T20:00 (started 2026-12-28T20:00:00Z), completed successfully, 1 WARNING lines: see the log"
   assert_missing "$T/log/haven-backup.log"
