@@ -14,8 +14,23 @@
 #                                               $FAKE_PSQL_IN, prints
 #                                               $FAKE_PSQL_OUT
 #   anything else (scale, pg_isready)           succeeds without output
+# Before all of that, $FAKE_KUBE_ANSWERS (a file, when set) can answer any
+# call: one line per answer, PATTERN<TAB>OUTPUT[<TAB>EXIT CODE]. PATTERN is
+# a glob matched against " ARGS " (so "* get clusterissuers *"); the first
+# match wins; OUTPUT goes through printf %b (\n for a new line); OUTPUT "-"
+# prints nothing (tabs are whitespace to read: an empty field would vanish).
 set -euo pipefail
 echo "kubectl $*" >> "$TEST_LOG"
+if [[ -n "${FAKE_KUBE_ANSWERS:-}" && -f "$FAKE_KUBE_ANSWERS" ]]; then
+  while IFS=$'\t' read -r pattern answer code; do
+    [[ -n "$pattern" ]] || continue
+    # shellcheck disable=SC2053 # the pattern is a glob
+    if [[ " $* " == $pattern ]]; then
+      [[ "$answer" == "-" ]] || printf '%b\n' "$answer"
+      exit "${code:-0}"
+    fi
+  done < "$FAKE_KUBE_ANSWERS"
+fi
 case "$1" in
   logs) echo "PostgreSQL init process complete; ready for start up."; exit 0 ;;
   exec)
