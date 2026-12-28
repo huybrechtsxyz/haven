@@ -22,7 +22,7 @@ The number says what a workflow touches: `1x` infrastructure, `2x` Hearth, `3x` 
 | 23 | `deploy-hearth-deploy.yml` | `dry_run`, `full_restart`, `backup_before_deploy` | Deploys the Compose stack: Caddy, Authentik, Vaultwarden, Portainer | — | — |
 | 24 | `hearth-restore.yml` | `list-archives`; `restore-database`, `restore-volume`, `restore-all`, `restore-rollback`, `restore-cleanup` (confirm = the action name); `target`, `archive` (empty = latest) | One script per action in [`scripts/hearth/restore/`](../../scripts/hearth/restore/): a database (`authentik` dump into an empty Postgres, `vaultwarden` copy) or a folder (`etc`, `authentik-media`, `vaultwarden-data`, `ksuite`) with only its services stopped, or everything; the replaced data is kept under `/opt/haven/var/restore/<time>/before` for `restore-rollback` until `restore-cleanup` | `hearth` | 60 min |
 | 25 | `hearth-maintenance.yml` | `check`, `upgrade`, `upgrade-reboot`, `backup-log`, `backup` | OS updates and reboot (Ansible playbook); what starts the nightly backup, its last runs and the last 20 archives, and a backup now ([`scripts/hearth/maintenance/`](../../scripts/hearth/maintenance/)) | `hearth` | 60 min |
-| 26 | `hearth-operations.yml` | `postgres-reindex`, `authentik-version-history`, `authentik-version-history-fix` (confirm `FIX`) | Authentik database fixes and checks | `hearth` | 30 min |
+| 26 | `hearth-operations.yml` | `postgres-reindex`, `authentik-version-history` | Authentik's database: rebuild its indexes, read its version history ([`scripts/hearth/operations/`](../../scripts/hearth/operations/)) | `hearth` | 60 min |
 
 ## Forge (k3s)
 
@@ -53,6 +53,5 @@ The number says what a workflow touches: `1x` infrastructure, `2x` Hearth, `3x` 
 Tracked in `_update.md` (Phase 7):
 
 - Locks: `21`–`23` and `31`–`33` have none; `36` has no limit.
-- One confirm rule: the confirm words differ (`RESTORE`, `FIX`, `UNINSTALL`, `RECREATE`, `DELETE`).
-- Shared steps: the branch guard and the SSH key write/remove are still repeated in every server workflow but `24`, `25`, `34` and `35`.
-- `authentik-version-history-fix` in `26` was a one-off and can go.
+- One confirm rule: the confirm words in `36` differ (`UNINSTALL`, `RECREATE`, `DELETE`).
+- Shared steps: the branch guard and the SSH key write/remove are still repeated in every server workflow but `24`, `25`, `26`, `34` and `35`.

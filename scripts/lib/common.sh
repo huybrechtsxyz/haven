@@ -419,3 +419,44 @@ backup_run() {
   backup_last_result
   [[ $rc -eq 0 ]] || die "$BACKUP_SCRIPT failed (exit $rc)"
 }
+
+# ---------------------------------------------------------------------------
+# PostgreSQL (x6 postgres-reindex)
+# ---------------------------------------------------------------------------
+
+# postgres_reindex LABEL USER EXEC...: rebuilds every index of the Postgres
+# that EXEC reaches ("docker exec CONTAINER" on Hearth, "kubectl exec -n NS
+# deploy/D --" on Forge) with reindexdb --all --concurrently, so the apps
+# keep running; then checks every database for invalid indexes (a concurrent
+# rebuild that fails leaves an invalid *_ccnew index) and returns 1 when one
+# is left or reindexdb fails. Every step checks its own exit code: a caller's
+# "postgres_reindex ... || die" turns set -e off in here. System catalogs
+# cannot be rebuilt concurrently: reindexdb skips them with a warning, which
+# is expected.
+postgres_reindex() {
+  local label="$1" user="$2" version dbs db bad count=0 rc=0
+  shift 2
+  version="$("$@" psql -U "$user" -d postgres -Atc 'SHOW server_version')" ||
+    { echo "::error::$label: cannot reach PostgreSQL"; summary "$label: cannot reach PostgreSQL"; return 1; }
+  section "$label: PostgreSQL $version"
+  log "$label: reindexing every database"
+  if ! "$@" reindexdb -U "$user" --all --concurrently; then
+    echo "::error::$label: reindexdb failed"
+    summary "$label: reindexdb failed"
+    rc=1
+  fi
+  dbs="$("$@" psql -U "$user" -d postgres -Atc 'SELECT datname FROM pg_database WHERE datallowconn')" ||
+    { echo "::error::$label: cannot list the databases"; return 1; }
+  for db in $dbs; do
+    count=$((count + 1))
+    bad="$("$@" psql -U "$user" -d "$db" -Atc 'SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid' | tr '\n' ' ' | sed 's/ $//')" ||
+      bad="(the check failed)"
+    if [[ -n "$bad" ]]; then
+      echo "::error::$label database $db has invalid indexes: $bad"
+      summary "$label: database $db has invalid indexes: $bad"
+      rc=1
+    fi
+  done
+  [[ $rc -ne 0 ]] || summary "$label: PostgreSQL $version, $count databases reindexed, no invalid indexes"
+  return "$rc"
+}
