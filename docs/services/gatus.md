@@ -43,7 +43,7 @@ Gatus runs on **Forge** (Hetzner CPX41, k3s) in the `system` Kubernetes namespac
 
 Gatus has **native OIDC support** — no plugin or forward-auth proxy needed.
 
-The Authentik side is **already automated** — `deploy/ansible-hearth/templates/authentik-blueprint.yaml.j2` creates the OAuth2 Provider + Application for Gatus (client ID `gatus`, `members` group policy) every time `deploy-hearth-config.yml` runs, using the `GATUS_SSO_CLIENT_SECRET` Infisical secret.
+The Authentik side is **already automated** — `deploy/ansible-hearth/templates/authentik-blueprint.yaml.j2` creates the OAuth2 Provider + Application for Gatus (client ID `gatus`, `members` group policy) every time `hearth-config.yml` runs, using the `GATUS_SSO_CLIENT_SECRET` Infisical secret.
 
 The Gatus side is **fully automated**, with two substitution passes. In `config/forge/modules/gatus.yaml`, the chart's `env:` block maps `GATUS_OIDC_CLIENT_SECRET: "${secret:GATUS_SSO_CLIENT_SECRET}"`, which strata resolves at deploy time into a real pod env var. The Gatus config then reads that env var with Gatus's own `${...}` substitution at startup — written as `$${...}` in the module, strata's escape for a literal `${...}`:
 

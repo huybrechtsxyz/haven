@@ -18,7 +18,7 @@ This document covers:
 Authentik setup is two-phase:
 
 1. **Deploy** — `deploy-hearth-deploy.yml` brings up the Authentik containers via Docker Compose on the Hearth VM.
-2. **Configure** — `deploy-hearth-config.yml` renders `deploy/ansible-hearth/templates/authentik-blueprint.yaml.j2` with secrets from Infisical (via strata) and copies the rendered file to `/opt/haven/etc/authentik/blueprints/haven-apps.yaml` on the server.
+2. **Configure** — `hearth-config.yml` renders `deploy/ansible-hearth/templates/authentik-blueprint.yaml.j2` with secrets from Infisical (via strata) and copies the rendered file to `/opt/haven/etc/authentik/blueprints/haven-apps.yaml` on the server.
 
 The Authentik worker auto-applies blueprints from `/blueprints/custom/` on startup. Re-running the config pipeline updates existing resources in place — it is idempotent.
 
@@ -190,7 +190,7 @@ In `deploy/ansible-hearth/vars/main.yml`, expose the secret as a template variab
 myapp_sso_client_secret: "{{ lookup('env', 'MYAPP_SSO_CLIENT_SECRET') }}"
 ```
 
-The `deploy-hearth-config.yml` workflow passes secrets from Infisical as environment variables; `lookup('env', ...)` picks them up.
+The `hearth-config.yml` workflow passes secrets from Infisical as environment variables; `lookup('env', ...)` picks them up.
 
 ### Step 4 — Configure the app side
 

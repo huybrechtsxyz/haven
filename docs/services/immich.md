@@ -43,7 +43,7 @@ Three Helm modules make up the `immich` namespace, in dependency order:
 
 Immich has **native OIDC support** — unlike Jellyfin (needs a third-party plugin), no plugin/extension is needed on the Immich side.
 
-The Authentik side is **already automated** — `deploy/ansible-hearth/templates/authentik-blueprint.yaml.j2` creates the OAuth2 Provider + Application for Immich (client ID `immich`, `members` group policy) every time `deploy-hearth-config.yml` runs, using the `IMMICH_SSO_CLIENT_SECRET` Infisical secret. Redirect URIs registered: `https://photos.huybrechts.xyz/auth/login`, `https://photos.huybrechts.xyz/user-settings`, and `app.immich:///oauth-callback` (mobile app).
+The Authentik side is **already automated** — `deploy/ansible-hearth/templates/authentik-blueprint.yaml.j2` creates the OAuth2 Provider + Application for Immich (client ID `immich`, `members` group policy) every time `hearth-config.yml` runs, using the `IMMICH_SSO_CLIENT_SECRET` Infisical secret. Redirect URIs registered: `https://photos.huybrechts.xyz/auth/login`, `https://photos.huybrechts.xyz/user-settings`, and `app.immich:///oauth-callback` (mobile app).
 
 The Immich side is a **one-time manual step** (Immich stores OAuth config in its own database, not env vars/Helm values) — Administration → Settings → OAuth, with:
 

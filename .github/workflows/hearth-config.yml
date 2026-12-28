@@ -1,10 +1,16 @@
 # ==============================================================================
 # Workflow: Hearth — Config (idempotent configuration enforcement)
 # ==============================================================================
-# Runs on every routine deploy (paired with deploy-hearth-deploy.yml): stops
-# competing web servers, applies security updates, enforces SSH hardening,
-# deploys the BorgBackup script + cron, and (re-)applies the Authentik SSO
-# blueprint. Safe to re-run — corrects drift without touching containers.
+# Runs deploy/ansible-hearth/hearth-config.yml against Hearth, on every
+# routine deploy (before deploy-hearth-deploy.yml): stops competing web
+# servers, applies security updates, enforces SSH hardening, deploys the
+# BorgBackup script + cron, and (re-)applies the Authentik SSO blueprint.
+# Safe to re-run — corrects drift without touching containers.
+#
+# dry_run runs the playbook with --check --diff: it lists what would change
+# and changes nothing. The diffs of the templates that hold secrets or the
+# Storage Box address (backup.sh, the blueprint, the passphrase) are not
+# shown: this repository's Actions logs are public.
 #
 # Prerequisites: deploy-hearth-init.yml must have run at least once.
 # ==============================================================================
@@ -19,7 +25,7 @@ on:
         type: string
         required: true
       dry_run:
-        description: "Dry run (skip playbook execution)"
+        description: "Dry run: run the playbook with --check --diff (show what would change, change nothing)"
         type: boolean
         default: false
       configure_borg:
@@ -38,6 +44,11 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  # One run at a time on Hearth (config, restore, maintenance, operations).
+  group: hearth
+  cancel-in-progress: false
+
 env:
   STRATA_OUTPUT: json
   DEPLOYMENT: haven_deploy_prd
@@ -48,6 +59,7 @@ jobs:
     name: Config Hearth
     runs-on: ubuntu-latest
     environment: production
+    timeout-minutes: 60
 
     steps:
       # ------------------------------------------------------------------
@@ -56,27 +68,24 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
 
-      # ------------------------------------------------------------------
-      # Safety: block main branch deployments
-      # ------------------------------------------------------------------
-      - name: Block deployment from main branch
-        run: |
-          if [ "${{ github.ref_name }}" = "main" ]; then
-            echo "::error::Deployment from 'main' is blocked. Use a feature branch."
-            exit 1
-          fi
-          if [ "${{ inputs.branch }}" = "main" ]; then
-            echo "::error::Branch input cannot be 'main'. Use a feature branch."
-            exit 1
-          fi
-          if [ "${{ inputs.branch }}" != "${{ github.ref_name }}" ]; then
-            echo "::error::Branch input '${{ inputs.branch }}' does not match the running branch '${{ github.ref_name }}'. Re-run from the correct branch."
-            exit 1
-          fi
+      - name: Check the branch
+        uses: ./.github/actions/branch-guard
+        with:
+          branch: ${{ inputs.branch }}
 
       # ------------------------------------------------------------------
-      # Network setup — get IP, open SSH on Hearth firewall
+      # Tools, and SSH on the Hearth firewall (with the deploy key)
       # ------------------------------------------------------------------
+      - name: Setup tools (VERSIONS.env)
+        uses: ./.github/actions/setup-tools
+        with:
+          ansible: "true"
+
+      - name: Install Ansible collections
+        uses: ./.github/actions/ansible-collections
+        with:
+          working-directory: deploy/ansible-hearth
+
       - name: Open temporary SSH access
         id: ssh
         uses: ./.github/actions/hetzner-ssh-open
@@ -84,35 +93,12 @@ jobs:
           hetzner_api_token: ${{ secrets.HETZNER_API_TOKEN }}
           server_name: haven-platform-hearth
           firewall_name: haven-platform-fw-hearth
-          dry_run: ${{ inputs.dry_run }}
-
-      # ------------------------------------------------------------------
-      # Ansible setup
-      # ------------------------------------------------------------------
-      - name: Setup tools (VERSIONS.env)
-        if: ${{ inputs.dry_run != true }}
-        uses: ./.github/actions/setup-tools
-        with:
-          ansible: "true"
-
-      - name: Write deploy SSH private key
-        if: ${{ inputs.dry_run != true }}
-        run: |
-          mkdir -p ~/.ssh
-          echo "${{ secrets.HETZNER_PRIVATE_KEY }}" > ~/.ssh/haven_ed25519
-          chmod 600 ~/.ssh/haven_ed25519
-
-      - name: Install Ansible collections
-        if: ${{ inputs.dry_run != true }}
-        uses: ./.github/actions/ansible-collections
-        with:
-          working-directory: deploy/ansible-hearth
+          ssh_private_key: ${{ secrets.HETZNER_PRIVATE_KEY }}
 
       # ------------------------------------------------------------------
       # Config (idempotent configuration enforcement)
       # ------------------------------------------------------------------
       - name: Write Ansible vars file for config secrets
-        if: ${{ inputs.dry_run != true }}
         env:
           INFISICAL_CLIENT_ID: ${{ secrets.INFISICAL_CLIENT_ID }}
           INFISICAL_CLIENT_SECRET: ${{ secrets.INFISICAL_CLIENT_SECRET }}
@@ -151,7 +137,7 @@ jobs:
           # KSUITE_CHILD1=$(echo "$VALUES" | jq -r '.data.results.KSUITE_BACKUP_CHILD1 // empty')
           # KSUITE_CHILD2=$(echo "$VALUES" | jq -r '.data.results.KSUITE_BACKUP_CHILD2 // empty')
           # KSUITE_CHILD3=$(echo "$VALUES" | jq -r '.data.results.KSUITE_BACKUP_CHILD3 // empty')
-          cat > /tmp/config_vars.yml << VARSEOF
+          (umask 077 && cat > "$RUNNER_TEMP/config_vars.yml") << VARSEOF
           borg_passphrase: "$BORG_PASSPHRASE"
           storagebox_host: "${{ vars.STORAGEBOX_BACKUP_HOST }}"
           storagebox_subaccount: "${{ vars.STORAGEBOX_BACKUP_HEARTH_SUB }}"
@@ -191,22 +177,31 @@ jobs:
           #     password: "$KSUITE_CHILD3"
           VARSEOF
 
-      - name: Run hearth-config playbook
-        if: ${{ inputs.dry_run != true }}
+      - name: Run hearth-config playbook${{ inputs.dry_run && ' (--check --diff)' || '' }}
         working-directory: deploy/ansible-hearth
         # configure_ksuite_backup no longer passed as an -e flag (input
         # commented out above) — hearth-config.yml's tasks default this to
         # false anyway, so the kSuite backup feature stays fully disabled.
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          CONFIGURE_BORG: ${{ inputs.configure_borg }}
+          SERVER_IP: ${{ steps.ssh.outputs.server_ip }}
+          SSH_KEY: ${{ steps.ssh.outputs.ssh_key }}
         run: |
+          CHECK=()
+          if [ "$DRY_RUN" = "true" ]; then
+            CHECK=(--check --diff)
+          fi
           ansible-playbook hearth-config.yml \
-            -i "${{ steps.ssh.outputs.server_ip }}," \
-            --private-key ~/.ssh/haven_ed25519 \
-            -e configure_borg=${{ inputs.configure_borg }} \
-            -e @/tmp/config_vars.yml
+            -i "$SERVER_IP," \
+            --private-key "$SSH_KEY" \
+            "${CHECK[@]}" \
+            -e configure_borg="$CONFIGURE_BORG" \
+            -e @"$RUNNER_TEMP/config_vars.yml"
 
       - name: Clean up config vars file
-        if: ${{ always() && inputs.dry_run != true }}
-        run: rm -f /tmp/config_vars.yml
+        if: ${{ always() }}
+        run: rm -f "$RUNNER_TEMP/config_vars.yml"
 
       # ------------------------------------------------------------------
       # Cleanup — always remove temporary SSH rule
@@ -217,4 +212,3 @@ jobs:
         with:
           hetzner_api_token: ${{ secrets.HETZNER_API_TOKEN }}
           firewall_id: ${{ steps.ssh.outputs.firewall_id }}
-          dry_run: ${{ inputs.dry_run }}

@@ -63,7 +63,7 @@ Same pattern as `nextcloud-secrets` in this repo: a small local chart (`services
 
 Homarr is built on Auth.js/NextAuth and has **native OIDC support** — no plugin or forward-auth proxy needed.
 
-The Authentik side is **already automated** — `deploy/ansible-hearth/templates/authentik-blueprint.yaml.j2` creates the OAuth2 Provider + Application for Homarr (client ID `homarr`, `members` group policy, `mapping-group-membership` scope mapping for the `groups` claim) every time `deploy-hearth-config.yml` runs, using the `HOMARR_SSO_CLIENT_SECRET` Infisical secret.
+The Authentik side is **already automated** — `deploy/ansible-hearth/templates/authentik-blueprint.yaml.j2` creates the OAuth2 Provider + Application for Homarr (client ID `homarr`, `members` group policy, `mapping-group-membership` scope mapping for the `groups` claim) every time `hearth-config.yml` runs, using the `HOMARR_SSO_CLIENT_SECRET` Infisical secret.
 
 ```yaml
 AUTH_PROVIDERS: "oidc"   # OIDC-only login; local credentials disabled

@@ -8,8 +8,14 @@
 #   hearth-init.yml must have been run once before this playbook.
 #
 # SSH CONNECTIVITY NOTE:
-#   The deploy-hearth-config.yml workflow handles firewall access automatically when
-#   run_config=true. See hearth-init.yml for manual access instructions.
+#   The workflow ".github/workflows/hearth-config.yml" (22) opens the firewall
+#   for its own run. See hearth-init.yml for manual access instructions.
+#
+# CHECK MODE:
+#   The workflow's dry_run runs this playbook with --check --diff. Tasks
+#   whose diff would show a secret or the Storage Box address set
+#   diff: false or no_log: true (the Actions logs are public). The read-only
+#   "Validate:" shell tasks set check_mode: false so they still report.
 #
 # Install collections first (once):
 #   ansible-galaxy collection install -r requirements.yml -p ./collections
@@ -287,6 +293,7 @@
         group: "{{ haven_group }}"
         mode: "0750"
       when: configure_borg | bool
+      diff: false # holds the healthcheck URL and the Storage Box address
 
     - name: Write BorgBackup passphrase to protected file
       ansible.builtin.copy:
@@ -351,7 +358,7 @@
     # =========================================================================
     # DISABLED FOR NOW (2026-09-06) — commented out the whole task block below
     # alongside the workflow_dispatch input + secret-fetch/heredoc wiring in
-    # deploy-hearth-config.yml and the 6 secret declarations in
+    # .github/workflows/hearth-config.yml and the 6 secret declarations in
     # config/environment.yaml. Un-comment all together when ready to actually
     # provision this feature. (The `configure_ksuite_backup | default(false)`
     # guards below would have kept this off by default anyway, but commenting
@@ -571,12 +578,15 @@
         label: "{{ item.item }}"
       when: configure_borg | bool
 
+    # root's crontab: the job moved there (see "Remove the old BorgBackup
+    # cron job" above).
     - name: "Validate: BorgBackup cron job"
       ansible.builtin.shell:
-        cmd: crontab -u {{ haven_user }} -l 2>&1 | grep -i borg || echo "NO BORG CRON FOUND"
+        cmd: crontab -u root -l 2>&1 | grep -i haven-borg-backup -A1 || echo "NO BORG CRON FOUND"
       register: borg_cron
       changed_when: false
       failed_when: false
+      check_mode: false
       when: configure_borg | bool
 
     - name: "Validate: Show BorgBackup cron"
@@ -592,6 +602,7 @@
       register: image_prune_cron
       changed_when: false
       failed_when: false
+      check_mode: false
 
     - name: "Validate: Show Docker image prune cron"
       ansible.builtin.debug:
@@ -617,6 +628,7 @@
       register: system_services
       changed_when: false
       failed_when: false
+      check_mode: false
 
     - name: "Validate: Show system services"
       ansible.builtin.debug:

@@ -105,7 +105,8 @@ spec:
     # kSuite backup (mbsync + vdirsyncer) disabled for now — commented out
     # rather than deployed with placeholder/nonexistent Infisical secrets.
     # Un-comment these 6 entries + the matching blocks in
-    # deploy-hearth-config.yml / hearth-config.yml together when ready to
+    # .github/workflows/hearth-config.yml and the playbook
+    # deploy/ansible-hearth/hearth-config.yml together when ready to
     # actually provision this feature.
     # - key: HEALTHCHECK_PING_KSUITE
     #   store: infisical

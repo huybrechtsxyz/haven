@@ -69,7 +69,7 @@ Optionally set `configure_borg: true` on this run to also initialise the BorgBac
 
 ---
 
-## Hearth Config (`deploy-hearth-config.yml`)
+## Hearth Config (`hearth-config.yml`)
 
 Idempotent configuration enforcement: security updates, SSH hardening, deploys the BorgBackup backup script + daily cron + passphrase file, (re-)applies the Authentik SSO blueprint, and runs post-config diagnostics. Run this on every routine deploy, immediately before `deploy-hearth-deploy.yml`.
 
@@ -78,14 +78,14 @@ The Storage Box SSH key itself is uploaded once by `deploy-hearth-init.yml` (see
 | Input            | Value         | Notes                                                                                                                                                                                        |
 | ---------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `branch`         | *your branch* | Must match the branch the workflow is running on                                                                                                                                             |
-| `dry_run`        | `false`       | `true` skips playbook execution entirely (preview)                                                                                                                                           |
+| `dry_run`        | `false`       | `true` runs the playbook with `--check --diff`: shows what would change, changes nothing (the diffs of `backup.sh`, the blueprint and the passphrase are hidden)                              |
 | `configure_borg` | `true`        | Deploys/refreshes the BorgBackup script, cron, and passphrase file — leave `true` once Borg has been initialised via `deploy-hearth-init.yml`, only set `false` before that's ever been done |
 
 ---
 
 ## Hearth Deploy (`deploy-hearth-deploy.yml`)
 
-Deploys the Docker Compose stack (Caddy, Authentik, Vaultwarden, Portainer). Run after `deploy-hearth-config.yml` on every routine deploy.
+Deploys the Docker Compose stack (Caddy, Authentik, Vaultwarden, Portainer). Run after `hearth-config.yml` on every routine deploy.
 
 GitHub Actions → Select `Hearth - Deploy` → Run workflow from your feature branch.
 
@@ -96,9 +96,9 @@ GitHub Actions → Select `Hearth - Deploy` → Run workflow from your feature b
 | `full_restart`         | `false`       | Stops **all** containers before deploying — use only when containers have stale state      |
 | `backup_before_deploy` | `false`       | Runs a BorgBackup snapshot before deploying (requires `configure_borg: true` already done) |
 
-All secrets referenced by `deploy-hearth-deploy.yml` are declared in [setup.md](./setup.md) — `AUTHENTIK_SECRET_KEY`, `AUTHENTIK_POSTGRESQL__PASSWORD`, `VAULTWARDEN_ADMIN_ARGON` (the precomputed Argon2 hash, Vaultwarden's `ADMIN_TOKEN`), `VAULTWARDEN_SSO_CLIENT_SECRET` and the `INFOMANIAK_EMAIL__*` SMTP values, plus the per-node Storage Box (`STORAGEBOX_BACKUP_HEARTH_PASSWORD`) and BorgBackup (`BORG_PASSPHRASE_HEARTH`) values used by `deploy-hearth-init.yml`/`deploy-hearth-config.yml`. All three workflows resolve their secrets from Infisical Cloud at runtime via `strata values get` (machine identity auth) — none are read from raw GitHub Secrets. `deploy-hearth-deploy.yml` takes its list from the `${secret:KEY}` tokens in the built `docker-compose.yml`, so a secret added to a Hearth module needs no workflow change. Portainer has no SSO secret by design — see **Design decision** above.
+All secrets referenced by `deploy-hearth-deploy.yml` are declared in [setup.md](./setup.md) — `AUTHENTIK_SECRET_KEY`, `AUTHENTIK_POSTGRESQL__PASSWORD`, `VAULTWARDEN_ADMIN_ARGON` (the precomputed Argon2 hash, Vaultwarden's `ADMIN_TOKEN`), `VAULTWARDEN_SSO_CLIENT_SECRET` and the `INFOMANIAK_EMAIL__*` SMTP values, plus the per-node Storage Box (`STORAGEBOX_BACKUP_HEARTH_PASSWORD`) and BorgBackup (`BORG_PASSPHRASE_HEARTH`) values used by `deploy-hearth-init.yml`/`hearth-config.yml`. All three workflows resolve their secrets from Infisical Cloud at runtime via `strata values get` (machine identity auth) — none are read from raw GitHub Secrets. `deploy-hearth-deploy.yml` takes its list from the `${secret:KEY}` tokens in the built `docker-compose.yml`, so a secret added to a Hearth module needs no workflow change. Portainer has no SSO secret by design — see **Design decision** above.
 
-**Routine deployments** (after `deploy-hearth-init.yml` has succeeded once): run `deploy-hearth-config.yml` then `deploy-hearth-deploy.yml`, in that order, every time. Optionally set `backup_before_deploy: true` on the deploy run to snapshot before applying changes.
+**Routine deployments** (after `deploy-hearth-init.yml` has succeeded once): run `hearth-config.yml` then `deploy-hearth-deploy.yml`, in that order, every time. Optionally set `backup_before_deploy: true` on the deploy run to snapshot before applying changes.
 
 **Verify the running containers** — via `docker ps` on the server, or through Portainer:
 
