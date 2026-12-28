@@ -1147,10 +1147,20 @@ workflows) are updated in the same step.
        shellcheck pass in ci-build ("Server script tests"). Still open
        until step 1: secrets in the step's `env:` reaching the
        run-remote action.
-1. [ ] **`24` → `hearth-restore.yml`**: the six restore actions on
+1. [x] **`24` → `hearth-restore.yml`**: the six restore actions on
        `scripts/hearth/restore/*` (F6, rollback, cleanup). Check:
        `list-archives`; after a `25` `backup`: `restore-database
        vaultwarden`, `restore-rollback`, `restore-cleanup`.
+       Done 2026-12-28 (#58): `list-archives` (17 archives; the
+       secrets in the step's `env:` reach run-remote, so step 0's open
+       point is closed), `restore-database vaultwarden` from the
+       02:00 dump (only Vaultwarden stopped, 3 users, 354 items),
+       `restore-rollback`, `restore-cleanup`. The `25` `backup` was
+       skipped: the 02:00 archive already held the dumps. The branch
+       guard refused a run started from `main` before SSH opened.
+       Follow-up: `restore-rollback` stops the whole stack; it should
+       stop only the services of the paths it puts back (next Hearth
+       step, or with step 2's shared rollback).
 2. [ ] **`34` → `forge-restore.yml`**: the same six on
        `scripts/forge/restore/*`; `firefly` added; databases loaded into
        an empty Postgres, volumes swapped instead of untarred over (F4,
