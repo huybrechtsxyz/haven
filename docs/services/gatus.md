@@ -80,7 +80,7 @@ alerting:
     to: "admin@huybrechts.xyz"
 ```
 
-No manual step required — this takes effect on the next `deploy-forge-deploy.yml` run. To change the recipient, edit the `to:` value in `config/forge/modules/gatus.yaml`.
+No manual step required — this takes effect on the next `forge-deploy.yml` run. To change the recipient, edit the `to:` value in `config/forge/modules/gatus.yaml`.
 
 ---
 

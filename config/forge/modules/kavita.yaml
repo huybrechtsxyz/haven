@@ -52,5 +52,5 @@ spec:
           secretName: books-tls
 
   # SSO: Kavita's native OIDC settings are patched into appsettings.json by
-  # deploy-forge-deploy.yml after every Helm deploy (not part of this Helm
+  # forge-deploy.yml after every Helm deploy (not part of this Helm
   # values block) — see docs/services/kavita.md's SSO section.

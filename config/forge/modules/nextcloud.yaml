@@ -141,7 +141,7 @@ spec:
       # Nextcloud's first install already happened in production, so
       # this hook alone won't create them retroactively — see the
       # idempotent "Configure Nextcloud External Storage shortcuts" step in
-      # .github/workflows/deploy-forge-deploy.yml, which does (and will keep
+      # .github/workflows/forge-deploy.yml, which does (and will keep
       # applying it on every future fresh install too, redundantly but
       # harmlessly, since it checks-before-creating).
       # =========================================================================

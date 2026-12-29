@@ -1,7 +1,7 @@
 # ==============================================================================
 # Workflow: Forge — Config (idempotent configuration enforcement)
 # ==============================================================================
-# Runs on every routine deploy (paired with deploy-forge-deploy.yml) through
+# Runs on every routine deploy (paired with forge-deploy.yml) through
 # deploy/ansible-forge/forge-config.yml. Safe to re-run — corrects drift
 # without touching k3s workloads:
 #

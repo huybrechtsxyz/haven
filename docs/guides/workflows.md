@@ -30,7 +30,7 @@ The number says what a workflow touches: `1x` infrastructure, `2x` Hearth, `3x` 
 |---|---|---|---|---|---|
 | 31 | `deploy-forge-init.yml` | `dry_run`, `configure_borg`, `configure_smb`, `configure_portainer_agent` | One-time setup: k3s at the pinned release, user, Storage Box SMB mounts, SSH hardening, Borg key and repository | — | — |
 | 32 | `forge-config.yml` | `dry_run` (`--check --diff`), `configure_borg` (default true) | Repeatable configuration (Ansible playbook): updates, LAN routing to Hearth, mount checks and app folders, Borg script and cron, image-prune cron. `dry_run` shows what would change and changes nothing; diffs that hold secrets are hidden | `forge` | 60 min |
-| 33 | `deploy-forge-deploy.yml` | `dry_run` | strata Helm deploy of every Forge namespace over an SSH tunnel to the k3s API; switches single-pod apps to Recreate first | — | — |
+| 33 | `forge-deploy.yml` | `dry_run` (validate and build only, no SSH) | strata Helm deploy of every Forge namespace over an SSH tunnel to the k3s API; switches single-pod apps to Recreate first | `forge` | 120 min (each `helm upgrade` may take 30, so a migration is never cut off) |
 | 34 | `forge-restore.yml` | `list-archives`; `restore-database`, `restore-volume`, `restore-all`, `restore-rollback`, `restore-cleanup` (confirm = the action name); `target`, `archive` (empty = latest) | One script per action in [`scripts/forge/restore/`](../../scripts/forge/restore/): a database (`immich`, `nextcloud`, `firefly`: the dump into an empty Postgres, its apps scaled down) or a volume (`<namespace>/<pvc>`: the archive's folder in place of the live one, its workloads scaled down), or everything; the replaced data is kept under `/opt/haven/var/restore/<time>/before` for `restore-rollback` until `restore-cleanup` | `forge` | 60 min |
 | 35 | `forge-maintenance.yml` | `check`, `upgrade`, `upgrade-reboot`, `k3s-upgrade`, `backup-log`, `backup` | OS updates and reboot, k3s upgrade (Ansible playbook); what starts the nightly backup, its last runs (with their WARNING lines) and the last 20 archives, and a backup now ([`scripts/forge/maintenance/`](../../scripts/forge/maintenance/)) | `forge` | 60 min |
 | 36 | `forge-operations.yml` | `postgres-reindex`, `certificates`; `nextcloud-files-scan`, `nextcloud-files-cleanup`, `nextcloud-files-scan-and-cleanup`; `jellyfin-db-check`, `jellyfin-db-recreate`, `jellyfin-db-replaced-cleanup`; `immich-check`, `immich-restart`; `helm-uninstall` (`target` `<namespace>/<release>`). Destructive ones need confirm = the action name | App fixes and checks, one script per action in [`scripts/forge/operations/`](../../scripts/forge/operations/) (`helm-uninstall` runs on the runner over the k3s API tunnel) | `forge` | 60 min |
@@ -52,5 +52,5 @@ The number says what a workflow touches: `1x` infrastructure, `2x` Hearth, `3x` 
 
 Tracked in `_update.md` (Phase 7):
 
-- Locks and limits: `21`, `31` and `33` have no lock and no limit.
-- Shared steps: `21`, `31` and `33` still have their own branch check and SSH key steps; the others use `branch-guard` and `hetzner-ssh-open` / `-close`.
+- Locks and limits: `21` and `31` have no lock and no limit.
+- Shared steps: `21` and `31` still have their own branch check and SSH key steps; the others use `branch-guard` and `hetzner-ssh-open` / `-close`.
