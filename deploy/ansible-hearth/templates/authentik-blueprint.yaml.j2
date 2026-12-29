@@ -557,7 +557,7 @@ entries:
   # above. Kavita has NATIVE OIDC support (Kavita.Common.Configuration's
   # OpenIdConnectSettings — Authority/ClientId/Secret/CustomScopes), read
   # from config/appsettings.json on the pod's config PVC at process startup
-  # (no admin UI toggle, no plugin, no REST API). deploy-forge-deploy.yml
+  # (no admin UI toggle, no plugin, no REST API). forge-deploy.yml
   # writes that settings block after every Helm deploy and restarts the pod
   # if it changed, so — unlike Jellyfin (needs a UI-minted API key first) —
   # this is fully automated with zero manual steps once

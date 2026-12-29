@@ -9,7 +9,7 @@
 # haven-data Storage Box's SMB shares (media + docs libraries — subaccounts
 # don't support NFS), hardens SSH, and generates the BorgBackup SSH key pair.
 # Idempotent (safe to re-run) but normally only needed once per server — routine changes will go
-# through forge-config.yml / deploy-forge-deploy.yml.
+# through forge-config.yml / forge-deploy.yml.
 #
 # Prerequisites: deploy-infra.yml must have run at least once (VPS exists).
 # ==============================================================================

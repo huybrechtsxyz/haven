@@ -10,6 +10,9 @@
 # at least once (VPS exists and is initialised). Pair with
 # forge-config.yml for routine LAN-routing drift correction.
 #
+# dry_run validates and builds the deployment only: no SSH, nothing touched
+# on the server.
+#
 # Which Forge namespaces get deployed, and in which order, is the
 # `applications_forge` step's `namespaces` list in config/workspace.yaml.
 # ==============================================================================
@@ -31,6 +34,11 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  # One run at a time on Forge (config, deploy, restore, maintenance, operations).
+  group: forge
+  cancel-in-progress: false
+
 env:
   STRATA_OUTPUT: json
   STRATA_WORK_PATH: ${{ github.workspace }}
@@ -42,6 +50,11 @@ jobs:
     name: Deploy Forge
     runs-on: ubuntu-latest
     environment: production
+    # 120, not the usual 60: each helm upgrade may take up to 30 minutes
+    # (STRATA_TIMEOUT_APPLICATIONS_FORGE_APPLY below) so that a Postgres major
+    # upgrade or a long migration is never cut off halfway; a 60-minute job
+    # limit could kill the run during one.
+    timeout-minutes: 120
 
     steps:
       # ------------------------------------------------------------------
@@ -50,27 +63,26 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
 
-      # ------------------------------------------------------------------
-      # Safety: block main branch deployments
-      # ------------------------------------------------------------------
-      - name: Block deployment from main branch
-        run: |
-          if [ "${{ github.ref_name }}" = "main" ]; then
-            echo "::error::Deployment from 'main' is blocked. Use a feature branch."
-            exit 1
-          fi
-          if [ "${{ inputs.branch }}" = "main" ]; then
-            echo "::error::Branch input cannot be 'main'. Use a feature branch."
-            exit 1
-          fi
-          if [ "${{ inputs.branch }}" != "${{ github.ref_name }}" ]; then
-            echo "::error::Branch input '${{ inputs.branch }}' does not match the running branch '${{ github.ref_name }}'. Re-run from the correct branch."
-            exit 1
-          fi
+      - name: Check the branch
+        uses: ./.github/actions/branch-guard
+        with:
+          branch: ${{ inputs.branch }}
 
-      # ------------------------------------------------------------------
-      # Network setup — get IP, open SSH on Forge firewall
-      # ------------------------------------------------------------------
+      - name: Setup tools (VERSIONS.env)
+        uses: ./.github/actions/setup-tools
+        with:
+          helm: "true"
+
+      # Scoped to the deployment: only the documents it uses can fail the run
+      # (a stale pin in an unused version document is ci-build's job).
+      # Before SSH is opened: a broken document fails without touching the
+      # firewall.
+      - name: Validate deployment file
+        run: strata validate --deployment "$DEPLOYMENT" --strict
+
+      - name: Build platform artifacts
+        run: strata build run "$DEPLOYMENT"
+
       - name: Open temporary SSH access
         id: ssh
         uses: ./.github/actions/hetzner-ssh-open
@@ -78,22 +90,8 @@ jobs:
           hetzner_api_token: ${{ secrets.HETZNER_API_TOKEN }}
           server_name: haven-platform-forge
           firewall_name: haven-platform-fw-forge
+          ssh_private_key: ${{ secrets.HETZNER_PRIVATE_KEY }}
           dry_run: ${{ inputs.dry_run }}
-
-      # ------------------------------------------------------------------
-      # Strata + Helm setup
-      # ------------------------------------------------------------------
-      - name: Setup tools (VERSIONS.env)
-        uses: ./.github/actions/setup-tools
-        with:
-          helm: "true"
-
-      - name: Write deploy SSH private key
-        if: ${{ inputs.dry_run != true }}
-        run: |
-          mkdir -p ~/.ssh
-          echo "${{ secrets.HETZNER_PRIVATE_KEY }}" > ~/.ssh/haven_ed25519
-          chmod 600 ~/.ssh/haven_ed25519
 
       # ------------------------------------------------------------------
       # Deploy (k3s workloads — Helm charts, via strata's own deploy pipeline)
@@ -105,28 +103,28 @@ jobs:
       # (a fresh k3s install's default kubeconfig already points at
       # 'https://127.0.0.1:6443', so no rewriting is needed) and forward local
       # port 6443 to the same address on the far end of the SSH connection.
-      # Scoped to the deployment: only the documents it uses can fail the run
-      # (a stale pin in an unused version document is ci-build's job).
-      - name: Validate deployment file
-        run: strata validate --deployment "$DEPLOYMENT" --strict
-
-      - name: Build platform artifacts
-        run: strata build run "$DEPLOYMENT"
-
+      # The kubeconfig holds the cluster admin key: it stays in $RUNNER_TEMP
+      # and the clean-up step deletes it.
       - name: Fetch k3s kubeconfig
         if: ${{ inputs.dry_run != true }}
+        env:
+          SERVER_IP: ${{ steps.ssh.outputs.server_ip }}
+          SSH_KEY: ${{ steps.ssh.outputs.ssh_key }}
         run: |
-          scp -o StrictHostKeyChecking=no -i ~/.ssh/haven_ed25519 \
-            root@${{ steps.ssh.outputs.server_ip }}:/etc/rancher/k3s/k3s.yaml \
-            /tmp/forge-kubeconfig.yaml
-          chmod 600 /tmp/forge-kubeconfig.yaml
+          scp -o StrictHostKeyChecking=no -i "$SSH_KEY" \
+            "root@$SERVER_IP:/etc/rancher/k3s/k3s.yaml" \
+            "$RUNNER_TEMP/forge-kubeconfig.yaml"
+          chmod 600 "$RUNNER_TEMP/forge-kubeconfig.yaml"
 
       - name: Open SSH tunnel to k3s API
         if: ${{ inputs.dry_run != true }}
+        env:
+          SERVER_IP: ${{ steps.ssh.outputs.server_ip }}
+          SSH_KEY: ${{ steps.ssh.outputs.ssh_key }}
         run: |
           ssh -f -N -L 6443:127.0.0.1:6443 \
             -o StrictHostKeyChecking=no -o ExitOnForwardFailure=yes \
-            -i ~/.ssh/haven_ed25519 root@${{ steps.ssh.outputs.server_ip }}
+            -i "$SSH_KEY" "root@$SERVER_IP"
 
       # =========================================================================
       # Pre-flight — verify the k3s API is actually ready before touching Helm.
@@ -141,7 +139,7 @@ jobs:
       - name: Verify Forge Kubernetes API
         if: ${{ inputs.dry_run != true }}
         env:
-          KUBECONFIG: /tmp/forge-kubeconfig.yaml
+          KUBECONFIG: ${{ runner.temp }}/forge-kubeconfig.yaml
         run: |
           set -euo pipefail
           for attempt in $(seq 1 12); do
@@ -179,7 +177,7 @@ jobs:
       - name: Clear any stuck Helm releases (pending-*)
         if: ${{ inputs.dry_run != true }}
         env:
-          KUBECONFIG: /tmp/forge-kubeconfig.yaml
+          KUBECONFIG: ${{ runner.temp }}/forge-kubeconfig.yaml
         run: |
           set -euo pipefail
           helm list --all-namespaces --pending -o json | jq -c '.[]' | while read -r release; do
@@ -212,7 +210,7 @@ jobs:
       - name: Switch single-pod Deployments to Recreate
         if: ${{ inputs.dry_run != true }}
         env:
-          KUBECONFIG: /tmp/forge-kubeconfig.yaml
+          KUBECONFIG: ${{ runner.temp }}/forge-kubeconfig.yaml
         run: |
           set -euo pipefail
           for item in media/jellyfin system/homarr system/gatus; do
@@ -234,7 +232,7 @@ jobs:
         env:
           # The deployment pins kube_context `default` — the context name in the
           # k3s kubeconfig fetched above; strata stops if it is missing.
-          KUBECONFIG: /tmp/forge-kubeconfig.yaml
+          KUBECONFIG: ${{ runner.temp }}/forge-kubeconfig.yaml
           # Which namespaces get deployed is the applications_forge step's
           # `namespaces` list in config/workspace.yaml, not this workflow.
           INFISICAL_CLIENT_ID: ${{ secrets.INFISICAL_CLIENT_ID }}
@@ -261,7 +259,7 @@ jobs:
         if: ${{ !cancelled() && inputs.dry_run != true }}
         continue-on-error: true
         env:
-          KUBECONFIG: /tmp/forge-kubeconfig.yaml
+          KUBECONFIG: ${{ runner.temp }}/forge-kubeconfig.yaml
         run: |
           helm list --all-namespaces
           echo "--- pending (stuck) releases — expected: none"
@@ -329,7 +327,7 @@ jobs:
             # The key goes in the Authorization header, not ?api_key=: Jellyfin
             # 12 disables legacy authorization, which is what accepts api_key
             # (and the X-Emby-* headers). This header works on 10.11 and 12.
-            HTTP=$(curl -s -o /tmp/sso_add.json -w "%{http_code}" -X POST \
+            HTTP=$(curl -s -o "$RUNNER_TEMP/sso_add.json" -w "%{http_code}" -X POST \
               -H "Content-Type: application/json" \
               -H "Authorization: MediaBrowser Token=\"$JELLYFIN_API_KEY\"" \
               -d "$PAYLOAD" \
@@ -341,7 +339,7 @@ jobs:
               exit 0
             fi
             echo "Attempt $i failed (curl exit $CURL_STATUS, HTTP ${HTTP:-n/a}), retrying in 10s..."
-            cat /tmp/sso_add.json 2>/dev/null || true
+            cat "$RUNNER_TEMP/sso_add.json" 2>/dev/null || true
             sleep 10
           done
           echo "::warning::Failed to register Jellyfin SSO provider after 5 attempts — not failing the deploy, check manually."
@@ -387,14 +385,16 @@ jobs:
       - name: Register Nextcloud SSO provider with Authentik
         if: ${{ inputs.dry_run != true }}
         env:
-          KUBECONFIG: /tmp/forge-kubeconfig.yaml
+          KUBECONFIG: ${{ runner.temp }}/forge-kubeconfig.yaml
+          HEARTH_IP: ${{ steps.hearth_ip.outputs.ip }}
           INFISICAL_CLIENT_ID: ${{ secrets.INFISICAL_CLIENT_ID }}
           INFISICAL_CLIENT_SECRET: ${{ secrets.INFISICAL_CLIENT_SECRET }}
           INFISICAL_PROJECT_ID: ${{ vars.INFISICAL_PROJECT_ID }}
         run: |
           set +e
-          kubectl patch deployment nextcloud -n documents --type=merge -p \
-            '{"spec":{"template":{"spec":{"hostAliases":[{"ip":"${{ steps.hearth_ip.outputs.ip }}","hostnames":["auth.huybrechts.xyz"]}]}}}}'
+          PATCH=$(jq -nc --arg ip "$HEARTH_IP" \
+            '{spec: {template: {spec: {hostAliases: [{ip: $ip, hostnames: ["auth.huybrechts.xyz"]}]}}}}')
+          kubectl patch deployment nextcloud -n documents --type=merge -p "$PATCH"
           set -e
 
           VALUES=$(strata values get "$DEPLOYMENT" NEXTCLOUD_SSO_CLIENT_SECRET --output json)
@@ -443,7 +443,7 @@ jobs:
       - name: Disable Nextcloud local login (SSO-only)
         if: ${{ inputs.dry_run != true }}
         env:
-          KUBECONFIG: /tmp/forge-kubeconfig.yaml
+          KUBECONFIG: ${{ runner.temp }}/forge-kubeconfig.yaml
         run: |
           set +e
           kubectl rollout status deployment/nextcloud -n documents --timeout=180s
@@ -493,7 +493,7 @@ jobs:
       - name: Configure Nextcloud External Storage shortcuts
         if: ${{ inputs.dry_run != true }}
         env:
-          KUBECONFIG: /tmp/forge-kubeconfig.yaml
+          KUBECONFIG: ${{ runner.temp }}/forge-kubeconfig.yaml
         run: |
           set +e
           kubectl rollout status deployment/nextcloud -n documents --timeout=180s
@@ -580,7 +580,7 @@ jobs:
       - name: Register Kavita SSO provider (native appsettings.json)
         if: ${{ inputs.dry_run != true }}
         env:
-          KUBECONFIG: /tmp/forge-kubeconfig.yaml
+          KUBECONFIG: ${{ runner.temp }}/forge-kubeconfig.yaml
           INFISICAL_CLIENT_ID: ${{ secrets.INFISICAL_CLIENT_ID }}
           INFISICAL_CLIENT_SECRET: ${{ secrets.INFISICAL_CLIENT_SECRET }}
           INFISICAL_PROJECT_ID: ${{ vars.INFISICAL_PROJECT_ID }}
@@ -602,8 +602,8 @@ jobs:
             exit 0
           fi
 
-          kubectl cp -n documents "$POD:/config/appsettings.json" /tmp/kavita-appsettings-before.json
-          cp /tmp/kavita-appsettings-before.json /tmp/kavita-appsettings-after.json
+          kubectl cp -n documents "$POD:/config/appsettings.json" "$RUNNER_TEMP/kavita-appsettings-before.json"
+          cp "$RUNNER_TEMP/kavita-appsettings-before.json" "$RUNNER_TEMP/kavita-appsettings-after.json"
 
           jq --arg secret "$KAVITA_SSO_SECRET" \
             '.OpenIdConnectSettings = {
@@ -611,14 +611,14 @@ jobs:
               ClientId: "kavita",
               Secret: $secret,
               CustomScopes: []
-            }' /tmp/kavita-appsettings-before.json > /tmp/kavita-appsettings-after.json
+            }' "$RUNNER_TEMP/kavita-appsettings-before.json" > "$RUNNER_TEMP/kavita-appsettings-after.json"
 
-          if diff -q /tmp/kavita-appsettings-before.json /tmp/kavita-appsettings-after.json > /dev/null; then
+          if diff -q "$RUNNER_TEMP/kavita-appsettings-before.json" "$RUNNER_TEMP/kavita-appsettings-after.json" > /dev/null; then
             echo "Kavita OIDC settings already up to date — no restart needed."
             exit 0
           fi
 
-          kubectl cp -n documents /tmp/kavita-appsettings-after.json "$POD:/config/appsettings.json"
+          kubectl cp -n documents "$RUNNER_TEMP/kavita-appsettings-after.json" "$POD:/config/appsettings.json"
           kubectl rollout restart deployment/kavita -n documents
           kubectl rollout status deployment/kavita -n documents --timeout=180s
           echo "Kavita OIDC settings updated and pod restarted."
@@ -634,7 +634,7 @@ jobs:
       - name: Dump pod diagnostics on failure
         if: ${{ failure() && inputs.dry_run != true }}
         env:
-          KUBECONFIG: /tmp/forge-kubeconfig.yaml
+          KUBECONFIG: ${{ runner.temp }}/forge-kubeconfig.yaml
         run: |
           for ns in system immich media documents finance gaming family; do
             echo "::group::Pods in namespace: $ns"
@@ -667,6 +667,14 @@ jobs:
                 kubectl get events -n "$ns" --sort-by='.lastTimestamp' 2>/dev/null | tail -n 20 || true
               done
           echo "::endgroup::"
+
+      # The kubeconfig (cluster admin key) and the Kavita settings (client
+      # secret) must not outlive the job.
+      - name: Clean up
+        if: ${{ always() }}
+        run: |
+          rm -f "$RUNNER_TEMP/forge-kubeconfig.yaml" "$RUNNER_TEMP/sso_add.json" \
+            "$RUNNER_TEMP/kavita-appsettings-before.json" "$RUNNER_TEMP/kavita-appsettings-after.json"
 
       - name: Close SSH tunnel to k3s API
         if: ${{ always() }}

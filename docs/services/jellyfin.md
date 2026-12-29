@@ -41,7 +41,7 @@ Jellyfin runs on **Forge** (Hetzner CPX41, k3s), in its own `media` Kubernetes n
 | Secret                       | Store     | Used by                                                                                                                                                                             |
 | ---------------------------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `JELLYFIN_SSO_CLIENT_SECRET` | Infisical | Authentik's Jellyfin OAuth2 provider + the plugin's `oidSecret` (both automated)                                                                                                    |
-| `JELLYFIN_API_KEY`           | Infisical | Authenticates the automated SSO-provider-registration step in `deploy-forge-deploy.yml` — literal value, set manually once (Jellyfin has no API to generate its own key headlessly) |
+| `JELLYFIN_API_KEY`           | Infisical | Authenticates the automated SSO-provider-registration step in `forge-deploy.yml` — literal value, set manually once (Jellyfin has no API to generate its own key headlessly) |
 
 ---
 
@@ -83,7 +83,7 @@ The Jellyfin side is **also automated**, aside from one unavoidable one-time ste
 
 1. **Plugin install** — an idempotent `extraInitContainers` entry in `config/forge/modules/jellyfin.yaml` downloads the latest [K0lin/jellyfin-plugin-sso](https://github.com/K0lin/jellyfin-plugin-sso) release from its manifest and unpacks it into the `config` PVC's `plugins/` dir on every pod start; skips entirely once already installed (no-op on every future restart/redeploy). [Manifest](https://github.com/K0lin/jellyfin-plugin-sso/blob/main/manifest.json)
 
-2. **Provider registration** — `.github/workflows/deploy-forge-deploy.yml` POSTs to `/sso/OID/Add/authentik` after every Helm deploy, using `JELLYFIN_API_KEY` + `JELLYFIN_SSO_CLIENT_SECRET` from Infisical. Idempotent (`Add` always overwrites) and retries briefly for ingress/cert readiness. Skips silently (doesn't fail the deploy) if `JELLYFIN_API_KEY` isn't set yet. Includes `schemeOverride: "https"` — Traefik terminates TLS and forwards plain HTTP to the pod, so without this the plugin builds an `http://` redirect_uri and Authentik rejects it with a "Redirect URI Error" (strict match against the registered `https://` one).
+2. **Provider registration** — `.github/workflows/forge-deploy.yml` POSTs to `/sso/OID/Add/authentik` after every Helm deploy, using `JELLYFIN_API_KEY` + `JELLYFIN_SSO_CLIENT_SECRET` from Infisical. Idempotent (`Add` always overwrites) and retries briefly for ingress/cert readiness. Skips silently (doesn't fail the deploy) if `JELLYFIN_API_KEY` isn't set yet. Includes `schemeOverride: "https"` — Traefik terminates TLS and forwards plain HTTP to the pod, so without this the plugin builds an `http://` redirect_uri and Authentik rejects it with a "Redirect URI Error" (strict match against the registered `https://` one).
 
 3. **One-time manual step**: `JELLYFIN_API_KEY` can only be minted via the web UI (Dashboard → API Keys), which itself requires the first-run admin setup wizard to have been completed once via the web UI. Once you have a key:
    ```powershell

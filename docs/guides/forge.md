@@ -81,7 +81,7 @@ This adds a static `/etc/hosts` entry on the Forge VM routing `auth.{domain}` to
 
 ### Step 4 — Deploy app namespaces
 
-Run **`33 - Forge - Deploy`** (`deploy-forge-deploy.yml`):
+Run **`33 - Forge - Deploy`** (`forge-deploy.yml`):
 
 | Input     | Value         | Notes                                                                     |
 | --------- | ------------- | ------------------------------------------------------------------------- |

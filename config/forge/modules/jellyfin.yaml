@@ -178,7 +178,7 @@ spec:
   #     K0lin/jellyfin-plugin-sso): deploy/ansible-hearth/templates/authentik-blueprint.yaml.j2
   #     (mapping-group-membership, attached to provider-jellyfin's property_mappings).
   #   - Jellyfin-side OIDC provider registration: an idempotent step in
-  #     .github/workflows/deploy-forge-deploy.yml (runs after every Helm
+  #     .github/workflows/forge-deploy.yml (runs after every Helm
   #     deploy; POSTs to /sso/OID/Add/authentik using JELLYFIN_API_KEY +
   #     JELLYFIN_SSO_CLIENT_SECRET — safe to re-run, Add always overwrites):
   #      curl -X POST -H "Content-Type: application/json" \
