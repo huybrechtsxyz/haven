@@ -25,9 +25,9 @@ There is no `secrets.{domain}` entry. Infisical Cloud is hosted by Infisical, no
 
 ---
 
-## Hearth Init (`deploy-hearth-init.yml`)
+## Hearth Init (`hearth-init.yml`)
 
-One-time bootstrap of a fresh server: creates the deploy user, installs Docker, configures system settings, and generates the BorgBackup SSH key pair. Safe to re-run — all tasks are idempotent, but normally only needed once per server.
+One-time bootstrap of a fresh server: creates the deploy user, installs Docker, configures system settings, and generates the BorgBackup SSH key pair. Safe to re-run — all tasks are idempotent, but normally only needed once per server. A real re-run on the live server upgrades every package (`upgrade: dist`), Docker Engine included, which restarts all containers: preview it with `dry_run` first.
 
 | Task                    | Details                                                                    |
 | ----------------------- | -------------------------------------------------------------------------- |
@@ -61,11 +61,11 @@ One-time bootstrap of a fresh server: creates the deploy user, installs Docker, 
 
 Optionally set `configure_borg: true` on this run to also initialise the BorgBackup repo on the Storage Box — only after the SSH key has been authorised (see below).
 
-| Input            | Value                                                                  | Notes                                              |
-| ---------------- | ---------------------------------------------------------------------- | -------------------------------------------------- |
-| `branch`         | *your branch*                                                          | Must match the branch the workflow is running on   |
-| `dry_run`        | `false`                                                                | `true` skips playbook execution entirely (preview) |
-| `configure_borg` | `false` (first run), `true` (once SSH key authorised in Hetzner Robot) | Initialises the BorgBackup repo                    |
+| Input            | Value                                                                  | Notes                                                                                                                                                       |
+| ---------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `branch`         | *your branch*                                                          | Must match the branch the workflow is running on                                                                                                            |
+| `dry_run`        | `false`                                                                | `true` runs the playbook with `--check --diff`: shows what would change, changes nothing. Existing server only: on a new one the preview stops at the `haven` user (no Docker yet) |
+| `configure_borg` | `false` (first run), `true` (once SSH key authorised in Hetzner Robot) | Initialises the BorgBackup repo                                                                                                                             |
 
 ---
 
@@ -73,13 +73,13 @@ Optionally set `configure_borg: true` on this run to also initialise the BorgBac
 
 Idempotent configuration enforcement: security updates, SSH hardening, deploys the BorgBackup backup script + daily cron + passphrase file, (re-)applies the Authentik SSO blueprint, and runs post-config diagnostics. Run this on every routine deploy, immediately before `hearth-deploy.yml`.
 
-The Storage Box SSH key itself is uploaded once by `deploy-hearth-init.yml` (see above) — this workflow only deploys the backup script/cron that *uses* that already-authorised key.
+The Storage Box SSH key itself is uploaded once by `hearth-init.yml` (see above) — this workflow only deploys the backup script/cron that *uses* that already-authorised key.
 
 | Input            | Value         | Notes                                                                                                                                                                                        |
 | ---------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `branch`         | *your branch* | Must match the branch the workflow is running on                                                                                                                                             |
 | `dry_run`        | `false`       | `true` runs the playbook with `--check --diff`: shows what would change, changes nothing (the diffs of `backup.sh`, the blueprint and the passphrase are hidden)                              |
-| `configure_borg` | `true`        | Deploys/refreshes the BorgBackup script, cron, and passphrase file — leave `true` once Borg has been initialised via `deploy-hearth-init.yml`, only set `false` before that's ever been done |
+| `configure_borg` | `true`        | Deploys/refreshes the BorgBackup script, cron, and passphrase file — leave `true` once Borg has been initialised via `hearth-init.yml`, only set `false` before that's ever been done |
 
 ---
 
@@ -97,9 +97,9 @@ GitHub Actions → Select `Hearth - Deploy` → Run workflow from your feature b
 
 Every run also checks the built `docker-compose.yml` with `docker compose config` (placeholder values, no secrets) before it opens SSH.
 
-All secrets referenced by `hearth-deploy.yml` are declared in [setup.md](./setup.md) — `AUTHENTIK_SECRET_KEY`, `AUTHENTIK_POSTGRESQL__PASSWORD`, `VAULTWARDEN_ADMIN_ARGON` (the precomputed Argon2 hash, Vaultwarden's `ADMIN_TOKEN`), `VAULTWARDEN_SSO_CLIENT_SECRET` and the `INFOMANIAK_EMAIL__*` SMTP values, plus the per-node Storage Box (`STORAGEBOX_BACKUP_HEARTH_PASSWORD`) and BorgBackup (`BORG_PASSPHRASE_HEARTH`) values used by `deploy-hearth-init.yml`/`hearth-config.yml`. All three workflows resolve their secrets from Infisical Cloud at runtime via `strata values get` (machine identity auth) — none are read from raw GitHub Secrets. `hearth-deploy.yml` takes its list from the `${secret:KEY}` tokens in the built `docker-compose.yml`, so a secret added to a Hearth module needs no workflow change. Portainer has no SSO secret by design — see **Design decision** above.
+All secrets referenced by `hearth-deploy.yml` are declared in [setup.md](./setup.md) — `AUTHENTIK_SECRET_KEY`, `AUTHENTIK_POSTGRESQL__PASSWORD`, `VAULTWARDEN_ADMIN_ARGON` (the precomputed Argon2 hash, Vaultwarden's `ADMIN_TOKEN`), `VAULTWARDEN_SSO_CLIENT_SECRET` and the `INFOMANIAK_EMAIL__*` SMTP values, plus the per-node Storage Box (`STORAGEBOX_BACKUP_HEARTH_PASSWORD`) and BorgBackup (`BORG_PASSPHRASE_HEARTH`) values used by `hearth-init.yml`/`hearth-config.yml`. All three workflows resolve their secrets from Infisical Cloud at runtime via `strata values get` (machine identity auth) — none are read from raw GitHub Secrets. `hearth-deploy.yml` takes its list from the `${secret:KEY}` tokens in the built `docker-compose.yml`, so a secret added to a Hearth module needs no workflow change. Portainer has no SSO secret by design — see **Design decision** above.
 
-**Routine deployments** (after `deploy-hearth-init.yml` has succeeded once): run `hearth-config.yml` then `hearth-deploy.yml`, in that order, every time. For a backup first (before a one-way migration, say), run `25 - Hearth - Maintenance` → `backup`.
+**Routine deployments** (after `hearth-init.yml` has succeeded once): run `hearth-config.yml` then `hearth-deploy.yml`, in that order, every time. For a backup first (before a one-way migration, say), run `25 - Hearth - Maintenance` → `backup`.
 
 **Verify the running containers** — via `docker ps` on the server, or through Portainer:
 

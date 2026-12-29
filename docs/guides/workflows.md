@@ -17,7 +17,7 @@ The number says what a workflow touches: `1x` infrastructure, `2x` Hearth, `3x` 
 
 | # | File | Inputs / actions | What it does | Lock | Limit |
 |---|---|---|---|---|---|
-| 21 | `deploy-hearth-init.yml` | `dry_run`, `configure_borg` | One-time setup of a new server: user, Docker, system settings, Borg SSH key and repository | — | — |
+| 21 | `hearth-init.yml` | `dry_run` (`--check --diff`, existing server only), `configure_borg` | One-time setup of a new server: user, Docker, system settings, Borg SSH key and repository. A real re-run upgrades every package, Docker included (containers restart) | `hearth` | 60 min |
 | 22 | `hearth-config.yml` | `dry_run` (`--check --diff`), `configure_borg` | Repeatable configuration (Ansible playbook): updates, SSH hardening, packages, Borg script and cron, Authentik blueprint. `dry_run` shows what would change and changes nothing; diffs that hold secrets are hidden | `hearth` | 60 min |
 | 23 | `hearth-deploy.yml` | `dry_run` (build, `docker compose config`, `--check --diff` up to `.env`), `full_restart` | Deploys the Compose stack (Ansible playbook): Caddy, Authentik, Vaultwarden, Portainer. For a backup first, use `25` `backup` | `hearth` | 60 min |
 | 24 | `hearth-restore.yml` | `list-archives`; `restore-database`, `restore-volume`, `restore-all`, `restore-rollback`, `restore-cleanup` (confirm = the action name); `target`, `archive` (empty = latest) | One script per action in [`scripts/hearth/restore/`](../../scripts/hearth/restore/): a database (`authentik` dump into an empty Postgres, `vaultwarden` copy) or a folder (`etc`, `authentik-media`, `vaultwarden-data`, `ksuite`) with only its services stopped, or everything; the replaced data is kept under `/opt/haven/var/restore/<time>/before` for `restore-rollback` until `restore-cleanup` | `hearth` | 60 min |
@@ -52,5 +52,5 @@ The number says what a workflow touches: `1x` infrastructure, `2x` Hearth, `3x` 
 
 Tracked in `_update.md` (Phase 7):
 
-- Locks and limits: `21` and `31` have no lock and no limit.
-- Shared steps: `21` and `31` still have their own branch check and SSH key steps; the others use `branch-guard` and `hetzner-ssh-open` / `-close`.
+- Locks and limits: `31` has no lock and no limit.
+- Shared steps: `31` still has its own branch check and SSH key steps; the others use `branch-guard` and `hetzner-ssh-open` / `-close`.

@@ -4,11 +4,18 @@
 # One-time initialisation of the Hearth VPS after terraform provisions it.
 # Idempotent — safe to re-run.
 #
+# CHECK MODE (--check --diff, the workflow's dry_run): lists what would
+# change and changes nothing, on an existing server only. On a brand-new
+# server the preview stops at "Create haven user": the docker group exists
+# only once Docker is really installed. With configure_borg the read-only
+# Storage Box checks (SSH test, borg info) still run; the key upload, the
+# host-key scan and borg init are only reported.
+#
 # SSH CONNECTIVITY NOTE:
 #   The Hetzner Cloud Firewall restricts SSH to the private network (10.0.0.0/8).
 #
 #   Via pipeline (recommended):
-#     The deploy-hearth-init.yml workflow handles this automatically when configure_borg=true:
+#     The hearth-init.yml workflow handles this automatically when configure_borg=true:
 #     it opens a temporary SSH rule scoped to the runner's IP before running
 #     this playbook, and always removes it afterwards (even on failure).
 #
@@ -299,7 +306,9 @@
           2. Sub-account username is correct: {{ storagebox_subaccount }}
           3. Storage Box hostname is correct: {{ storagebox_host }}
           4. External reachability is enabled on the Storage Box
-      when: configure_borg | bool and storagebox_password | default('') | length > 0 and ssh_key_upload.rc != 0
+      when: >-
+        configure_borg | bool and not ansible_check_mode
+        and storagebox_password | default('') | length > 0 and ssh_key_upload.rc != 0
 
     - name: Scan Storage Box host key
       ansible.builtin.shell:
@@ -327,6 +336,7 @@
       register: ssh_test
       changed_when: false
       failed_when: false
+      check_mode: false # read-only: runs in check mode too
       timeout: 30
       when: configure_borg | bool
 
@@ -359,6 +369,7 @@
       register: borg_info
       changed_when: false
       failed_when: false
+      check_mode: false # read-only: runs in check mode too
       when: configure_borg | bool
 
     - name: Initialise BorgBackup repository (repokey-blake2 encryption)
