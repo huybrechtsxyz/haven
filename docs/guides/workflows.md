@@ -28,7 +28,7 @@ The number says what a workflow touches: `1x` infrastructure, `2x` Hearth, `3x` 
 
 | # | File | Inputs / actions | What it does | Lock | Limit |
 |---|---|---|---|---|---|
-| 31 | `deploy-forge-init.yml` | `dry_run`, `configure_borg`, `configure_smb`, `configure_portainer_agent` | One-time setup: k3s at the pinned release, user, Storage Box SMB mounts, SSH hardening, Borg key and repository | — | — |
+| 31 | `forge-init.yml` | `dry_run` (`--check --diff`, existing server only), `configure_borg`, `configure_smb`, `configure_portainer_agent` | One-time setup: k3s at the pinned release, user, Storage Box SMB mounts, SSH hardening, Borg key and repository. A real re-run upgrades every package | `forge` | 60 min |
 | 32 | `forge-config.yml` | `dry_run` (`--check --diff`), `configure_borg` (default true) | Repeatable configuration (Ansible playbook): updates, LAN routing to Hearth, mount checks and app folders, Borg script and cron, image-prune cron. `dry_run` shows what would change and changes nothing; diffs that hold secrets are hidden | `forge` | 60 min |
 | 33 | `forge-deploy.yml` | `dry_run` (validate and build only, no SSH) | strata Helm deploy of every Forge namespace over an SSH tunnel to the k3s API; switches single-pod apps to Recreate first | `forge` | 120 min (each `helm upgrade` may take 30, so a migration is never cut off) |
 | 34 | `forge-restore.yml` | `list-archives`; `restore-database`, `restore-volume`, `restore-all`, `restore-rollback`, `restore-cleanup` (confirm = the action name); `target`, `archive` (empty = latest) | One script per action in [`scripts/forge/restore/`](../../scripts/forge/restore/): a database (`immich`, `nextcloud`, `firefly`: the dump into an empty Postgres, its apps scaled down) or a volume (`<namespace>/<pvc>`: the archive's folder in place of the live one, its workloads scaled down), or everything; the replaced data is kept under `/opt/haven/var/restore/<time>/before` for `restore-rollback` until `restore-cleanup` | `forge` | 60 min |
@@ -52,5 +52,4 @@ The number says what a workflow touches: `1x` infrastructure, `2x` Hearth, `3x` 
 
 Tracked in `_update.md` (Phase 7):
 
-- Locks and limits: `31` has no lock and no limit.
-- Shared steps: `31` still has its own branch check and SSH key steps; the others use `branch-guard` and `hetzner-ssh-open` / `-close`.
+- Names: `10` becomes `infra.yml` with lock `infra` (Plan B step 13); every server workflow already has its lock, its limit, `branch-guard` and `hetzner-ssh-open` / `-close`.

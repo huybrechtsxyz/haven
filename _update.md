@@ -1008,8 +1008,8 @@ servers do the same things differently. Findings:
       playbook, so nothing is checked. (In `10` it is a Terraform plan and
       in `33` validate + build: useful.)
       `22` done in step 7 (#67), `32` in step 8 (#68): the playbook with
-      `--check --diff`; `23` in step 9 (#69) too, up to `.env`; `21` and
-      `31` follow in steps 11, 12.
+      `--check --diff`; `23` in step 9 (#69) too, up to `.env`; `21` in
+      step 11 (#72), existing server only; `31` follows in step 12.
 - [x] **F2 `configure_borg` defaults differ:** `22` true, `32` false. Forge
       ran without backups for weeks because of it.
       Done in step 8 (#68): `32` defaults to true too.
@@ -1035,7 +1035,8 @@ servers do the same things differently. Findings:
       `24`–`26` and `34`–`36` have the server lock and a 60-minute limit
       (steps 1–6), `22`, `32` and `23` too (steps 7–9: #67–#69); `33`
       has lock `forge` and 120 minutes (step 10, #71: each `helm upgrade`
-      may take 30); `21` and `31` follow in steps 11, 12.
+      may take 30); `21` too (step 11, #72: `hearth`, 60 minutes); `31`
+      follows in step 12.
 - [x] **F8 Confirm words differ:** `RESTORE`, `FIX`, `UNINSTALL`,
       `RECREATE`, `DELETE`.
       Done in step 6 (#66): confirm = the action name in `24`, `34`, `36`;
@@ -1322,10 +1323,28 @@ workflows) are updated in the same step.
         validate and build, no SSH rule opened. Normal deploy: all 26
         releases `deployed`, none pending, SSO steps fine (Nextcloud
         patch "no change"), about 5 minutes.
-11. [ ] **`21` → `hearth-init.yml`**: `dry_run` removed (F1). Check: a
+11. [x] **`21` → `hearth-init.yml`**: `dry_run` removed (F1). Check: a
         re-run on the live server changes only what is expected, or leave
         the check for the next new server.
-12. [ ] **`31` → `forge-init.yml`**: the same.
+        Done 2026-12-29 (#72), with `dry_run` kept as `--check --diff`
+        instead of removed: a real re-run upgrades every package
+        (`upgrade: dist`), Docker Engine included, which restarts every
+        container, so the preview is the safe check. Existing server only
+        (on a new one it stops at the `haven` user: no `docker` group
+        yet). `branch-guard`, the key from `hetzner-ssh-open`, lock
+        `hearth`, 60 minutes, vars file in `$RUNNER_TEMP`; with
+        `configure_borg` the read-only Storage Box checks run in check
+        mode too. `dry_run`: ok=20, changed=2 (4 packages to upgrade, not
+        Docker; the Docker GPG key, a check-mode artefact), everything
+        else `ok`: init and config agree on the live server. It showed a
+        deprecation: `ansible_distribution_release` (top-level facts stop
+        in ansible-core 2.24), fixed in step 12.
+12. [ ] **`31` → `forge-init.yml`**: the same (`dry_run` as `--check
+        --diff`). Also: `ansible_facts['distribution_release']` in
+        `hearth-init.yml` and `inject_facts_as_vars = False` in both
+        `ansible.cfg`, so a fact used by its old name fails now, not at
+        2.24. Check: `31` `dry_run`; `21`, `22` and `32` `dry_run` without
+        the deprecation warning.
 13. [ ] **`10` → `infra.yml`** and `ci-build.yml`: name only; `10` gets
        lock `infra`. Then `docs/guides/workflows.md` rewritten for the
        new names and actions (F10 done).

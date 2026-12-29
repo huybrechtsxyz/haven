@@ -6,7 +6,7 @@
 
 Immich runs on **Forge** (Hetzner CPX41, k3s), in its own `immich` Kubernetes namespace — separate from Jellyfin's `media` namespace and any future self-hosted-app namespaces, so apps can be added/changed independently without colliding. See [Forge](../guides/forge.md) for the node-level overview.
 
-**Prerequisites:** `deploy-forge-init.yml` must have run successfully at least once (k3s + Traefik installed, haven-data Storage Box's media sub-account SMB-mounted at `/mnt/haven-data-media`), and a DNS A record for `photos.{domain}` must point directly at Forge's public IP (Forge terminates its own ingress — see [Forge's design decision](../guides/forge.md#design-decision--forge-terminates-its-own-ingress)).
+**Prerequisites:** `forge-init.yml` must have run successfully at least once (k3s + Traefik installed, haven-data Storage Box's media sub-account SMB-mounted at `/mnt/haven-data-media`), and a DNS A record for `photos.{domain}` must point directly at Forge's public IP (Forge terminates its own ingress — see [Forge's design decision](../guides/forge.md#design-decision--forge-terminates-its-own-ingress)).
 
 > ✅ Verified end-to-end in production (2026-08-27) — `strata deploy run haven_deploy_prd --stage applications_forge` successfully deployed `immich-library`, `immich-postgres`, and `immich` (server, machine-learning, cache) into the live `immich` namespace on Forge.
 

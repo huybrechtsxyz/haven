@@ -3,14 +3,20 @@
 # Playbook: forge-init.yml
 # One-time initialisation of the Forge VPS after terraform provisions it.
 # Idempotent — safe to re-run — but normally only needed once per server.
-# Routine changes go through forge-config.yml / forge-deploy.yml instead
-# (once those exist).
+# Routine changes go through forge-config.yml / forge-deploy.yml instead.
+#
+# CHECK MODE (--check --diff, the workflow's dry_run): lists what would
+# change and changes nothing, on an existing server only. On a brand-new
+# server the preview stops at "Enable and start k3s": k3s is only installed
+# for real. The read-only checks (node Ready, Traefik, the Edge Agent, the
+# mounts, the Storage Box SSH test and borg info) still run; installs,
+# restarts, unmounts, the key upload and borg init are only reported.
 #
 # SSH CONNECTIVITY NOTE:
 #   The Hetzner Cloud Firewall restricts SSH to the private network (10.0.0.0/8).
 #
 #   Via pipeline (recommended):
-#     deploy-forge-init.yml handles this automatically: it opens a temporary
+#     forge-init.yml handles this automatically: it opens a temporary
 #     SSH rule scoped to the runner's IP before running this playbook, and
 #     always removes it afterwards (even on failure).
 #
@@ -180,6 +186,7 @@
       retries: 30
       delay: 10
       changed_when: false
+      check_mode: false # read-only: runs in check mode too
 
     # This server was originally provisioned when this playbook still passed
     # `--disable traefik` to the k3s installer (a stale assumption, carried
@@ -197,6 +204,7 @@
       register: traefik_check
       failed_when: false
       changed_when: false
+      check_mode: false # read-only: runs in check mode too
 
     - name: Re-run k3s install to enable Traefik (was disabled when this server was first provisioned)
       ansible.builtin.shell:
@@ -281,6 +289,7 @@
           retries: 18
           delay: 10
           changed_when: false
+          check_mode: false # read-only: runs in check mode too
       rescue:
         # helm-controller reconciles asynchronously via a Job; when it fails
         # (bad values, image pull, chart version mismatch) nothing surfaces on
@@ -306,6 +315,7 @@
           register: traefik_diagnostics
           changed_when: false
           failed_when: false
+          check_mode: false # read-only: runs in check mode too
 
         - name: Fail with helm-controller diagnostics
           ansible.builtin.fail:
@@ -329,6 +339,7 @@
       register: portainer_agent_check
       failed_when: false
       changed_when: false
+      check_mode: false # read-only: runs in check mode too
       when: configure_portainer_agent | bool
 
     # The ee2-39 script installs a 2.39 agent; forge-config.yml then moves it
@@ -483,6 +494,7 @@
       register: media_mount_check
       changed_when: false
       failed_when: false
+      check_mode: false # read-only: runs in check mode too
       when: storagebox_data_media_password | default('') | length > 0
 
     - name: Show media share mount details
@@ -544,6 +556,7 @@
       register: docs_mount_check
       changed_when: false
       failed_when: false
+      check_mode: false # read-only: runs in check mode too
       when: storagebox_data_docs_password | default('') | length > 0
 
     - name: Show docs share mount details
@@ -655,7 +668,9 @@
           2. Sub-account username is correct: {{ storagebox_backup_subaccount }}
           3. Storage Box hostname is correct: {{ storagebox_backup_host }}
           4. External reachability is enabled on the Storage Box
-      when: configure_borg | bool and storagebox_backup_password | default('') | length > 0 and ssh_key_upload.rc != 0
+      when: >-
+        configure_borg | bool and not ansible_check_mode
+        and storagebox_backup_password | default('') | length > 0 and ssh_key_upload.rc != 0
 
     - name: Scan Storage Box host key
       ansible.builtin.shell:
@@ -683,6 +698,7 @@
       register: ssh_test
       changed_when: false
       failed_when: false
+      check_mode: false # read-only: runs in check mode too
       timeout: 30
       when: configure_borg | bool
 
@@ -715,6 +731,7 @@
       register: borg_info
       changed_when: false
       failed_when: false
+      check_mode: false # read-only: runs in check mode too
       when: configure_borg | bool
 
     - name: Initialise BorgBackup repository (repokey-blake2 encryption)

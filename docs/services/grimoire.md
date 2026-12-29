@@ -8,7 +8,7 @@
 
 Unlike Kavita (a general PDF/EPUB/comic reader), Grimoire is purpose-built for tabletop RPG collections — it adds a full-text-searchable library across books, battlemaps, tokens, audio, and 3D models, plus per-user campaign tracking (a markdown notes wiki, linked resources, and a UVTT map editor for dynamic-lighting walls/doors/lights).
 
-**Prerequisites:** `deploy-forge-init.yml` must have run successfully at least once with `configure_smb: true`, so the haven-data Storage Box's docs sub-account is SMB-mounted at `/mnt/haven-data-docs` on the host, and a DNS A record for `grimoire.{domain}` must point directly at Forge's public IP (Forge terminates its own ingress — see [Forge's design decision](../guides/forge.md#design-decision--forge-terminates-its-own-ingress)).
+**Prerequisites:** `forge-init.yml` must have run successfully at least once with `configure_smb: true`, so the haven-data Storage Box's docs sub-account is SMB-mounted at `/mnt/haven-data-docs` on the host, and a DNS A record for `grimoire.{domain}` must point directly at Forge's public IP (Forge terminates its own ingress — see [Forge's design decision](../guides/forge.md#design-decision--forge-terminates-its-own-ingress)).
 
 ---
 

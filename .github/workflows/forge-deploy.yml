@@ -6,7 +6,7 @@
 # section below for why — Forge's k3s API has no public LB, only reachable on
 # the Hetzner private network or localhost on the node itself).
 #
-# Prerequisites: deploy-infra.yml and deploy-forge-init.yml must have run
+# Prerequisites: deploy-infra.yml and forge-init.yml must have run
 # at least once (VPS exists and is initialised). Pair with
 # forge-config.yml for routine LAN-routing drift correction.
 #

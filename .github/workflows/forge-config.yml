@@ -19,7 +19,7 @@
 # and changes nothing. The diffs of the backup script and the passphrase are
 # not shown: this repository's Actions logs are public.
 #
-# Prerequisites: deploy-infra.yml and deploy-forge-init.yml must have run
+# Prerequisites: deploy-infra.yml and forge-init.yml must have run
 # at least once (VPS exists and is initialised).
 # ==============================================================================
 

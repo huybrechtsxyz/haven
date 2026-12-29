@@ -7,7 +7,7 @@
 Gatus runs on **Forge** (Hetzner CPX41, k3s) in the `system` Kubernetes namespace, alongside cert-manager. It provides a real-time health dashboard aggregating status checks for all deployed services (Authentik, Vaultwarden, Portainer on Hearth; Immich, Jellyfin, Nextcloud, Kavita on Forge).
 
 **Prerequisites:**
-- `deploy-forge-init.yml` must have run successfully (k3s + Traefik installed).
+- `forge-init.yml` must have run successfully (k3s + Traefik installed).
 - DNS A record for `status.{domain}` must point at Forge's public IP (Forge terminates its own ingress).
 - The `system` namespace and cert-manager must already be deployed (Gatus ingress depends on their `letsencrypt-staging`/`letsencrypt-prod` `ClusterIssuer`s).
 
