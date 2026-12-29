@@ -13,7 +13,7 @@
 # against the server (the compose file holds ${KEY} references only; .env is
 # never shown). The play stops there: no container is touched.
 #
-# Prerequisites: deploy-hearth-init.yml and hearth-config.yml must
+# Prerequisites: hearth-init.yml and hearth-config.yml must
 # have run at least once.
 # ==============================================================================
 

@@ -12,7 +12,7 @@
 # Storage Box address (backup.sh, the blueprint, the passphrase) are not
 # shown: this repository's Actions logs are public.
 #
-# Prerequisites: deploy-hearth-init.yml must have run at least once.
+# Prerequisites: hearth-init.yml must have run at least once.
 # ==============================================================================
 
 name: 22 - Hearth - Config
@@ -29,7 +29,7 @@ on:
         type: boolean
         default: false
       configure_borg:
-        description: "Deploy/refresh the BorgBackup script, cron job, and passphrase file (leave true once Borg has been initialised via deploy-hearth-init.yml)"
+        description: "Deploy/refresh the BorgBackup script, cron job, and passphrase file (leave true once Borg has been initialised via hearth-init.yml)"
         type: boolean
         default: true
       # kSuite backup (mbsync + vdirsyncer) disabled for now — input commented
