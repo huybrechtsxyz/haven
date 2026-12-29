@@ -1008,13 +1008,15 @@ servers do the same things differently. Findings:
       playbook, so nothing is checked. (In `10` it is a Terraform plan and
       in `33` validate + build: useful.)
       `22` done in step 7 (#67), `32` in step 8 (#68): the playbook with
-      `--check --diff`; `21` and `31` follow in steps 11, 12.
+      `--check --diff`; `23` in step 9 (#69) too, up to `.env`; `21` and
+      `31` follow in steps 11, 12.
 - [x] **F2 `configure_borg` defaults differ:** `22` true, `32` false. Forge
       ran without backups for weeks because of it.
       Done in step 8 (#68): `32` defaults to true too.
-- [ ] **F3 `23` `backup_before_deploy`:** runs `backup.sh` as an Ansible
+- [x] **F3 `23` `backup_before_deploy`:** runs `backup.sh` as an Ansible
       ad-hoc command (output not in the backup log); `33` has no such
       input. `25` / `35` `backup` does the same, properly.
+      Done in step 9 (#69): the input is gone; `25` `backup` first.
 - [x] **F4 `34` cannot restore Firefly:** `postgres_target` offers
       `immich` and `nextcloud` only, while Firefly is dumped every night.
       Done in step 2 (#60): `restore-database firefly`.
@@ -1031,8 +1033,8 @@ servers do the same things differently. Findings:
 - [ ] **F7 Locks and limits:** only `24`, `25`, `26`, `35` have a lock; `21`–
       `23`, `31`–`34` and `36` none, and no limit (GitHub's 6 hours).
       `24`–`26` and `34`–`36` have the server lock and a 60-minute limit
-      (steps 1–6), `22` and `32` too (steps 7, 8: #67, #68); `21`, `23`,
-      `31` and `33` follow in steps 9–12.
+      (steps 1–6), `22`, `32` and `23` too (steps 7–9: #67–#69); `21`,
+      `31` and `33` follow in steps 10–12.
 - [x] **F8 Confirm words differ:** `RESTORE`, `FIX`, `UNINSTALL`,
       `RECREATE`, `DELETE`.
       Done in step 6 (#66): confirm = the action name in `24`, `34`, `36`;
@@ -1050,6 +1052,14 @@ servers do the same things differently. Findings:
       (GitHub prints a step's `env:` too). Seen in the step 7 runs of `22`.
       Fix: make them repository secrets (masked) and use `secrets.` in
       every workflow at once (step 14).
+- [ ] **F13 Visitor data in the public `23` log:** every deploy prints the
+      last 200 Caddy log lines (and the Authentik server logs): visitors'
+      IP addresses and browser headers (cookies redacted), the owner's own
+      IP among them. Seen in the step 9 run. Also "Check port 80
+      reachability from runner" always reports `000FAILED` (the firewall
+      opens only SSH to the runner) and tells nothing.
+      Fix: print those logs only when the container gate fails; drop or
+      fix the port 80 check (step 14).
 
 ### 7.2 Target design: the same on both servers
 
@@ -1286,10 +1296,20 @@ workflows) are updated in the same step.
        staging directory exists" is redundant (`backup.sh` recreates the
        folder and removes it after every run, so the task reports a
        change after every nightly backup): remove it in step 9.
-9. [ ] **`23` → `hearth-deploy.yml`**: `backup_before_deploy` removed
+9. [x] **`23` → `hearth-deploy.yml`**: `backup_before_deploy` removed
        (F3; use x5 `backup`); `dry_run` renders and checks the Compose
        file without deploying, as `33` validates and builds. Check:
        `dry_run`, then a normal deploy.
+       Done 2026-12-29 (#69): `branch-guard`, the key from
+       `hetzner-ssh-open`, lock `hearth`, 60 minutes. Every run checks the
+       built file with `docker compose config` (placeholder secrets);
+       `dry_run` runs the playbook with `--check --diff` and ends after
+       `.env` (ok=13, changed=0, no container touched). `full_restart`'s
+       `docker compose down` is a playbook task now. Normal deploy:
+       ok=69, changed=5 (pull, `up -d`, Caddy and Vaultwarden recreated,
+       Authentik restarted), gate passed, certificates valid to
+       2027-02/03. Forge's redundant Borg staging-folder task removed.
+       The run showed F13 (visitor data in the log): fixed in step 14.
 10. [ ] **`33` → `forge-deploy.yml`**: common rules only. Check: `dry_run`,
         then a normal deploy.
 11. [ ] **`21` → `hearth-init.yml`**: `dry_run` removed (F1). Check: a
@@ -1299,12 +1319,17 @@ workflows) are updated in the same step.
 13. [ ] **`10` → `infra.yml`** and `ci-build.yml`: name only; `10` gets
        lock `infra`. Then `docs/guides/workflows.md` rewritten for the
        new names and actions (F10 done).
-14. [ ] **Storage Box names as secrets** (F12): `STORAGEBOX_BACKUP_HOST`,
-        `STORAGEBOX_BACKUP_HEARTH_SUB`, `STORAGEBOX_BACKUP_FORGE_SUB` and
-        the `STORAGEBOX_DATA_*` values become repository secrets (by hand
-        in the settings); `21`, `22`, `24`, `31`, `32`, `34` use
-        `secrets.`; the variables deleted. Check: a `24` `list-archives`
-        and a `22` `dry_run` without the names in the log.
+14. [ ] **Nothing private in the public logs** (F12, F13):
+        - Storage Box names as secrets: `STORAGEBOX_BACKUP_HOST`,
+          `STORAGEBOX_BACKUP_HEARTH_SUB`, `STORAGEBOX_BACKUP_FORGE_SUB` and
+          the `STORAGEBOX_DATA_*` values become repository secrets (by hand
+          in the settings); `21`, `22`, `24`, `31`, `32`, `34` use
+          `secrets.`; the variables deleted.
+        - `23` prints the Caddy and Authentik logs only when the container
+          gate fails; the port 80 check dropped or fixed. Check `33` for
+          the same.
+        Check: a `24` `list-archives` and a `22` `dry_run` without the
+        names in the log; a `23` deploy without Caddy access lines.
 
 ---
 
