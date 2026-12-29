@@ -1033,8 +1033,9 @@ servers do the same things differently. Findings:
 - [ ] **F7 Locks and limits:** only `24`, `25`, `26`, `35` have a lock; `21`–
       `23`, `31`–`34` and `36` none, and no limit (GitHub's 6 hours).
       `24`–`26` and `34`–`36` have the server lock and a 60-minute limit
-      (steps 1–6), `22`, `32` and `23` too (steps 7–9: #67–#69); `21`,
-      `31` and `33` follow in steps 10–12.
+      (steps 1–6), `22`, `32` and `23` too (steps 7–9: #67–#69); `33`
+      has lock `forge` and 120 minutes (step 10, #71: each `helm upgrade`
+      may take 30); `21` and `31` follow in steps 11, 12.
 - [x] **F8 Confirm words differ:** `RESTORE`, `FIX`, `UNINSTALL`,
       `RECREATE`, `DELETE`.
       Done in step 6 (#66): confirm = the action name in `24`, `34`, `36`;
@@ -1310,8 +1311,17 @@ workflows) are updated in the same step.
        Authentik restarted), gate passed, certificates valid to
        2027-02/03. Forge's redundant Borg staging-folder task removed.
        The run showed F13 (visitor data in the log): fixed in step 14.
-10. [ ] **`33` → `forge-deploy.yml`**: common rules only. Check: `dry_run`,
+10. [x] **`33` → `forge-deploy.yml`**: common rules only. Check: `dry_run`,
         then a normal deploy.
+        Done 2026-12-29 (#71): `branch-guard`, the key from
+        `hetzner-ssh-open`, validate and build before SSH, lock `forge`,
+        120 minutes (not 60: each `helm upgrade` may take 30, so a
+        migration is never cut off). The IPs reach the scripts through
+        `env:`; the kubeconfig and the Kavita settings sit in
+        `$RUNNER_TEMP` and a clean-up step deletes them. `dry_run`:
+        validate and build, no SSH rule opened. Normal deploy: all 26
+        releases `deployed`, none pending, SSO steps fine (Nextcloud
+        patch "no change"), about 5 minutes.
 11. [ ] **`21` → `hearth-init.yml`**: `dry_run` removed (F1). Check: a
         re-run on the live server changes only what is expected, or leave
         the check for the next new server.
