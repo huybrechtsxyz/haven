@@ -31,7 +31,8 @@ spec:
         Renders Hearth's merged docker-compose.yml at build. Never deployed by
         strata: strata's compose deployer targets Docker Swarm (`docker stack`),
         while Hearth runs plain `docker compose`, driven over SSH by
-        deploy-hearth-deploy.yml / deploy/ansible-hearth/hearth-deploy.yml.
+        the workflow .github/workflows/hearth-deploy.yml (23) and the
+        playbook deploy/ansible-hearth/hearth-deploy.yml.
       source:
         source_path: services/hearth
 

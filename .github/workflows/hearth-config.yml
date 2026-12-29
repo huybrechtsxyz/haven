@@ -2,7 +2,7 @@
 # Workflow: Hearth — Config (idempotent configuration enforcement)
 # ==============================================================================
 # Runs deploy/ansible-hearth/hearth-config.yml against Hearth, on every
-# routine deploy (before deploy-hearth-deploy.yml): stops competing web
+# routine deploy (before hearth-deploy.yml): stops competing web
 # servers, applies security updates, enforces SSH hardening, deploys the
 # BorgBackup script + cron, and (re-)applies the Authentik SSO blueprint.
 # Safe to re-run — corrects drift without touching containers.

@@ -17,7 +17,7 @@ This document covers:
 
 Authentik setup is two-phase:
 
-1. **Deploy** — `deploy-hearth-deploy.yml` brings up the Authentik containers via Docker Compose on the Hearth VM.
+1. **Deploy** — `hearth-deploy.yml` brings up the Authentik containers via Docker Compose on the Hearth VM.
 2. **Configure** — `hearth-config.yml` renders `deploy/ansible-hearth/templates/authentik-blueprint.yaml.j2` with secrets from Infisical (via strata) and copies the rendered file to `/opt/haven/etc/authentik/blueprints/haven-apps.yaml` on the server.
 
 The Authentik worker auto-applies blueprints from `/blueprints/custom/` on startup. Re-running the config pipeline updates existing resources in place — it is idempotent.

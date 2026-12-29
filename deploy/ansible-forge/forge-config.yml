@@ -466,19 +466,9 @@
         mode: "0755"
       when: configure_borg | bool
 
-    # Staging area the backup script materialises Postgres dumps, the k3s
-    # datastore snapshot, and PVC tars into before handing them to borg.
-    # 0700/root-owned: these hold full database contents and the cluster CA,
-    # so they must not be world-readable while they briefly exist on disk.
-    - name: Ensure backup staging directory exists
-      ansible.builtin.file:
-        path: "{{ haven_install_path }}/var/backup/forge"
-        state: directory
-        owner: root
-        group: root
-        mode: "0700"
-      when: configure_borg | bool
-
+    # No task for the staging folder (var/backup/forge): backup.sh creates it
+    # at 0700 at the start of every run and removes it at the end, because it
+    # holds database dumps and the cluster CA.
     - name: Deploy Forge backup script from template
       ansible.builtin.template:
         src: templates/backup.sh.j2

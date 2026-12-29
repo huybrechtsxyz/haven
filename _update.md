@@ -1007,10 +1007,11 @@ servers do the same things differently. Findings:
 - [ ] **F1 `dry_run` does nothing in `21`, `22`, `31`, `32`:** it skips the
       playbook, so nothing is checked. (In `10` it is a Terraform plan and
       in `33` validate + build: useful.)
-      `22` done in step 7 (#67): the playbook with `--check --diff`; `31`,
-      `32` and `21` follow in steps 8, 11, 12.
-- [ ] **F2 `configure_borg` defaults differ:** `22` true, `32` false. Forge
+      `22` done in step 7 (#67), `32` in step 8 (#68): the playbook with
+      `--check --diff`; `21` and `31` follow in steps 11, 12.
+- [x] **F2 `configure_borg` defaults differ:** `22` true, `32` false. Forge
       ran without backups for weeks because of it.
+      Done in step 8 (#68): `32` defaults to true too.
 - [ ] **F3 `23` `backup_before_deploy`:** runs `backup.sh` as an Ansible
       ad-hoc command (output not in the backup log); `33` has no such
       input. `25` / `35` `backup` does the same, properly.
@@ -1030,8 +1031,8 @@ servers do the same things differently. Findings:
 - [ ] **F7 Locks and limits:** only `24`, `25`, `26`, `35` have a lock; `21`–
       `23`, `31`–`34` and `36` none, and no limit (GitHub's 6 hours).
       `24`–`26` and `34`–`36` have the server lock and a 60-minute limit
-      (steps 1–6), `22` too (step 7, #67); `21`, `23` and `31`–`33` follow
-      in steps 8–12.
+      (steps 1–6), `22` and `32` too (steps 7, 8: #67, #68); `21`, `23`,
+      `31` and `33` follow in steps 9–12.
 - [x] **F8 Confirm words differ:** `RESTORE`, `FIX`, `UNINSTALL`,
       `RECREATE`, `DELETE`.
       Done in step 6 (#66): confirm = the action name in `24`, `34`, `36`;
@@ -1268,9 +1269,23 @@ workflows) are updated in the same step.
        the Storage Box host in the log (F12); the image-prune check shows
        only the `#Ansible:` line and the services check prints doubled
        lines (`systemctl` prints and exits non-zero), both fixed in step 8.
-8. [ ] **`32` → `forge-config.yml`**: the same, and `configure_borg`
+8. [x] **`32` → `forge-config.yml`**: the same, and `configure_borg`
        default true as on Hearth (F2). Check: a `dry_run`, then a normal
        run.
+       Done 2026-12-28 (#68): `branch-guard`, the key from
+       `hetzner-ssh-open`, lock `forge`, 60 minutes, `configure_borg`
+       true. The playbook hides the backup script's diff and runs its
+       read-only commands (Storage Box mounts, Edge Agent aliases and
+       image) in check mode too. `dry_run` (ok=33, changed=4: apt cache,
+       the `sudo` security update, the missing Grimoire folders `ttrpg`
+       and `ttrpg/books`, the Borg staging folder; mounts assert held,
+       Edge Agent 2.45.6 → 2.45.6), a normal run, and a second normal run
+       (changed=0). Grimoire checked afterwards: fine. Hearth's report
+       fixes (image-prune cron line, single services lines) are in #68
+       but not yet seen in a `22` run. Left: the playbook's "Ensure backup
+       staging directory exists" is redundant (`backup.sh` recreates the
+       folder and removes it after every run, so the task reports a
+       change after every nightly backup): remove it in step 9.
 9. [ ] **`23` → `hearth-deploy.yml`**: `backup_before_deploy` removed
        (F3; use x5 `backup`); `dry_run` renders and checks the Compose
        file without deploying, as `33` validates and builds. Check:
