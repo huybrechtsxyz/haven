@@ -1044,8 +1044,11 @@ servers do the same things differently. Findings:
       `26` has none.
 - [x] **F9 `backup-log` exists on Hearth only** (`25`), not on Forge (`35`).
       Done in step 4 (#64): both servers, one shared report.
-- [ ] **F10 File names follow no pattern:** `deploy-hearth-init.yml`,
+- [x] **F10 File names follow no pattern:** `deploy-hearth-init.yml`,
       `hearth-maintenance.yml`, `restore-forge.yml`.
+      Done in steps 7–13 (#67–#75): every workflow is `<area>-<kind>.yml`,
+      named `<nn> - <Area> - <Kind>`; `docs/guides/workflows.md` lists them
+      with the rules they all follow.
 - [x] **F11 One-off left in `26`:** `authentik-version-history-fix`.
       Done in step 5 (#65): removed with its `confirm` input.
 - [ ] **F12 Storage Box names in the public logs:** `STORAGEBOX_BACKUP_HOST`
@@ -1362,9 +1365,15 @@ workflows) are updated in the same step.
         changed=1: apt cache) without the warning. The `22` run also
         showed the #68 report fixes (image-prune line, single service
         lines).
-13. [ ] **`10` → `infra.yml`** and `ci-build.yml`: name only; `10` gets
+13. [x] **`10` → `infra.yml`** and `ci-build.yml`: name only; `10` gets
        lock `infra`. Then `docs/guides/workflows.md` rewritten for the
        new names and actions (F10 done).
+       Done 2026-12-29 (#75): `infra.yml`, "10 - Infra - Deploy",
+       `branch-guard`, lock `infra`, 60 minutes, `dry_run` through `env:`,
+       the redundant download of the build removed. `ci-build.yml` needed
+       nothing. workflows.md: row 10, the rules every workflow follows,
+       open points down to step 14. `dry_run`: validate and build ok,
+       Terraform "No changes".
 14. [ ] **Nothing private in the public logs** (F12, F13):
         - Storage Box names as secrets: `STORAGEBOX_BACKUP_HOST`,
           `STORAGEBOX_BACKUP_HEARTH_SUB`, `STORAGEBOX_BACKUP_FORGE_SUB` and
