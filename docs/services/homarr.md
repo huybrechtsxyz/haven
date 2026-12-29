@@ -9,7 +9,7 @@ Homarr runs on **Forge** (Hetzner CPX41, k3s) in the `system` Kubernetes namespa
 This was promoted from [future.md](../future.md)'s wishlist after a design discussion (see the design rationale below for why Homarr was chosen over the alternative, Homepage).
 
 **Prerequisites:**
-- `deploy-forge-init.yml` must have run successfully (k3s + Traefik installed).
+- `forge-init.yml` must have run successfully (k3s + Traefik installed).
 - DNS A record for `home.{domain}` must point at Forge's public IP (Forge terminates its own ingress).
 - The `system` namespace and cert-manager must already be deployed (Homarr's ingress depends on their `letsencrypt-staging`/`letsencrypt-prod` `ClusterIssuer`s).
 

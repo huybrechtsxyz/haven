@@ -1,0 +1,207 @@
+# ==============================================================================
+# Workflow: Forge — Init (one-time server bootstrap)
+# ==============================================================================
+# One-time initialisation of a fresh Forge VPS through
+# deploy/ansible-forge/forge-init.yml: installs k3s at the release pinned in
+# config/versions.yaml (artifact k3s) (single-node, Traefik enabled — Forge
+# terminates its own TLS via cert-manager, independent of Hearth's Caddy, so
+# Forge apps can be added/changed freely without ever touching Hearth),
+# creates the haven service user, optionally mounts the haven-data Storage
+# Box's SMB shares (media + docs libraries — subaccounts don't support NFS),
+# hardens SSH, and generates the BorgBackup SSH key pair. Idempotent (safe to
+# re-run) but normally only needed once per server: routine changes go
+# through forge-config.yml / forge-deploy.yml.
+#
+# dry_run runs the playbook with --check --diff: it lists what would change
+# and changes nothing. Use it on an existing server only. A real re-run
+# upgrades every package (upgrade: dist). On a brand-new server the preview
+# stops at "Enable and start k3s": k3s is only installed for real.
+#
+# Prerequisites: deploy-infra.yml must have run at least once (VPS exists).
+# ==============================================================================
+
+name: 31 - Forge - Init
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "Confirm branch to deploy (must match the branch this workflow runs on)"
+        type: string
+        required: true
+      dry_run:
+        description: "Dry run: run the playbook with --check --diff (existing server only; shows what would change, changes nothing)"
+        type: boolean
+        default: false
+      configure_borg:
+        description: "Initialise BorgBackup repo on Storage Box (run only after SSH key is authorised in Hetzner Robot)"
+        type: boolean
+        default: false
+      configure_smb:
+        description: "Mount haven-data Storage Box SMB shares (media at /mnt/haven-data-media, docs at /mnt/haven-data-docs) — Hetzner Storage Box subaccounts don't support NFS"
+        type: boolean
+        default: false
+      configure_portainer_agent:
+        description: "Install the Portainer Edge Agent (Kubernetes) — requires the 'Forge' environment to already exist in Portainer's Environments UI"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  # One run at a time on Forge (init, config, deploy, restore, maintenance, operations).
+  group: forge
+  cancel-in-progress: false
+
+env:
+  STRATA_OUTPUT: json
+  DEPLOYMENT: haven_deploy_prd
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
+jobs:
+  forge-init:
+    name: Init Forge
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Check the branch
+        uses: ./.github/actions/branch-guard
+        with:
+          branch: ${{ inputs.branch }}
+
+      # ------------------------------------------------------------------
+      # Tools, the k3s pin, and SSH on the Forge firewall (with the deploy key)
+      # ------------------------------------------------------------------
+      - name: Setup tools (VERSIONS.env)
+        uses: ./.github/actions/setup-tools
+        with:
+          ansible: "true"
+
+      - name: Install Ansible collections
+        uses: ./.github/actions/ansible-collections
+        with:
+          working-directory: deploy/ansible-forge
+
+      # The k3s release the installer may install: pinned in
+      # config/versions.yaml (artifact k3s), so a rerun can never jump versions.
+      # The playbook refuses to run without it, in check mode too.
+      - name: Read the k3s version (config/versions.yaml)
+        id: k3s
+        uses: ./.github/actions/k3s-version
+        with:
+          deployment: ${{ env.DEPLOYMENT }}
+
+      - name: Open temporary SSH access
+        id: ssh
+        uses: ./.github/actions/hetzner-ssh-open
+        with:
+          hetzner_api_token: ${{ secrets.HETZNER_API_TOKEN }}
+          server_name: haven-platform-forge
+          firewall_name: haven-platform-fw-forge
+          ssh_private_key: ${{ secrets.HETZNER_PRIVATE_KEY }}
+
+      # ------------------------------------------------------------------
+      # Init (one-time server initialisation)
+      # ------------------------------------------------------------------
+      # One strata call for the secrets the chosen options need.
+      - name: Write Ansible vars file for forge init
+        if: ${{ inputs.configure_borg || inputs.configure_smb || inputs.configure_portainer_agent }}
+        env:
+          INFISICAL_CLIENT_ID: ${{ secrets.INFISICAL_CLIENT_ID }}
+          INFISICAL_CLIENT_SECRET: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+          INFISICAL_PROJECT_ID: ${{ vars.INFISICAL_PROJECT_ID }}
+          CONFIGURE_BORG: ${{ inputs.configure_borg }}
+          CONFIGURE_SMB: ${{ inputs.configure_smb }}
+          CONFIGURE_PORTAINER_AGENT: ${{ inputs.configure_portainer_agent }}
+        run: |
+          KEYS=()
+          [ "$CONFIGURE_BORG" = "true" ] && KEYS+=(STORAGEBOX_BACKUP_FORGE_PASSWORD BORG_PASSPHRASE_FORGE)
+          [ "$CONFIGURE_SMB" = "true" ] && KEYS+=(STORAGEBOX_DATA_MEDIA_PASSWORD STORAGEBOX_DATA_DOCS_PASSWORD)
+          [ "$CONFIGURE_PORTAINER_AGENT" = "true" ] && KEYS+=(PORTAINER_EDGE_ID PORTAINER_EDGE_KEY)
+          set +e
+          VALUES=$(strata values get "$DEPLOYMENT" "${KEYS[@]}" --output json)
+          STATUS=$?
+          set -e
+          if [ $STATUS -ne 0 ]; then
+            echo "::error::strata values get failed (exit $STATUS). Non-sensitive error detail:"
+            echo "$VALUES" | jq -r '.diagnostics[]? | "\(.location // "-"): \(.message)"' 2>/dev/null || echo "(no parseable error detail)"
+            exit $STATUS
+          fi
+          value() { echo "$VALUES" | jq -r --arg k "$1" '.data.results[$k]'; }
+
+          VARS_FILE="$RUNNER_TEMP/init_vars.yml"
+          (umask 077 && : > "$VARS_FILE")
+          if [ "$CONFIGURE_BORG" = "true" ]; then
+            cat >> "$VARS_FILE" << VARSEOF
+          storagebox_backup_host: "${{ vars.STORAGEBOX_BACKUP_HOST }}"
+          storagebox_backup_subaccount: "${{ vars.STORAGEBOX_BACKUP_FORGE_SUB }}"
+          storagebox_backup_password: "$(value STORAGEBOX_BACKUP_FORGE_PASSWORD)"
+          borg_passphrase: "$(value BORG_PASSPHRASE_FORGE)"
+          VARSEOF
+          fi
+          if [ "$CONFIGURE_SMB" = "true" ]; then
+            # media + docs sub-accounts live on the SAME haven-data Storage Box
+            # but have independent passwords; one configure_smb flag mounts both.
+            cat >> "$VARS_FILE" << VARSEOF
+          storagebox_data_host: "${{ vars.STORAGEBOX_DATA_HOST }}"
+          storagebox_data_media_subaccount: "${{ vars.STORAGEBOX_DATA_MEDIA_SUB }}"
+          storagebox_data_media_password: "$(value STORAGEBOX_DATA_MEDIA_PASSWORD)"
+          storagebox_data_docs_subaccount: "${{ vars.STORAGEBOX_DATA_DOCS_SUB }}"
+          storagebox_data_docs_password: "$(value STORAGEBOX_DATA_DOCS_PASSWORD)"
+          VARSEOF
+          fi
+          if [ "$CONFIGURE_PORTAINER_AGENT" = "true" ]; then
+            cat >> "$VARS_FILE" << VARSEOF
+          portainer_edge_id: "$(value PORTAINER_EDGE_ID)"
+          portainer_edge_key: "$(value PORTAINER_EDGE_KEY)"
+          VARSEOF
+          fi
+
+      - name: Run forge-init playbook${{ inputs.dry_run && ' (--check --diff)' || '' }}
+        working-directory: deploy/ansible-forge
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          CONFIGURE_BORG: ${{ inputs.configure_borg }}
+          CONFIGURE_SMB: ${{ inputs.configure_smb }}
+          CONFIGURE_PORTAINER_AGENT: ${{ inputs.configure_portainer_agent }}
+          K3S_VERSION: ${{ steps.k3s.outputs.version }}
+          SERVER_IP: ${{ steps.ssh.outputs.server_ip }}
+          SSH_KEY: ${{ steps.ssh.outputs.ssh_key }}
+        run: |
+          CHECK=()
+          if [ "$DRY_RUN" = "true" ]; then
+            CHECK=(--check --diff)
+          fi
+          VARS=(
+            -e k3s_version="$K3S_VERSION"
+            -e configure_borg="$CONFIGURE_BORG"
+            -e configure_portainer_agent="$CONFIGURE_PORTAINER_AGENT"
+          )
+          if [ -f "$RUNNER_TEMP/init_vars.yml" ]; then
+            VARS+=(-e @"$RUNNER_TEMP/init_vars.yml")
+          fi
+          ansible-playbook forge-init.yml \
+            -i "$SERVER_IP," \
+            --private-key "$SSH_KEY" \
+            "${CHECK[@]}" \
+            "${VARS[@]}"
+
+      - name: Clean up
+        if: ${{ always() }}
+        run: rm -f "$RUNNER_TEMP/init_vars.yml"
+
+      # ------------------------------------------------------------------
+      # Cleanup — always remove temporary SSH rule and the deploy key
+      # ------------------------------------------------------------------
+      - name: Close temporary SSH access
+        if: ${{ always() }}
+        uses: ./.github/actions/hetzner-ssh-close
+        with:
+          hetzner_api_token: ${{ secrets.HETZNER_API_TOKEN }}
+          firewall_id: ${{ steps.ssh.outputs.firewall_id }}

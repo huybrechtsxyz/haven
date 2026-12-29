@@ -18,7 +18,7 @@ Forge is the workload VPS: a single-node k3s cluster on a Hetzner CPX41 that hos
 
 ### Step 1 — Bootstrap the server
 
-Run **`31 - Forge - Init`** (`deploy-forge-init.yml`) with the flags below. This is idempotent — safe to re-run.
+Run **`31 - Forge - Init`** (`forge-init.yml`) with the flags below. This is idempotent — safe to re-run. On an existing server, `dry_run: true` runs the playbook with `--check --diff`: it shows what a re-run would change (a re-run upgrades every package) and changes nothing. On a brand-new server the preview stops at "Enable and start k3s".
 
 **First run** (installs k3s, creates the `haven` user, hardens SSH — leave optional flags off):
 

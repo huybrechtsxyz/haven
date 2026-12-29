@@ -7,7 +7,7 @@
 [Yuvomi](https://github.com/ulsklyc/yuvomi) (formerly named Oikos) runs on **Forge** (Hetzner CPX41, k3s), in its own `family` Kubernetes namespace. It's a single Node.js/Express + SQLite container bundling 20 independent modules — tasks, calendar, shopping, meals/recipes, pantry, documents, inventory, budget, housekeeping, waste collection, rewards, health, schedule, notes & contacts, birthdays, family/members, reminders, API tokens, backup — replacing what would otherwise be a dozen separate subscription apps.
 
 **Prerequisites:**
-- `deploy-forge-init.yml` must have run successfully at least once (k3s + Traefik installed).
+- `forge-init.yml` must have run successfully at least once (k3s + Traefik installed).
 - The `system` namespace's cert-manager must already be deployed.
 - A DNS A record for `family.{domain}` pointing directly at Forge's public IP.
 - An Immich API key (Settings → API Keys, `asset.read` + `asset.view` permissions).
