@@ -221,7 +221,7 @@ rclone sync --verbose \
 
 **Step-by-step:**
 
-1. **Rebuild infrastructure.** Run `deploy-infra.yml` → `hearth-init.yml` → `forge-init.yml`. Both `*-init.yml` playbooks generate a fresh Borg SSH keypair and automatically re-authorize it against your existing Storage Box sub-account (using the Storage Box password from Infisical) — you do not need to recover an old private key.
+1. **Rebuild infrastructure.** Run `infra.yml` → `hearth-init.yml` → `forge-init.yml`. Both `*-init.yml` playbooks generate a fresh Borg SSH keypair and automatically re-authorize it against your existing Storage Box sub-account (using the Storage Box password from Infisical) — you do not need to recover an old private key.
 
 2. **If the Storage Box itself was also destroyed** (not just the VPS): order a replacement box, then `rclone sync` the latest copy back down from kDrive (Tier 2) before continuing — kDrive's 30-day version history is what makes the Storage Box itself disposable.
 

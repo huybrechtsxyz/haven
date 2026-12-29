@@ -17,7 +17,7 @@
 # upgrades every package (upgrade: dist). On a brand-new server the preview
 # stops at "Enable and start k3s": k3s is only installed for real.
 #
-# Prerequisites: deploy-infra.yml must have run at least once (VPS exists).
+# Prerequisites: infra.yml must have run at least once (VPS exists).
 # ==============================================================================
 
 name: 31 - Forge - Init

@@ -6,7 +6,7 @@
 
 Hearth is the core VPS. It runs as a single Docker Compose stack on a Hetzner CX23: Caddy, Authentik, Vaultwarden, and Portainer.
 
-**Prerequisites:** `deploy-infra.yml` must have run successfully (VPS + firewall exist, see [infrastructure.md](./infrastructure.md)), DNS A records must be configured at INWX (see [Infrastructure DNS Records](./infrastructure.md#infrastructure-dns-records)), and all Infisical Cloud secrets must already be populated (see [setup.md](./setup.md)).
+**Prerequisites:** `infra.yml` must have run successfully (VPS + firewall exist, see [infrastructure.md](./infrastructure.md)), DNS A records must be configured at INWX (see [Infrastructure DNS Records](./infrastructure.md#infrastructure-dns-records)), and all Infisical Cloud secrets must already be populated (see [setup.md](./setup.md)).
 
 > **No bootstrap phase needed.** Infisical is a **SaaS** ([Infisical Cloud](./setup.md#infisical-cloud-setup)), so every secret already exists in Infisical *before* Hearth is ever provisioned. Hearth deploys in one pass. All bootstrap services (Infisical, Terraform Cloud, Bitwarden Cloud) are hosted externally and are not part of the Hearth VPS.
 

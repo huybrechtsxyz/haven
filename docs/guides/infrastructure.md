@@ -24,7 +24,7 @@ The Hetzner Cloud project, SSH deployment key, and API token should already be s
 
 > The SSH public key is registered at **project level** — Terraform injects it into every VPS it creates (Hearth, Forge, any future nodes). One key pair covers all servers.
 
-The VPS provisioning and configuration is handled by the `deploy-infra.yml` GitHub Actions workflow — there's no need to manually create or configure VPS instances at this stage. The workflow provisions the VPS, configures it with Ansible, and deploys the Docker Compose stack.
+The VPS provisioning and configuration is handled by the `infra.yml` GitHub Actions workflow — there's no need to manually create or configure VPS instances at this stage. The workflow provisions the VPS, configures it with Ansible, and deploys the Docker Compose stack.
 
 ### Infrastructure Workflow
 
@@ -33,11 +33,11 @@ The VPS provisioning and configuration is handled by the `deploy-infra.yml` GitH
 
 The configuration for haven is defined in the `config/` directory using Strata's Kubernetes-style schema. Strata reads these YAML files and generates the Terraform artifacts consumed by the deployment workflow.
 
-Infrastructure provisioning is handled by the `deploy-infra.yml` GitHub Actions workflow. This workflow uses the Hetzner API and the deployment SSH key to provision the VPS and apply Terraform changes.
+Infrastructure provisioning is handled by the `infra.yml` GitHub Actions workflow. This workflow uses the Hetzner API and the deployment SSH key to provision the VPS and apply Terraform changes.
 
 When we first run the deployment workflows, they will provision the infrastructure defined in the Strata configuration. This includes creating the VPS instance for the hearth system, setting up the firewall rules, and configuring the network settings.
 
-GitHub Actions → Select `deploy-infra` → Run workflow. This runs `strata build run haven_deploy_prd` + Terraform to provision the VPS, firewall, and network. Use these inputs:
+GitHub Actions → Select `10 - Infra - Deploy` (`infra.yml`) → Run workflow. This runs `strata build run haven_deploy_prd` + Terraform to provision the VPS, firewall, and network. Use these inputs:
 
 | Input     | Value           | Notes                                                                                                                   |
 | --------- | --------------- | ----------------------------------------------------------------------------------------------------------------------- |

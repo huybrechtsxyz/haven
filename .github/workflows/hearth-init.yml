@@ -13,7 +13,7 @@
 # restarts all containers. On a brand-new server the preview stops at the
 # haven user: the docker group exists only once Docker is really installed.
 #
-# Prerequisites: deploy-infra.yml must have run at least once (VPS exists).
+# Prerequisites: infra.yml must have run at least once (VPS exists).
 # ==============================================================================
 
 name: 21 - Hearth - Init

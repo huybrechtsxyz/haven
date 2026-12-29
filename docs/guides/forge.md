@@ -8,7 +8,7 @@ Forge is the workload VPS: a single-node k3s cluster on a Hetzner CPX41 that hos
 
 **Before you start:**
 
-- `deploy-infra.yml` has run successfully, the Forge VPS and its firewall exist (see [infrastructure.md](./infrastructure.md))
+- `infra.yml` has run successfully, the Forge VPS and its firewall exist (see [infrastructure.md](./infrastructure.md))
 - DNS A records for every app hostname point at Forge's public IP at INWX (see [domains.md](./domains.md))
 - All Infisical secrets are populated (see [setup.md](./setup.md))
 
