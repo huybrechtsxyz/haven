@@ -6,7 +6,7 @@
 # section below for why — Forge's k3s API has no public LB, only reachable on
 # the Hetzner private network or localhost on the node itself).
 #
-# Prerequisites: deploy-infra.yml and forge-init.yml must have run
+# Prerequisites: infra.yml and forge-init.yml must have run
 # at least once (VPS exists and is initialised). Pair with
 # forge-config.yml for routine LAN-routing drift correction.
 #
@@ -377,7 +377,7 @@ jobs:
             "https://api.hetzner.cloud/v1/servers?name=haven-platform-hearth" \
             | jq -r '.servers[0].private_net[0].ip // empty')
           if [ -z "$ip" ]; then
-            echo "::error::Hearth private IP not found. Run deploy-infra.yml first."
+            echo "::error::Hearth private IP not found. Run infra.yml first."
             exit 1
           fi
           echo "ip=$ip" >> "$GITHUB_OUTPUT"

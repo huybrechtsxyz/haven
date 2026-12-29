@@ -80,7 +80,7 @@ The deployment `haven_deploy_prd` runs three steps (`strata deploy steps haven_d
 
 | Step | Tool | What | Run by |
 | --- | --- | --- | --- |
-| `infrastructure` | Terraform | both VMs, firewalls, network, SSH key | `10 - Infra - haven` (`deploy run --scope infra`) |
+| `infrastructure` | Terraform | both VMs, firewalls, network, SSH key | `10 - Infra - Deploy` (`deploy run --scope infra`) |
 | `applications_hearth` | Compose | renders Hearth's `docker-compose.yml` — **build only** | `23 - Hearth - Deploy` copies it via Ansible |
 | `applications_forge` | Helm | Forge's namespaces, in the listed order | `33 - Forge - Deploy` (`deploy run --stage applications_forge`) |
 

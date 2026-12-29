@@ -71,7 +71,7 @@ runs:
           "https://api.hetzner.cloud/v1/servers?name=${{ inputs.server_name }}" \
           | jq -r '.servers[0].public_net.ipv4.ip')
         if [ -z "$ip" ] || [ "$ip" = "null" ]; then
-          echo "::error::Server '${{ inputs.server_name }}' not found. Run deploy-infra.yml first."
+          echo "::error::Server '${{ inputs.server_name }}' not found. Run infra.yml first."
           exit 1
         fi
         echo "ip=$ip" >> "$GITHUB_OUTPUT"

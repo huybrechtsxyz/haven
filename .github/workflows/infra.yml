@@ -5,14 +5,16 @@
 # No SSH access needed — this is API-only.
 #
 # Run order (full stack from scratch):
-#   1. deploy-infra.yml   (this file — terraform)
+#   1. infra.yml          (this file — terraform)
 #   2. hearth-init.yml / hearth-config.yml / hearth-deploy.yml
 #      (server init + config + Docker Compose deploy)
 #   3. forge-init.yml / forge-config.yml / forge-deploy.yml
 #      (server init + config + k3s Helm deploy)
+#
+# dry_run runs the Terraform plan only (no apply) and shows it.
 # ==============================================================================
 
-name: 10 - Infra - haven
+name: 10 - Infra - Deploy
 
 on:
   workflow_dispatch:
@@ -29,6 +31,12 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  # One Terraform run at a time. A job holds one lock only: a 2x or 3x run
+  # on a server this run replaces is not held back.
+  group: infra
+  cancel-in-progress: false
+
 env:
   STRATA_OUTPUT: json
   STRATA_WORK_PATH: ${{ github.workspace }}
@@ -40,31 +48,16 @@ jobs:
     name: Provision infrastructure
     runs-on: ubuntu-latest
     environment: production
+    timeout-minutes: 60
 
     steps:
-      # ------------------------------------------------------------------
-      # Checkout
-      # ------------------------------------------------------------------
       - name: Checkout repository
         uses: actions/checkout@v6
 
-      # ------------------------------------------------------------------
-      # Safety: block main branch deployments
-      # ------------------------------------------------------------------
-      - name: Block deployment from main branch
-        run: |
-          if [ "${{ github.ref_name }}" = "main" ]; then
-            echo "::error::Deployment from 'main' is blocked. Use a feature branch."
-            exit 1
-          fi
-          if [ "${{ inputs.branch }}" = "main" ]; then
-            echo "::error::Branch input cannot be 'main'. Use a feature branch."
-            exit 1
-          fi
-          if [ "${{ inputs.branch }}" != "${{ github.ref_name }}" ]; then
-            echo "::error::Branch input '${{ inputs.branch }}' does not match the running branch '${{ github.ref_name }}'. Re-run from the correct branch."
-            exit 1
-          fi
+      - name: Check the branch
+        uses: ./.github/actions/branch-guard
+        with:
+          branch: ${{ inputs.branch }}
 
       # ------------------------------------------------------------------
       # Install tools
@@ -90,6 +83,8 @@ jobs:
         run: |
           strata build run "$DEPLOYMENT"
 
+      # Kept for 14 days to inspect what was built; the deploy below uses
+      # build/ directly (same job).
       - name: Upload build output
         uses: actions/upload-artifact@v7
         with:
@@ -100,12 +95,6 @@ jobs:
       # ------------------------------------------------------------------
       # Deploy infrastructure (Terraform)
       # ------------------------------------------------------------------
-      - name: Download build output
-        uses: actions/download-artifact@v8
-        with:
-          name: platform-build
-          path: build/
-
       - name: Deploy infrastructure
         env:
           # Terraform Cloud auth (read directly by the terraform/tofu CLI — not a strata-resolved secret)
@@ -118,6 +107,7 @@ jobs:
           INFISICAL_CLIENT_ID: ${{ secrets.INFISICAL_CLIENT_ID }}
           INFISICAL_CLIENT_SECRET: ${{ secrets.INFISICAL_CLIENT_SECRET }}
           INFISICAL_PROJECT_ID: ${{ vars.INFISICAL_PROJECT_ID }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
           # --scope infra restricts this run to the `infrastructure` step (the one
           # Terraform root for both VMs). This workflow is API-only (no
@@ -126,7 +116,7 @@ jobs:
           #
           # strata (2.20+) skips the apply of a plan without changes, so an
           # unchanged infrastructure is not an error on Terraform Cloud.
-          if [ "${{ inputs.dry_run }}" = "true" ]; then
+          if [ "$DRY_RUN" = "true" ]; then
             strata deploy run "$DEPLOYMENT" --scope infra --dry-run
           else
             strata deploy run "$DEPLOYMENT" --scope infra
@@ -143,7 +133,7 @@ jobs:
             echo "No terraform build directory found — skipping plan display."
             exit 0
           fi
-          cd "$TF_DIR"
+          cd "$TF_DIR" || exit 1
           shopt -s nullglob
           for f in *.tfplan; do
             echo "::group::Terraform plan — $f"

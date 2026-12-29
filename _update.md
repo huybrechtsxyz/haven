@@ -1004,12 +1004,12 @@ into operations, or maintenance with operations was considered and
 rejected (other prerequisites, other risk). What is wrong is that the two
 servers do the same things differently. Findings:
 
-- [ ] **F1 `dry_run` does nothing in `21`, `22`, `31`, `32`:** it skips the
+- [x] **F1 `dry_run` does nothing in `21`, `22`, `31`, `32`:** it skips the
       playbook, so nothing is checked. (In `10` it is a Terraform plan and
       in `33` validate + build: useful.)
       `22` done in step 7 (#67), `32` in step 8 (#68): the playbook with
       `--check --diff`; `23` in step 9 (#69) too, up to `.env`; `21` in
-      step 11 (#72), existing server only; `31` follows in step 12.
+      step 11 (#72), existing server only; `31` in step 12 (#73) too.
 - [x] **F2 `configure_borg` defaults differ:** `22` true, `32` false. Forge
       ran without backups for weeks because of it.
       Done in step 8 (#68): `32` defaults to true too.
@@ -1030,13 +1030,14 @@ servers do the same things differently. Findings:
       and per volume.
       Done in step 1 (#58): per database and per volume, only their
       services stopped; rollback since step 2 (#60) too.
-- [ ] **F7 Locks and limits:** only `24`, `25`, `26`, `35` have a lock; `21`–
+- [x] **F7 Locks and limits:** only `24`, `25`, `26`, `35` have a lock; `21`–
       `23`, `31`–`34` and `36` none, and no limit (GitHub's 6 hours).
       `24`–`26` and `34`–`36` have the server lock and a 60-minute limit
       (steps 1–6), `22`, `32` and `23` too (steps 7–9: #67–#69); `33`
       has lock `forge` and 120 minutes (step 10, #71: each `helm upgrade`
       may take 30); `21` too (step 11, #72: `hearth`, 60 minutes); `31`
-      follows in step 12.
+      in step 12 (#73: `forge`, 60 minutes). `10` gets lock `infra` in
+      step 13.
 - [x] **F8 Confirm words differ:** `RESTORE`, `FIX`, `UNINSTALL`,
       `RECREATE`, `DELETE`.
       Done in step 6 (#66): confirm = the action name in `24`, `34`, `36`;
@@ -1339,12 +1340,28 @@ workflows) are updated in the same step.
         else `ok`: init and config agree on the live server. It showed a
         deprecation: `ansible_distribution_release` (top-level facts stop
         in ansible-core 2.24), fixed in step 12.
-12. [ ] **`31` → `forge-init.yml`**: the same (`dry_run` as `--check
+12. [x] **`31` → `forge-init.yml`**: the same (`dry_run` as `--check
         --diff`). Also: `ansible_facts['distribution_release']` in
         `hearth-init.yml` and `inject_facts_as_vars = False` in both
         `ansible.cfg`, so a fact used by its old name fails now, not at
         2.24. Check: `31` `dry_run`; `21`, `22` and `32` `dry_run` without
         the deprecation warning.
+        Done 2026-12-29 (#73, #74): `branch-guard`, the key from
+        `hetzner-ssh-open`, lock `forge`, 60 minutes, one `strata values
+        get` for the chosen options, vars file in `$RUNNER_TEMP`. The
+        playbook runs its read-only checks in check mode too (node Ready,
+        Traefik, ExternalName, Edge Agent, mounts, Storage Box SSH test,
+        borg info). The first `dry_run` showed two init bugs, fixed in
+        #74: the mount-point task wanted the live shares at 0755 (their
+        0777 comes from the mount options): now only while not mounted;
+        and the Borg key was shown with an empty host: now only with a
+        host and sub-account. Then `31` `dry_run`: ok=21, changed=0. Facts
+        fix: `21` (ok=20, changed=2: 4 packages, the GPG key artefact),
+        `22` (ok=33, changed=3: apt cache, the same 4 packages, the
+        blueprint comment from step 10's rename) and `32` (ok=26,
+        changed=1: apt cache) without the warning. The `22` run also
+        showed the #68 report fixes (image-prune line, single service
+        lines).
 13. [ ] **`10` → `infra.yml`** and `ci-build.yml`: name only; `10` gets
        lock `infra`. Then `docs/guides/workflows.md` rewritten for the
        new names and actions (F10 done).

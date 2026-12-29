@@ -4,14 +4,24 @@ Every workflow in [`.github/workflows/`](../../.github/workflows/), by number. A
 
 The number says what a workflow touches: `1x` infrastructure, `2x` Hearth, `3x` Forge. Within a server: `x1` init, `x2` config, `x3` deploy, `x4` restore, `x5` maintenance, `x6` operations.
 
-**Lock** is the GitHub concurrency group: runs in the same group wait for each other instead of overlapping (a deploy during a reboot, a restore during a backup). Only one run can wait per group: a third run cancels the one that is waiting, never the one that is running. **Limit** is `timeout-minutes`; without one GitHub stops a job after 6 hours.
+**Lock** is the GitHub concurrency group: runs in the same group wait for each other instead of overlapping (a deploy during a reboot, a restore during a backup). Only one run can wait per group: a third run cancels the one that is waiting, never the one that is running. A job holds one lock only: a `10` run that replaces a server does not hold back a `2x` or `3x` run on it. **Limit** is `timeout-minutes`; without one GitHub stops a job after 6 hours.
+
+Rules every hand-started workflow follows:
+
+- **File and name:** `<area>-<kind>.yml`, named `<nn> - <Area> - <Kind>` (`hearth-config.yml` is `22 - Hearth - Config`).
+- **First input `branch`**, checked by `branch-guard`: never `main`, always the running branch.
+- **One lock per area** (`infra`, `hearth`, `forge`) and a limit on every job.
+- **`dry_run` is a real preview:** a Terraform plan (`10`), the playbook with `--check --diff` (`x1` on an existing server, `x2`, and `23` up to `.env`), or validate and build (`33`). It changes nothing.
+- **Destructive actions need `confirm` = the action name**, checked before SSH opens.
+- **SSH through the shared actions:** `hetzner-ssh-open` opens the firewall for the runner and writes the deploy key, `hetzner-ssh-close` removes both, also when a run fails.
+- **Inputs reach scripts through `env:`**, never written into a script (the Storage Box variables still are, until step 14 below); files that hold secrets go to `$RUNNER_TEMP` and are deleted at the end.
 
 ## Build and infrastructure
 
 | # | File | Inputs / actions | What it does | Lock | Limit |
 |---|---|---|---|---|---|
 | — | `ci-build.yml` | runs on every pull request and push to `main` | Helm brace guard, `helm lint`, `strata validate --strict` and `build run`, `terraform fmt` / `validate`, shellcheck and [`scripts/test/run.sh`](../../scripts/test/run.sh) on the server scripts. No secrets; touches nothing. | — | — |
-| 10 | `deploy-infra.yml` | `dry_run` | Terraform: both servers, the private network, the firewalls (Hetzner API only, no SSH) | — | — |
+| 10 | `infra.yml` | `dry_run` (Terraform plan, no apply) | Terraform: both servers, the private network, the firewalls (Hetzner API only, no SSH) | `infra` | 60 min |
 
 ## Hearth (Docker Compose)
 
@@ -52,4 +62,4 @@ The number says what a workflow touches: `1x` infrastructure, `2x` Hearth, `3x` 
 
 Tracked in `_update.md` (Phase 7):
 
-- Names: `10` becomes `infra.yml` with lock `infra` (Plan B step 13); every server workflow already has its lock, its limit, `branch-guard` and `hetzner-ssh-open` / `-close`.
+- Private data in public logs: the Storage Box names (repository variables, printed by `21`, `22`, `24`, `31`, `32`, `34`) and the Caddy access lines in `23`. Plan B step 14.
