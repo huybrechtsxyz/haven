@@ -430,6 +430,9 @@
       changed_when: force_unmount.rc == 0
       failed_when: false
 
+    # Only while not mounted: on a mounted share the path is the share's
+    # root, whose 0777 comes from the mount options (dir_mode=0777, nounix)
+    # and must stay. Setting 0755 there reported a change on every run.
     - name: Create haven-data Storage Box mount points
       ansible.builtin.file:
         path: "{{ item }}"
@@ -440,6 +443,7 @@
       loop:
         - /mnt/haven-data-media
         - /mnt/haven-data-docs
+      when: item not in (ansible_facts['mounts'] | map(attribute='mount') | list)
 
     # =========================================================================
     # Storage Box SMB mounts (haven-data — media + docs sub-accounts)
@@ -635,7 +639,9 @@
             cat /opt/haven/.ssh/borg_ed25519.pub | \
               ssh -p23 {{ storagebox_backup_subaccount }}@{{ storagebox_backup_host }} install-ssh-key
           ============================================================
-      when: storagebox_backup_host is defined and storagebox_backup_subaccount is defined
+      when: >-
+        storagebox_backup_host | default('') | length > 0
+        and storagebox_backup_subaccount | default('') | length > 0
 
     # =========================================================================
     # BorgBackup repository init (Step 2 — only when configure_borg=true)
