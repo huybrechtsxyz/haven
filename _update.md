@@ -1532,7 +1532,7 @@ workflows) are updated in the same step.
         - [ ] Firefly auto-import: a file dropped in `import/firefly`
               is in Firefly after the next 04:00 run (closes Phase 0's
               "Firefly pins").
-21. [ ] **The CLIs in the weekly report** (branch `tool-versions`): `05`
+21. [x] **The CLIs in the weekly report** (branch `tool-versions`): `05`
         also reads `VERSIONS.env`: strata, Terraform and Helm from their
         GitHub releases (the lookup k3s used, now for any repository; the
         tag's `v` stripped), ansible-core from PyPI (versions with a file
@@ -1543,6 +1543,9 @@ workflows) are updated in the same step.
         on 2026-12-30: strata 2.22.0 (↗), Terraform 1.17.3, Helm 4.3.3,
         ansible-core 2.22.1 (⬆): the Phase 5 to-do list, a next step.
         Check: a `05` run from the branch, 32 rows, no lookup failed.
+        Done 2026-12-30: `05` from the branch: `--check` clean, 32
+        components, no lookup failed (GitHub API with the run's token,
+        PyPI); 20 ✓, 3 ⬆, 9 ↗. The four CLI rows as tried locally.
 
 ---
 
