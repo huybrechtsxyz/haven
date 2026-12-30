@@ -4,8 +4,9 @@
 # PyYAML ("python", not the python3 stand-in in fakes/). Run by run.sh.
 
 # A small repository: one pinned image, one pinned chart (HTTP), one OCI
-# chart, k3s, one module image, the Portainer agent; and its pins as
-# `strata version show prd --output json` writes them.
+# chart, k3s, one module image, the Portainer agent, three CLIs in
+# VERSIONS.env; and its pins as `strata version show prd --output json`
+# writes them.
 version_repo() {
   python -c 'import yaml' 2>/dev/null || skip "python with PyYAML is not installed"
   mkdir -p "$T/repo/config/forge/modules" "$T/repo/deploy/ansible-forge/vars"
@@ -34,6 +35,8 @@ spec:
     image: {repository: lscr.io/linuxserver/kavita, tag: v0.9.2-ls137}
 EOF
   echo 'portainer_agent_image: portainer/agent:2.45.6' > "$T/repo/deploy/ansible-forge/vars/main.yml"
+  printf '%s\n' '# tools' 'HAVEN_VERSION=1.0.0' 'STRATA_VERSION=2.21.1' 'PYTHON_VERSION=3.13' \
+    'HELM_VERSION=4.3.2' 'ANSIBLE_CORE_VERSION=2.22.0' > "$T/repo/VERSIONS.env"
   cat > "$T/pins.json" <<'EOF'
 {"data": {"pins": [
   {"category": "images", "target": "db", "version": "docker.io/library/postgres:16.16-alpine", "status": "current"},
@@ -63,9 +66,12 @@ all_tags() {
     'image docker.io/library/postgres=["16.16-alpine","16.17-alpine","16.17","17.8-alpine","18.0-alpine","19beta1-alpine","16.18-alpine3.22","latest"]' \
     'chart https://charts.example/index.yaml gatus=["1.5.0","1.6.0"]' \
     'image ghcr.io/homarr-labs/charts/homarr=["8.47.1","9.0.0"]' \
-    'k3s github releases=["v1.37.4-k3s1","v1.37.6-k3s1","v1.38.1-k3s1"]' \
+    'github k3s-io/k3s=["v1.37.4-k3s1","v1.37.6-k3s1","v1.38.1-k3s1"]' \
     'image lscr.io/linuxserver/kavita=["v0.9.2-ls137","v0.9.2-ls140","v0.10.0-ls1","latest","nightly"]' \
-    'image docker.io/portainer/agent=["2.45.6","2.45.6-alpine"]'
+    'image docker.io/portainer/agent=["2.45.6","2.45.6-alpine"]' \
+    'github huybrechtsxyz/strata=["v2.21.1","v2.22.0","v2.21.0"]' \
+    'github helm/helm=["v4.3.2","v3.22.2","v4.3.1"]' \
+    'pypi ansible-core=["2.22.0","2.22.1rc1","2.21.7","2.23.0b1"]'
 }
 
 test_version_check_reports_line_major_and_newest() {
@@ -81,7 +87,15 @@ test_version_check_reports_line_major_and_newest() {
   assert_contains "$T/report" '| ⬆ k3s | pin artifacts | `v1.37.4-k3s1` | **v1.37.6-k3s1** | **v1.38.1-k3s1** | **v1.38.1-k3s1** |  |'
   assert_contains "$T/report" '| ⬆ kavita | module configuration/image | `v0.9.2-ls137` | **v0.9.2-ls140** | **v0.10.0-ls1** | **v0.10.0-ls1** |  |'
   assert_contains "$T/report" '| ✓ portainer-agent | vars portainer_agent_image | `2.45.6` | — | — | — |  |'
-  assert_contains "$T/report" "6 components: 1 current (✓), 3 with a newer release in their line (⬆), 2 only with a newer minor or major (↗)."
+  # CLIs: the release tag's v is stripped; Helm 3 is older, not newer; an
+  # ansible-core rc or beta has another shape. Python and HAVEN_VERSION
+  # are not checked.
+  assert_contains "$T/report" '| ↗ strata | VERSIONS.env STRATA_VERSION | `2.21.1` | — | **2.22.0** | **2.22.0** |  |'
+  assert_contains "$T/report" '| ✓ helm | VERSIONS.env HELM_VERSION | `4.3.2` | — | — | — |  |'
+  assert_contains "$T/report" '| ✓ ansible-core | VERSIONS.env ANSIBLE_CORE_VERSION | `2.22.0` | — | — | — |  |'
+  assert_not_contains "$T/report" 'PYTHON_VERSION'
+  assert_not_contains "$T/report" 'HAVEN_VERSION'
+  assert_contains "$T/report" "9 components: 3 current (✓), 3 with a newer release in their line (⬆), 3 only with a newer minor or major (↗)."
 }
 
 # A registry that does not answer: the row says so, the run fails after the

@@ -749,8 +749,10 @@ Order, lowest risk first:
 
 ## Phase 5 — Tools
 
-`VERSIONS.env` pins the CLIs the workflows install. Bump one, run
-`CI - Build` and a dry run of the workflows that use it:
+`VERSIONS.env` pins the CLIs the workflows install. The weekly `05 -
+Versions - Check` reports a newer strata, Terraform, Helm or ansible-core
+(Plan B step 21). Bump one, run `CI - Build` and a dry run of the
+workflows that use it:
 
 - [ ] **strata** — `STRATA_VERSION`, then `strata sln update` and commit the
       regenerated skill and schemas.
@@ -1530,6 +1532,20 @@ workflows) are updated in the same step.
         - [ ] Firefly auto-import: a file dropped in `import/firefly`
               is in Firefly after the next 04:00 run (closes Phase 0's
               "Firefly pins").
+21. [x] **The CLIs in the weekly report** (branch `tool-versions`): `05`
+        also reads `VERSIONS.env`: strata, Terraform and Helm from their
+        GitHub releases (the lookup k3s used, now for any repository; the
+        tag's `v` stripped), ansible-core from PyPI (versions with a file
+        not yanked; rc and beta have another shape). Not Python (3.13 is a
+        minor pin setup-python resolves) nor `HAVEN_VERSION`. 32
+        components. Test: strata ↗, Helm 3 not newer than 4, ansible-core
+        rc/beta ignored, Python and `HAVEN_VERSION` absent. Tried locally
+        on 2026-12-30: strata 2.22.0 (↗), Terraform 1.17.3, Helm 4.3.3,
+        ansible-core 2.22.1 (⬆): the Phase 5 to-do list, a next step.
+        Check: a `05` run from the branch, 32 rows, no lookup failed.
+        Done 2026-12-30: `05` from the branch: `--check` clean, 32
+        components, no lookup failed (GitHub API with the run's token,
+        PyPI); 20 ✓, 3 ⬆, 9 ↗. The four CLI rows as tried locally.
 
 ---
 

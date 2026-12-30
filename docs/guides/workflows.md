@@ -22,7 +22,7 @@ Rules every hand-started workflow follows:
 | # | File | Inputs / actions | What it does | Lock | Limit |
 |---|---|---|---|---|---|
 | — | `ci-build.yml` | runs on every pull request and push to `main` | Helm brace guard, `helm lint`, `strata validate --strict` and `build run`, `terraform fmt` / `validate`, shellcheck and [`scripts/test/run.sh`](../../scripts/test/run.sh) on the server scripts. No secrets; touches nothing. | — | — |
-| 05 | `versions-check.yml` | none; also every Monday 05:30 UTC (schedule) | Report only, no server, no secret: `strata version update prd --check` (every pin names a real target, every target has a pin), then [`scripts/version-check.py`](../../scripts/version-check.py): for every pin, every image in the Forge modules' configuration and the Portainer agent, the newest release in its line, its major and at all, on the run's summary page. Runs from `main` like CI | `versions-check` | 30 min |
+| 05 | `versions-check.yml` | none; also every Monday 05:30 UTC (schedule) | Report only, no server, no secret: `strata version update prd --check` (every pin names a real target, every target has a pin), then [`scripts/version-check.py`](../../scripts/version-check.py): for every pin, every image in the Forge modules' configuration, the Portainer agent and the CLIs in `VERSIONS.env` (strata, Terraform, Helm, ansible-core), the newest release in its line, its major and at all, on the run's summary page. Runs from `main` like CI | `versions-check` | 30 min |
 | 10 | `infra.yml` | `dry_run` (Terraform plan, no apply) | Terraform: both servers, the private network, the firewalls (Hetzner API only, no SSH) | `infra` | 60 min |
 
 ## Hearth (Docker Compose)
