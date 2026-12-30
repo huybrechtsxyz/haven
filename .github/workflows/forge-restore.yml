@@ -150,12 +150,26 @@ jobs:
               exit 1
             fi
             echo "::add-mask::$VALUE"
+            # A bare name only: a space, user@, ssh:// or :23 breaks borg on the server.
+            case "$KEY" in
+              *_HOST) SHAPE='^u[0-9]+\.your-storagebox\.de$' ;;
+              *) SHAPE='^u[0-9]+-sub[0-9]+$' ;;
+            esac
+            if ! [[ "$VALUE" =~ $SHAPE ]]; then
+              echo "::error::$KEY in Infisical (prod) does not match $SHAPE (check for spaces, user@, ssh:// or :23)."
+              exit 1
+            fi
           done
           BORG_PASSPHRASE=$(echo "$VALUES" | jq -r '.data.results.BORG_PASSPHRASE_FORGE')
           echo "::add-mask::$BORG_PASSPHRASE"
           echo "borg_passphrase=$BORG_PASSPHRASE" >> "$GITHUB_OUTPUT"
           HOST=$(echo "$VALUES" | jq -r '.data.results.STORAGEBOX_BACKUP_HOST')
           SUB=$(echo "$VALUES" | jq -r '.data.results.STORAGEBOX_BACKUP_FORGE_SUB')
+          # A sub-account is <box account>-subN: the host must be that box's.
+          if [ "${SUB%%-sub*}" != "${HOST%%.*}" ]; then
+            echo "::error::STORAGEBOX_BACKUP_HOST and STORAGEBOX_BACKUP_FORGE_SUB are not on the same Storage Box."
+            exit 1
+          fi
           echo "borg_repo=$SUB@$HOST:./forge" >> "$GITHUB_OUTPUT"
 
       - name: Open temporary SSH access

@@ -143,6 +143,15 @@ jobs:
               exit 1
             fi
             echo "::add-mask::$VALUE"
+            # A bare name only: a space, user@, ssh:// or :23 breaks borg on the server.
+            case "$KEY" in
+              *_HOST) SHAPE='^u[0-9]+\.your-storagebox\.de$' ;;
+              *) SHAPE='^u[0-9]+-sub[0-9]+$' ;;
+            esac
+            if ! [[ "$VALUE" =~ $SHAPE ]]; then
+              echo "::error::$KEY in Infisical (prod) does not match $SHAPE (check for spaces, user@, ssh:// or :23)."
+              exit 1
+            fi
           done
           value() { echo "$VALUES" | jq -r --arg k "$1" '.data.results[$k]'; }
 
