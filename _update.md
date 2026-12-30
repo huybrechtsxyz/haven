@@ -330,9 +330,11 @@ while cert-manager upgrades.
 
 ### Ubuntu 24.04 (both servers)
 
-- [ ] **Monthly:** `25 - Hearth - Maintenance` and `35 - Forge - Maintenance`
+- [x] **Monthly:** `25 - Hearth - Maintenance` and `35 - Forge - Maintenance`
       with `check`; run `upgrade-reboot` when a reboot is pending. Daily
       security updates already install on their own, without reboots.
+      Replaced by the weekly scheduled `check` (Phase 7.4 step 18) and
+      "Keep it current".
 - [ ] **Never** change `image: ubuntu-24.04` in `config/*/vm.yaml`:
       Terraform would replace the server and wipe it. 24.04 is supported until
       2029; an in-place move to 26.04 is optional and a separate project.
@@ -1498,6 +1500,24 @@ workflows) are updated in the same step.
         upgrade agent and server together, checking the server's tag.
         - [ ] Monday 2027-01-04 05:30 UTC: the first scheduled `05` runs
               from `main`, green, table on the summary page.
+20. [ ] **Patch upgrades from the first `05` report** (branch
+        `patch-upgrades`): the in-line (⬆) updates only.
+        - Firefly `version-6.7.23` → `version-6.7.25` (2026-12-25 and
+          12-29: fixes and security fixes, MFA and the rule engine; no
+          breaking changes, migrations or new env). Importer stays
+          `version-2.3.12` (current).
+        - Kavita `v0.9.2-ls137` → `v0.9.2-ls138` (same Kavita, new
+          LinuxServer build), in the module and the chart's own
+          `values.yaml`.
+        - Not now (↗): Postgres 19 and Redis 8 (each follows its upstream,
+          see Phase 4), cert-manager 1.22 (Phase 3), Portainer 3 (agent
+          and server together), yuvomi 2.104 (own step),
+          nextcloud-scan-cron 1.38 (follows the k3s minor).
+        Check: `33` deploy (firefly and kavita pods on the new tags, the
+        apps open); a `05` run shows both ✓. Also close, without code:
+        `status-tls` renewed (`36` `certificates`, Phase 3) and the
+        Firefly auto-import (Phase 0: a file in `import/firefly` imported
+        by the next 04:00 run).
 
 ---
 
