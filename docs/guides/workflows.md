@@ -14,7 +14,8 @@ Rules every hand-started workflow follows:
 - **`dry_run` is a real preview:** a Terraform plan (`10`), the playbook with `--check --diff` (`x1` on an existing server, `x2`, and `23` up to `.env`), or validate and build (`33`). It changes nothing.
 - **Destructive actions need `confirm` = the action name**, checked before SSH opens.
 - **SSH through the shared actions:** `hetzner-ssh-open` opens the firewall for the runner and writes the deploy key, `hetzner-ssh-close` removes both, also when a run fails.
-- **Inputs reach scripts through `env:`**, never written into a script (the Storage Box variables still are, until step 14 below); files that hold secrets go to `$RUNNER_TEMP` and are deleted at the end.
+- **Inputs reach scripts through `env:`**, never written into a script; files that hold secrets go to `$RUNNER_TEMP` and are deleted at the end.
+- **Nothing private in the logs** (they are public): secrets and the Storage Box names come from Infisical through `strata values get` and are masked (`::add-mask::`) before use; a successful deploy prints no container logs (visitors' IPs and user names), only the gate prints them for a container that is not ready.
 
 ## Build and infrastructure
 
@@ -57,9 +58,3 @@ Rules every hand-started workflow follows:
 | `setup-tools` | Install the tool versions in `VERSIONS.env` (strata, Terraform, Helm, Ansible) |
 | `ansible-collections` | Install the Ansible collections, from GitHub tags when Galaxy is down |
 | `k3s-version` | Read the pinned k3s release for `31` and `35` |
-
-## Open points
-
-Tracked in `_update.md` (Phase 7):
-
-- Private data in public logs: the Storage Box names (repository variables, printed by `21`, `22`, `24`, `31`, `32`, `34`) and the Caddy access lines in `23`. Plan B step 14.

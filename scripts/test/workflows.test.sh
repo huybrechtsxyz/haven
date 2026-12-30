@@ -1,0 +1,35 @@
+# shellcheck shell=bash
+# Checks on .github/ that keep private data out of this repository's public
+# Actions logs (Plan B step 14). Run by scripts/test/run.sh.
+
+WORKFLOWS="$(dirname "$SCRIPTS")/.github"
+
+# GitHub prints repository variables in the log (in a script and in env:).
+# The Storage Box names come from Infisical instead.
+test_workflows_read_no_storagebox_variables() {
+  if grep -rnE '(vars|secrets)\.STORAGEBOX_' "$WORKFLOWS" > "$T/found"; then
+    fail "Storage Box names must come from Infisical (strata values get), not GitHub: $(cat "$T/found")"
+  fi
+}
+
+# A workflow that fetches a Storage Box host or sub-account must mask it
+# (::add-mask::) before anything can print it.
+test_workflows_mask_storagebox_names() {
+  local file found=0
+  while IFS= read -r file; do
+    found=1
+    # shellcheck disable=SC2016 # the literal text of the workflow line
+    grep -qF 'echo "::add-mask::$VALUE"' "$file" ||
+      fail "$file reads a Storage Box host or sub-account without masking it"
+  done < <(grep -rlE 'STORAGEBOX_[A-Z_]*(HOST|_SUB)\b' "$WORKFLOWS/workflows")
+  [[ $found -eq 1 ]] || fail "no workflow reads the Storage Box names: the check looks at the wrong place"
+}
+
+# Caddy's and Authentik's logs hold visitors' IPs and user names: a successful
+# Hearth deploy must not print them (only the container gate, on failure).
+test_hearth_deploy_prints_no_access_logs() {
+  local playbook
+  playbook="$(dirname "$SCRIPTS")/deploy/ansible-hearth/hearth-deploy.yml"
+  assert_not_contains "$playbook" "docker logs haven-caddy-1"
+  assert_not_contains "$playbook" "docker logs haven-authentik-server-1"
+}

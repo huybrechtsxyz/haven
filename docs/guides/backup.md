@@ -113,7 +113,7 @@ rclone sync --verbose \
 
 1. **List available archives:**
    ```bash
-   export BORG_REPO="u604953-sub1@u604953.your-storagebox.de:./hearth"
+   export BORG_REPO="uXXXXXX-sub1@uXXXXXX.your-storagebox.de:./hearth"
    export BORG_RSH="ssh -i ~/.ssh/haven_ed25519 -p 23"
    export BORG_PASSPHRASE="<strata values get haven_deploy_prd BORG_PASSPHRASE_HEARTH --format raw>"
 
@@ -160,7 +160,7 @@ rclone sync --verbose \
 
 1. **Extract the Forge archive:**
    ```bash
-   export BORG_REPO="u604953-sub2@u604953.your-storagebox.de:./forge"
+   export BORG_REPO="uXXXXXX-sub2@uXXXXXX.your-storagebox.de:./forge"
    export BORG_RSH="ssh -i ~/.ssh/haven_ed25519 -p 23"
    export BORG_PASSPHRASE="<strata values get haven_deploy_prd BORG_PASSPHRASE_FORGE --format raw>"
 

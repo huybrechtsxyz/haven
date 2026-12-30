@@ -124,7 +124,7 @@ jobs:
         if: ${{ steps.check.outputs.borg == 'true' }}
         uses: ./.github/actions/setup-tools
 
-      - name: Resolve Borg passphrase
+      - name: Resolve the Borg passphrase and repository
         id: secrets
         if: ${{ steps.check.outputs.borg == 'true' }}
         env:
@@ -133,7 +133,7 @@ jobs:
           INFISICAL_PROJECT_ID: ${{ vars.INFISICAL_PROJECT_ID }}
         run: |
           set +e
-          VALUES=$(strata values get "$DEPLOYMENT" BORG_PASSPHRASE_FORGE --output json)
+          VALUES=$(strata values get "$DEPLOYMENT" BORG_PASSPHRASE_FORGE STORAGEBOX_BACKUP_HOST STORAGEBOX_BACKUP_FORGE_SUB --output json)
           STATUS=$?
           set -e
           if [ $STATUS -ne 0 ]; then
@@ -141,9 +141,36 @@ jobs:
             echo "$VALUES" | jq -r '.diagnostics[]? | "\(.location // "-"): \(.message)"' 2>/dev/null || echo "(no parseable error detail)"
             exit $STATUS
           fi
+          # Storage Box names: not secret in themselves, but this repository's
+          # logs are public. Masked before anything can print them.
+          for KEY in STORAGEBOX_BACKUP_HOST STORAGEBOX_BACKUP_FORGE_SUB; do
+            VALUE=$(echo "$VALUES" | jq -r --arg k "$KEY" '.data.results[$k] // empty')
+            if [ -z "$VALUE" ]; then
+              echo "::error::$KEY is empty in Infisical (prod)."
+              exit 1
+            fi
+            echo "::add-mask::$VALUE"
+            # A bare name only: a space, user@, ssh:// or :23 breaks borg on the server.
+            case "$KEY" in
+              *_HOST) SHAPE='^u[0-9]+\.your-storagebox\.de$' ;;
+              *) SHAPE='^u[0-9]+-sub[0-9]+$' ;;
+            esac
+            if ! [[ "$VALUE" =~ $SHAPE ]]; then
+              echo "::error::$KEY in Infisical (prod) does not match $SHAPE (check for spaces, user@, ssh:// or :23)."
+              exit 1
+            fi
+          done
           BORG_PASSPHRASE=$(echo "$VALUES" | jq -r '.data.results.BORG_PASSPHRASE_FORGE')
           echo "::add-mask::$BORG_PASSPHRASE"
           echo "borg_passphrase=$BORG_PASSPHRASE" >> "$GITHUB_OUTPUT"
+          HOST=$(echo "$VALUES" | jq -r '.data.results.STORAGEBOX_BACKUP_HOST')
+          SUB=$(echo "$VALUES" | jq -r '.data.results.STORAGEBOX_BACKUP_FORGE_SUB')
+          # A sub-account is <box account>-subN: the host must be that box's.
+          if [ "${SUB%%-sub*}" != "${HOST%%.*}" ]; then
+            echo "::error::STORAGEBOX_BACKUP_HOST and STORAGEBOX_BACKUP_FORGE_SUB are not on the same Storage Box."
+            exit 1
+          fi
+          echo "borg_repo=$SUB@$HOST:./forge" >> "$GITHUB_OUTPUT"
 
       - name: Open temporary SSH access
         id: ssh
@@ -158,7 +185,7 @@ jobs:
         uses: ./.github/actions/run-remote
         env:
           BORG_PASSPHRASE: ${{ steps.secrets.outputs.borg_passphrase }}
-          BORG_REPO: ${{ vars.STORAGEBOX_BACKUP_FORGE_SUB }}@${{ vars.STORAGEBOX_BACKUP_HOST }}:./forge
+          BORG_REPO: ${{ steps.secrets.outputs.borg_repo }}
         with:
           host: ${{ steps.ssh.outputs.server_ip }}
           server: forge

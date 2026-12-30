@@ -1044,18 +1044,23 @@ servers do the same things differently. Findings:
       `26` has none.
 - [x] **F9 `backup-log` exists on Hearth only** (`25`), not on Forge (`35`).
       Done in step 4 (#64): both servers, one shared report.
-- [ ] **F10 File names follow no pattern:** `deploy-hearth-init.yml`,
+- [x] **F10 File names follow no pattern:** `deploy-hearth-init.yml`,
       `hearth-maintenance.yml`, `restore-forge.yml`.
+      Done in steps 7–13 (#67–#75): every workflow is `<area>-<kind>.yml`,
+      named `<nn> - <Area> - <Kind>`; `docs/guides/workflows.md` lists them
+      with the rules they all follow.
 - [x] **F11 One-off left in `26`:** `authentik-version-history-fix`.
       Done in step 5 (#65): removed with its `confirm` input.
-- [ ] **F12 Storage Box names in the public logs:** `STORAGEBOX_BACKUP_HOST`
+- [x] **F12 Storage Box names in the public logs:** `STORAGEBOX_BACKUP_HOST`
       and the `STORAGEBOX_*_SUB` sub-accounts are repository variables, so
       GitHub prints them: in the script of the vars-file step (`21`, `22`,
       `31`, `32`) and in `BORG_REPO` (`24`, `34`). `env:` does not help
       (GitHub prints a step's `env:` too). Seen in the step 7 runs of `22`.
       Fix: make them repository secrets (masked) and use `secrets.` in
       every workflow at once (step 14).
-- [ ] **F13 Visitor data in the public `23` log:** every deploy prints the
+      Done in step 14: Infisical secrets instead, fetched by strata and
+      masked with `::add-mask::` before use; the variables deleted.
+- [x] **F13 Visitor data in the public `23` log:** every deploy prints the
       last 200 Caddy log lines (and the Authentik server logs): visitors'
       IP addresses and browser headers (cookies redacted), the owner's own
       IP among them. Seen in the step 9 run. Also "Check port 80
@@ -1063,6 +1068,8 @@ servers do the same things differently. Findings:
       opens only SSH to the runner) and tells nothing.
       Fix: print those logs only when the container gate fails; drop or
       fix the port 80 check (step 14).
+      Done in step 14: the log tasks and the port 80 check dropped; the
+      gate prints 50 lines of a container that is not ready.
 
 ### 7.2 Target design: the same on both servers
 
@@ -1362,10 +1369,16 @@ workflows) are updated in the same step.
         changed=1: apt cache) without the warning. The `22` run also
         showed the #68 report fixes (image-prune line, single service
         lines).
-13. [ ] **`10` → `infra.yml`** and `ci-build.yml`: name only; `10` gets
+13. [x] **`10` → `infra.yml`** and `ci-build.yml`: name only; `10` gets
        lock `infra`. Then `docs/guides/workflows.md` rewritten for the
        new names and actions (F10 done).
-14. [ ] **Nothing private in the public logs** (F12, F13):
+       Done 2026-12-29 (#75): `infra.yml`, "10 - Infra - Deploy",
+       `branch-guard`, lock `infra`, 60 minutes, `dry_run` through `env:`,
+       the redundant download of the build removed. `ci-build.yml` needed
+       nothing. workflows.md: row 10, the rules every workflow follows,
+       open points down to step 14. `dry_run`: validate and build ok,
+       Terraform "No changes".
+14. [x] **Nothing private in the public logs** (F12, F13):
         - Storage Box names as secrets: `STORAGEBOX_BACKUP_HOST`,
           `STORAGEBOX_BACKUP_HEARTH_SUB`, `STORAGEBOX_BACKUP_FORGE_SUB` and
           the `STORAGEBOX_DATA_*` values become repository secrets (by hand
@@ -1376,6 +1389,20 @@ workflows) are updated in the same step.
           the same.
         Check: a `24` `list-archives` and a `22` `dry_run` without the
         names in the log; a `23` deploy without Caddy access lines.
+        Done 2026-12-30: the six names are Infisical secrets (`prod`), not
+        repository secrets: `21`, `22`, `24`, `31`, `32`, `34` fetch them
+        with the `strata values get` they already make, mask them, then
+        check their shape (`u<id>.your-storagebox.de`, `u<id>-subN`; the
+        restores also that host and sub-account share the box) and fail
+        naming the key, never the value. The GitHub variables deleted; real
+        IDs in the docs replaced by `uXXXXXX`/`uYYYYYY` (still in the git
+        history). `23` lost 11 tasks (the four container log dumps, the
+        port 80 check); `33` prints pod logs only on failure already.
+        `scripts/test/workflows.test.sh` guards all three. `24`
+        `list-archives`: 17 archives, `BORG_REPO` `***@***` (the first run
+        found a host from the other box: the shape check came from it);
+        `22` `dry_run`: ok=43, changed=2, `backup.sh` unchanged; `23`:
+        ok=58, changed=5, failed=0, no access lines, no names.
 
 ---
 

@@ -45,6 +45,34 @@ spec:
     # Two physical Storage Boxes: `haven-backup` (BorgBackup repos only, one
     # sub-account per VM) and `haven-data` (live app data, sub-accounts split
     # by content type — media for Immich/Jellyfin, docs for Nextcloud/Kavita).
+    # The hostnames and sub-account usernames are not secret in themselves,
+    # but this repository's Actions logs are public and GitHub prints
+    # variables: so they are secrets here, and every workflow that reads them
+    # masks them (::add-mask::) before using them.
+    - key: STORAGEBOX_BACKUP_HOST
+      store: infisical
+      value: STORAGEBOX_BACKUP_HOST
+      description: haven-backup Storage Box hostname
+    - key: STORAGEBOX_BACKUP_HEARTH_SUB
+      store: infisical
+      value: STORAGEBOX_BACKUP_HEARTH_SUB
+      description: haven-backup sub-account username for Hearth's BorgBackup repo
+    - key: STORAGEBOX_BACKUP_FORGE_SUB
+      store: infisical
+      value: STORAGEBOX_BACKUP_FORGE_SUB
+      description: haven-backup sub-account username for Forge's BorgBackup repo
+    - key: STORAGEBOX_DATA_HOST
+      store: infisical
+      value: STORAGEBOX_DATA_HOST
+      description: haven-data Storage Box hostname
+    - key: STORAGEBOX_DATA_MEDIA_SUB
+      store: infisical
+      value: STORAGEBOX_DATA_MEDIA_SUB
+      description: haven-data sub-account username for the media share
+    - key: STORAGEBOX_DATA_DOCS_SUB
+      store: infisical
+      value: STORAGEBOX_DATA_DOCS_SUB
+      description: haven-data sub-account username for the docs share
     - key: STORAGEBOX_BACKUP_HEARTH_PASSWORD
       store: infisical
       value: STORAGEBOX_BACKUP_HEARTH_PASSWORD
