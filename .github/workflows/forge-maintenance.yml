@@ -45,6 +45,10 @@
 # through the run-remote action. Borg uses the server's own passphrase file
 # and repository, as cron does.
 #
+# Every Monday at 05:00 UTC GitHub also runs `check` on its own (schedule,
+# from main: branch-guard lets only that through). A failed check is a
+# failed run, and GitHub emails whoever last changed the cron line.
+#
 # Needs no application secrets: only the Hetzner token (for the temporary SSH
 # rule) and the deploy SSH key. k3s-upgrade also reads the k3s pin with strata
 # (offline, `strata deploy images`).
@@ -70,6 +74,9 @@ on:
           - k3s-upgrade
           - backup-log
           - backup
+  schedule:
+    # Monday 05:00 UTC (06:00 Brussels in winter): check only, report only.
+    - cron: "0 5 * * 1"
 
 permissions:
   contents: read
@@ -89,6 +96,9 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 60
+    env:
+      # A scheduled run has no inputs: it is always check.
+      ACTION: ${{ github.event_name == 'schedule' && 'check' || inputs.action }}
 
     steps:
       - name: Checkout repository
@@ -98,19 +108,21 @@ jobs:
         uses: ./.github/actions/branch-guard
         with:
           branch: ${{ inputs.branch }}
+          action: ${{ env.ACTION }}
+          scheduled_action: check
 
       # Ansible only for the playbook actions; strata only for k3s-upgrade.
       - name: Setup tools (VERSIONS.env)
-        if: ${{ inputs.action != 'backup' && inputs.action != 'backup-log' }}
+        if: ${{ env.ACTION != 'backup' && env.ACTION != 'backup-log' }}
         uses: ./.github/actions/setup-tools
         with:
-          strata: ${{ inputs.action == 'k3s-upgrade' }}
+          strata: ${{ env.ACTION == 'k3s-upgrade' }}
           ansible: "true"
 
       # k3s-upgrade only: the release pinned in config/versions.yaml (artifact k3s).
       - name: Read the k3s version (config/versions.yaml)
         id: k3s
-        if: ${{ inputs.action == 'k3s-upgrade' }}
+        if: ${{ env.ACTION == 'k3s-upgrade' }}
         uses: ./.github/actions/k3s-version
         with:
           deployment: ${{ env.DEPLOYMENT }}
@@ -124,11 +136,10 @@ jobs:
           firewall_name: haven-platform-fw-forge
           ssh_private_key: ${{ secrets.HETZNER_PRIVATE_KEY }}
 
-      - name: Run forge-maintenance playbook (${{ inputs.action }})
-        if: ${{ inputs.action != 'backup' && inputs.action != 'backup-log' }}
+      - name: Run forge-maintenance playbook (${{ env.ACTION }})
+        if: ${{ env.ACTION != 'backup' && env.ACTION != 'backup-log' }}
         working-directory: deploy/ansible-forge
         env:
-          ACTION: ${{ inputs.action }}
           SERVER_IP: ${{ steps.ssh.outputs.server_ip }}
           SSH_KEY: ${{ steps.ssh.outputs.ssh_key }}
           K3S_VERSION: ${{ steps.k3s.outputs.version }}
@@ -151,13 +162,13 @@ jobs:
           rm -f "$LOG"
           exit "$rc"
 
-      - name: Run ${{ inputs.action }}
-        if: ${{ inputs.action == 'backup' || inputs.action == 'backup-log' }}
+      - name: Run ${{ env.ACTION }}
+        if: ${{ env.ACTION == 'backup' || env.ACTION == 'backup-log' }}
         uses: ./.github/actions/run-remote
         with:
           host: ${{ steps.ssh.outputs.server_ip }}
           server: forge
-          script: scripts/forge/maintenance/${{ inputs.action }}.sh
+          script: scripts/forge/maintenance/${{ env.ACTION }}.sh
 
       - name: Close temporary SSH access
         if: ${{ always() }}

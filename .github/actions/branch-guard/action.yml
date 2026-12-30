@@ -3,12 +3,23 @@ description: >
   Refuses a run from main, and a run whose `branch` input is main or is not
   the branch the workflow runs on. The first step of every server workflow
   (main requires pull requests: what runs on a server is a branch under
-  review). Values go through env, never straight into the script.
+  review). A scheduled run (GitHub starts those on main) passes only when
+  the workflow allows one with `scheduled_action`, and only for that action.
+  The checks are scripts/branch-guard.sh; values go through env, never
+  straight into the script.
 
 inputs:
   branch:
     description: "The workflow's `branch` input: the branch the caller means to run"
     required: true
+  action:
+    description: "The action this run does (needed with scheduled_action)"
+    required: false
+    default: ""
+  scheduled_action:
+    description: "The one action a scheduled run may do (25 and 35: check); empty refuses scheduled runs"
+    required: false
+    default: ""
 
 runs:
   using: composite
@@ -18,17 +29,7 @@ runs:
       env:
         RUNNING: ${{ github.ref_name }}
         CONFIRMED: ${{ inputs.branch }}
-      run: |
-        if [ "$RUNNING" = "main" ]; then
-          echo "::error::Running from 'main' is blocked. Use a feature branch."
-          exit 1
-        fi
-        if [ "$CONFIRMED" = "main" ]; then
-          echo "::error::The branch input cannot be 'main'. Use a feature branch."
-          exit 1
-        fi
-        if [ "$CONFIRMED" != "$RUNNING" ]; then
-          echo "::error::The branch input '$CONFIRMED' does not match the running branch '$RUNNING'. Run from the right branch."
-          exit 1
-        fi
-        echo "Running from $RUNNING."
+        EVENT: ${{ github.event_name }}
+        ACTION: ${{ inputs.action }}
+        SCHEDULED_ACTION: ${{ inputs.scheduled_action }}
+      run: bash "$GITHUB_WORKSPACE/scripts/branch-guard.sh"
