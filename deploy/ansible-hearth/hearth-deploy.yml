@@ -460,67 +460,12 @@
       ansible.builtin.debug:
         var: container_states.stdout_lines
 
-    - name: Capture authentik-db logs
-      ansible.builtin.command:
-        cmd: docker logs haven-authentik-db-1 --tail 50
-      register: authentik_db_logs
-      changed_when: false
-      failed_when: false
-
-    - name: Display authentik-db logs
-      ansible.builtin.debug:
-        var: authentik_db_logs.stdout_lines
-
-    - name: Display authentik-db error logs
-      ansible.builtin.debug:
-        var: authentik_db_logs.stderr_lines
-      when: authentik_db_logs.stderr_lines | default([]) | length > 0
-
-    - name: Capture authentik-worker logs
-      ansible.builtin.shell:
-        cmd: docker logs haven-authentik-worker-1 --tail 100 2>&1
-      register: authentik_worker_logs
-      changed_when: false
-      failed_when: false
-
-    - name: Display authentik-worker logs
-      ansible.builtin.debug:
-        var: authentik_worker_logs.stdout_lines
-
-    - name: Capture authentik-server logs
-      ansible.builtin.shell:
-        cmd: docker logs haven-authentik-server-1 --tail 50 2>&1
-      register: authentik_server_logs
-      changed_when: false
-      failed_when: false
-
-    - name: Display authentik-server logs
-      ansible.builtin.debug:
-        var: authentik_server_logs.stdout_lines
-
-    - name: Capture caddy logs
-      ansible.builtin.shell:
-        cmd: docker logs haven-caddy-1 --tail 200 2>&1
-      register: caddy_logs
-      changed_when: false
-      failed_when: false
-
-    - name: Display caddy logs (stdout + stderr)
-      ansible.builtin.debug:
-        var: caddy_logs.stdout_lines
-
-    - name: Check port 80 reachability from runner
-      ansible.builtin.shell:
-        cmd: curl -sS -o /dev/null -w "%{http_code}" --max-time 10 http://{{ ansible_host }}/ || echo "FAILED"
-      register: port80_check
-      changed_when: false
-      failed_when: false
-      delegate_to: localhost
-
-    - name: Display port 80 check result
-      ansible.builtin.debug:
-        msg: "Port 80 HTTP response code: {{ port80_check.stdout }}"
-
+    # No container logs here on a successful deploy: this repository's Actions
+    # logs are public, and Caddy's and Authentik's logs hold visitors' IP
+    # addresses, headers and user names. The container gate below shows the
+    # last 50 lines of every container that is not ready. (The port 80 check
+    # from the runner went too: the firewall opens only SSH to the runner, so
+    # it always said 000FAILED. The certificate check shows Caddy serving.)
     - name: Check TLS certificate status for all domains
       ansible.builtin.shell:
         cmd: |

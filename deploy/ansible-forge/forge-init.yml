@@ -54,8 +54,8 @@
 #
 #   SMB mounts (haven-data Storage Box, media + docs sub-accounts) -
 #   subaccounts don't support NFS, only SMB/CIFS + SSH. Pass at runtime
-#   (share name = subaccount username itself, e.g. host u604953-sub2.your-storagebox.de,
-#   share u604953-sub2). Each mount is independently enabled by whether its
+#   (share name = subaccount username itself, e.g. host uYYYYYY-sub2.your-storagebox.de,
+#   share uYYYYYY-sub2). Each mount is independently enabled by whether its
 #   own password is provided:
 #       -e storagebox_data_host=<uXXXXXX.your-storagebox.de> \
 #       -e storagebox_data_media_password=<media-subaccount-password> \
@@ -452,7 +452,7 @@
     # available on the top-level Storage Box, and even then it's IP-allowlisted
     # rather than password-based). SMB/CIFS is what subaccounts actually offer.
     # Share name equals the subaccount username itself (confirmed via Hetzner
-    # Robot's own connection details, e.g. \\u604953-sub2.your-storagebox.de\u604953-sub2).
+    # Robot's own connection details, e.g. \\uYYYYYY-sub2.your-storagebox.de\uYYYYYY-sub2).
     # Two independent shares on the SAME haven-data box — media (Immich +
     # Jellyfin + FileBrowser) and docs (Nextcloud + Kavita + Jellyfin +
     # FileBrowser) — each mounted only when its own password is provided.

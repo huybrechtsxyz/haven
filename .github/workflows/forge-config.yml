@@ -122,7 +122,7 @@ jobs:
           INFISICAL_PROJECT_ID: ${{ vars.INFISICAL_PROJECT_ID }}
         run: |
           set +e
-          VALUES=$(strata values get "$DEPLOYMENT" BORG_PASSPHRASE_FORGE HEALTHCHECK_PING_FORGE --output json)
+          VALUES=$(strata values get "$DEPLOYMENT" BORG_PASSPHRASE_FORGE HEALTHCHECK_PING_FORGE STORAGEBOX_BACKUP_HOST STORAGEBOX_BACKUP_FORGE_SUB --output json)
           STATUS=$?
           set -e
           if [ $STATUS -ne 0 ]; then
@@ -130,6 +130,16 @@ jobs:
             echo "$VALUES" | jq -r '.diagnostics[]? | "\(.location // "-"): \(.message)"' 2>/dev/null || echo "(no parseable error detail)"
             exit $STATUS
           fi
+          # Storage Box names: not secret in themselves, but this repository's
+          # logs are public. Masked before anything can print them.
+          for KEY in STORAGEBOX_BACKUP_HOST STORAGEBOX_BACKUP_FORGE_SUB; do
+            VALUE=$(echo "$VALUES" | jq -r --arg k "$KEY" '.data.results[$k] // empty')
+            if [ -z "$VALUE" ]; then
+              echo "::error::$KEY is empty in Infisical (prod)."
+              exit 1
+            fi
+            echo "::add-mask::$VALUE"
+          done
           BORG_PASSPHRASE=$(echo "$VALUES" | jq -r '.data.results.BORG_PASSPHRASE_FORGE')
           HEALTHCHECK_URL=$(echo "$VALUES" | jq -r '.data.results.HEALTHCHECK_PING_FORGE // empty')
           # Written as JSON by jq (Ansible reads it with -e @file) so a quote
@@ -137,8 +147,8 @@ jobs:
           umask 077
           jq -n \
             --arg borg_passphrase "$BORG_PASSPHRASE" \
-            --arg storagebox_backup_host "${{ vars.STORAGEBOX_BACKUP_HOST }}" \
-            --arg storagebox_backup_subaccount "${{ vars.STORAGEBOX_BACKUP_FORGE_SUB }}" \
+            --arg storagebox_backup_host "$(echo "$VALUES" | jq -r '.data.results.STORAGEBOX_BACKUP_HOST')" \
+            --arg storagebox_backup_subaccount "$(echo "$VALUES" | jq -r '.data.results.STORAGEBOX_BACKUP_FORGE_SUB')" \
             --arg healthcheck_ping_url "$HEALTHCHECK_URL" \
             '$ARGS.named' > "$RUNNER_TEMP/forge_config_vars.json"
 

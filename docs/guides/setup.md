@@ -29,12 +29,6 @@ Complete list of what goes in GitHub Secrets vs Infisical Cloud.
 | GitHub Variable                | Value                                                           | Notes                                                 |
 | ------------------------------ | --------------------------------------------------------------- | ----------------------------------------------------- |
 | `INFISICAL_PROJECT_ID`         | Infisical project UUID                                          | Settings → Project ID in your haven Infisical project |
-| `STORAGEBOX_BACKUP_HOST`       | `haven-backup` box hostname (e.g. `u604953.your-storagebox.de`) | Storage box for backup only                           |
-| `STORAGEBOX_BACKUP_HEARTH_SUB` | Sub-account username (e.g. `u604953-sub1`)                      | Hearth's backup-only sub-account                      |
-| `STORAGEBOX_BACKUP_FORGE_SUB`  | Sub-account username (e.g. `u604953-sub2`)                      | Forge's backup-only sub-account                       |
-| `STORAGEBOX_DATA_HOST`         | `haven-data` box hostname (e.g. `u659230.your-storagebox.de`)   | Storage box for data only                             |
-| `STORAGEBOX_DATA_MEDIA_SUB`    | Sub-account username (e.g. `u659230-sub1`)                      | Immich                                                |
-| `STORAGEBOX_DATA_DOCS_SUB`     | Sub-account username (e.g. `u659230-sub2`)                      | Nextcloud + Kavita + Jellyfin                         |
 
 
 **Infisical Secrets** are secrets stored in Infisical Cloud. All secrets are fetched at runtime via machine identity (Universal Auth). Store every value in Bitwarden as a backup.
@@ -51,10 +45,16 @@ Complete list of what goes in GitHub Secrets vs Infisical Cloud.
 | `HETZNER_ROOT_PASSWORD`                                              | Random password   | `token_urlsafe(32)` initial root access only                                                                                                                                                                                                   |
 |                                                                      |                   |                                                                                                                                                                                                                                                |
 | **Storagebox — backups (`haven-backup` box)**                        |                   |                                                                                                                                                                                                                                                |
+| `STORAGEBOX_BACKUP_HOST`                                             | Hostname          | `haven-backup` box hostname (`uXXXXXX.your-storagebox.de`). In Infisical, not GitHub: GitHub prints variables in its public logs                                                                                                               |
+| `STORAGEBOX_BACKUP_HEARTH_SUB`                                       | Username          | Hearth's backup-only sub-account (`uXXXXXX-sub1`)                                                                                                                                                                                              |
+| `STORAGEBOX_BACKUP_FORGE_SUB`                                        | Username          | Forge's backup-only sub-account (`uXXXXXX-sub2`)                                                                                                                                                                                               |
 | `STORAGEBOX_BACKUP_HEARTH_PASSWORD`                                  | Password          | Hearth's backup-only sub-account password (unchanged)                                                                                                                                                                                          |
 | `STORAGEBOX_BACKUP_FORGE_PASSWORD`                                   | Password          | Forge's backup-only sub-account password (unchanged — previously also served live data; that responsibility now moves to the new `haven-data` box below, so this sub-account goes back to backup-only, matching its `/forge-backup/` base dir) |
 |                                                                      |                   |                                                                                                                                                                                                                                                |
 | **Storagebox — live data (`haven-data` box, new, separate product)** |                   |                                                                                                                                                                                                                                                |
+| `STORAGEBOX_DATA_HOST`                                               | Hostname          | `haven-data` box hostname (`uYYYYYY.your-storagebox.de`)                                                                                                                                                                                       |
+| `STORAGEBOX_DATA_MEDIA_SUB`                                          | Username          | Sub-account for the media share (`uYYYYYY-sub1`)                                                                                                                                                                                               |
+| `STORAGEBOX_DATA_DOCS_SUB`                                           | Username          | Sub-account for the docs share (`uYYYYYY-sub2`)                                                                                                                                                                                                |
 | `STORAGEBOX_DATA_MEDIA_PASSWORD`                                     | Password          | Sub-account for Immich (photo library)                                                                                                                                                                                                         |
 | `STORAGEBOX_DATA_DOCS_PASSWORD`                                      | Password          | Sub-account for Nextcloud + Kavita + Jellyfin (shared documents/media tree — Jellyfin moved here 2026-08-29, see jellyfin.md)                                                                                                                  |
 |                                                                      |                   |                                                                                                                                                                                                                                                |
@@ -159,7 +159,7 @@ Get-Content ~/.ssh/haven_ed25519 -Raw
 
 > **ACTION:** Two separate Storage Box products, each with their own sub-accounts. Store passwords in Bitwarden and Infisical Cloud.
 >
-> **Box 1 — `haven-backup`** (existing): `u604953-sub1` = Hearth's backup-only sub-account, `u604953-sub2` = Forge's backup-only sub-account. Both unchanged from before.
+> **Box 1 — `haven-backup`** (existing): `uXXXXXX-sub1` = Hearth's backup-only sub-account, `uXXXXXX-sub2` = Forge's backup-only sub-account. Both unchanged from before.
 >
 > **Box 2 — `haven-data`** (new, separate product, 1 TB box): dedicated to Immich/Jellyfin/Nextcloud/Kavita's live data. Two sub-accounts are used, grouped by data type rather than one-per-app — Nextcloud and Kavita already share the same underlying documents tree, so they share a sub-account too:
 >
@@ -193,7 +193,7 @@ strata values set haven_deploy_prd --key STORAGEBOX_DATA_MEDIA_PASSWORD --value 
 strata values set haven_deploy_prd --key STORAGEBOX_DATA_DOCS_PASSWORD --value "<haven-data-docs-sub-account-password>"
 ```
 
-`STORAGEBOX_BACKUP_HOST` (the `haven-backup` box's hostname), `STORAGEBOX_BACKUP_HEARTH_SUB`, `STORAGEBOX_BACKUP_FORGE_SUB`, `STORAGEBOX_DATA_HOST` (the new `haven-data` box's own, different hostname), `STORAGEBOX_DATA_MEDIA_SUB`, and `STORAGEBOX_DATA_DOCS_SUB` are non-secret hostnames/usernames — add them as GitHub Variables (see the table above), not as Infisical secrets or via `strata values set`.
+`STORAGEBOX_BACKUP_HOST` (the `haven-backup` box's hostname), `STORAGEBOX_BACKUP_HEARTH_SUB`, `STORAGEBOX_BACKUP_FORGE_SUB`, `STORAGEBOX_DATA_HOST` (the `haven-data` box's own, different hostname), `STORAGEBOX_DATA_MEDIA_SUB` and `STORAGEBOX_DATA_DOCS_SUB` are not secret in themselves, but this repository's Actions logs are public: they are Infisical secrets too (declared in `config/environments/prd.yaml`), and every workflow that reads them masks them (`::add-mask::`) before using them. Set them in Infisical (`prod`) or with `strata values set`, never as GitHub Variables.
 
 ### Secrets for Terraform Cloud API Token
 

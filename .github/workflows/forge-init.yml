@@ -121,11 +121,12 @@ jobs:
           CONFIGURE_PORTAINER_AGENT: ${{ inputs.configure_portainer_agent }}
         run: |
           KEYS=()
-          [ "$CONFIGURE_BORG" = "true" ] && KEYS+=(STORAGEBOX_BACKUP_FORGE_PASSWORD BORG_PASSPHRASE_FORGE)
-          [ "$CONFIGURE_SMB" = "true" ] && KEYS+=(STORAGEBOX_DATA_MEDIA_PASSWORD STORAGEBOX_DATA_DOCS_PASSWORD)
+          NAMES=()
+          [ "$CONFIGURE_BORG" = "true" ] && KEYS+=(STORAGEBOX_BACKUP_FORGE_PASSWORD BORG_PASSPHRASE_FORGE) && NAMES+=(STORAGEBOX_BACKUP_HOST STORAGEBOX_BACKUP_FORGE_SUB)
+          [ "$CONFIGURE_SMB" = "true" ] && KEYS+=(STORAGEBOX_DATA_MEDIA_PASSWORD STORAGEBOX_DATA_DOCS_PASSWORD) && NAMES+=(STORAGEBOX_DATA_HOST STORAGEBOX_DATA_MEDIA_SUB STORAGEBOX_DATA_DOCS_SUB)
           [ "$CONFIGURE_PORTAINER_AGENT" = "true" ] && KEYS+=(PORTAINER_EDGE_ID PORTAINER_EDGE_KEY)
           set +e
-          VALUES=$(strata values get "$DEPLOYMENT" "${KEYS[@]}" --output json)
+          VALUES=$(strata values get "$DEPLOYMENT" "${KEYS[@]}" "${NAMES[@]}" --output json)
           STATUS=$?
           set -e
           if [ $STATUS -ne 0 ]; then
@@ -133,14 +134,24 @@ jobs:
             echo "$VALUES" | jq -r '.diagnostics[]? | "\(.location // "-"): \(.message)"' 2>/dev/null || echo "(no parseable error detail)"
             exit $STATUS
           fi
+          # Storage Box names: not secret in themselves, but this repository's
+          # logs are public. Masked before anything can print them.
+          for KEY in "${NAMES[@]}"; do
+            VALUE=$(echo "$VALUES" | jq -r --arg k "$KEY" '.data.results[$k] // empty')
+            if [ -z "$VALUE" ]; then
+              echo "::error::$KEY is empty in Infisical (prod)."
+              exit 1
+            fi
+            echo "::add-mask::$VALUE"
+          done
           value() { echo "$VALUES" | jq -r --arg k "$1" '.data.results[$k]'; }
 
           VARS_FILE="$RUNNER_TEMP/init_vars.yml"
           (umask 077 && : > "$VARS_FILE")
           if [ "$CONFIGURE_BORG" = "true" ]; then
             cat >> "$VARS_FILE" << VARSEOF
-          storagebox_backup_host: "${{ vars.STORAGEBOX_BACKUP_HOST }}"
-          storagebox_backup_subaccount: "${{ vars.STORAGEBOX_BACKUP_FORGE_SUB }}"
+          storagebox_backup_host: "$(value STORAGEBOX_BACKUP_HOST)"
+          storagebox_backup_subaccount: "$(value STORAGEBOX_BACKUP_FORGE_SUB)"
           storagebox_backup_password: "$(value STORAGEBOX_BACKUP_FORGE_PASSWORD)"
           borg_passphrase: "$(value BORG_PASSPHRASE_FORGE)"
           VARSEOF
@@ -149,10 +160,10 @@ jobs:
             # media + docs sub-accounts live on the SAME haven-data Storage Box
             # but have independent passwords; one configure_smb flag mounts both.
             cat >> "$VARS_FILE" << VARSEOF
-          storagebox_data_host: "${{ vars.STORAGEBOX_DATA_HOST }}"
-          storagebox_data_media_subaccount: "${{ vars.STORAGEBOX_DATA_MEDIA_SUB }}"
+          storagebox_data_host: "$(value STORAGEBOX_DATA_HOST)"
+          storagebox_data_media_subaccount: "$(value STORAGEBOX_DATA_MEDIA_SUB)"
           storagebox_data_media_password: "$(value STORAGEBOX_DATA_MEDIA_PASSWORD)"
-          storagebox_data_docs_subaccount: "${{ vars.STORAGEBOX_DATA_DOCS_SUB }}"
+          storagebox_data_docs_subaccount: "$(value STORAGEBOX_DATA_DOCS_SUB)"
           storagebox_data_docs_password: "$(value STORAGEBOX_DATA_DOCS_PASSWORD)"
           VARSEOF
           fi

@@ -96,7 +96,7 @@ jobs:
           INFISICAL_PROJECT_ID: ${{ vars.INFISICAL_PROJECT_ID }}
         run: |
           set +e
-          VALUES=$(strata values get "$DEPLOYMENT" BORG_PASSPHRASE_HEARTH STORAGEBOX_BACKUP_HEARTH_PASSWORD --output json)
+          VALUES=$(strata values get "$DEPLOYMENT" BORG_PASSPHRASE_HEARTH STORAGEBOX_BACKUP_HEARTH_PASSWORD STORAGEBOX_BACKUP_HOST STORAGEBOX_BACKUP_HEARTH_SUB --output json)
           STATUS=$?
           set -e
           if [ $STATUS -ne 0 ]; then
@@ -104,11 +104,23 @@ jobs:
             echo "$VALUES" | jq -r '.diagnostics[]? | "\(.location // "-"): \(.message)"' 2>/dev/null || echo "(no parseable error detail)"
             exit $STATUS
           fi
+          # Storage Box names: not secret in themselves, but this repository's
+          # logs are public. Masked before anything can print them.
+          for KEY in STORAGEBOX_BACKUP_HOST STORAGEBOX_BACKUP_HEARTH_SUB; do
+            VALUE=$(echo "$VALUES" | jq -r --arg k "$KEY" '.data.results[$k] // empty')
+            if [ -z "$VALUE" ]; then
+              echo "::error::$KEY is empty in Infisical (prod)."
+              exit 1
+            fi
+            echo "::add-mask::$VALUE"
+          done
+          STORAGEBOX_HOST=$(echo "$VALUES" | jq -r '.data.results.STORAGEBOX_BACKUP_HOST')
+          STORAGEBOX_SUB=$(echo "$VALUES" | jq -r '.data.results.STORAGEBOX_BACKUP_HEARTH_SUB')
           BORG_PASSPHRASE=$(echo "$VALUES" | jq -r '.data.results.BORG_PASSPHRASE_HEARTH')
           STORAGEBOX_PASSWORD=$(echo "$VALUES" | jq -r '.data.results.STORAGEBOX_BACKUP_HEARTH_PASSWORD')
           (umask 077 && cat > "$RUNNER_TEMP/init_vars.yml") << VARSEOF
-          storagebox_host: "${{ vars.STORAGEBOX_BACKUP_HOST }}"
-          storagebox_subaccount: "${{ vars.STORAGEBOX_BACKUP_HEARTH_SUB }}"
+          storagebox_host: "$STORAGEBOX_HOST"
+          storagebox_subaccount: "$STORAGEBOX_SUB"
           borg_passphrase: "$BORG_PASSPHRASE"
           storagebox_password: "$STORAGEBOX_PASSWORD"
           VARSEOF
