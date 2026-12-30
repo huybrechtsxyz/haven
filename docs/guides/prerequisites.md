@@ -159,7 +159,7 @@ You will need the following tools installed on your workstation to follow this g
 | GitHub CLI | latest                       | `winget install GitHub.cli`                                                               |
 | Git        | latest                       | `winget install Git.Git`                                                                  |
 
-`VERSIONS.env` at the repository root is the single place these versions are set; CI (`.github/actions/setup-tools`) and the devcontainer install exactly those.
+`VERSIONS.env` at the repository root is the single place these versions are set; CI (`.github/actions/setup-tools`) and the devcontainer install exactly those. The weekly `05 - Versions - Check` reports when strata, Terraform, Helm or ansible-core has a newer release.
 
 **Verify:**
 
@@ -187,7 +187,7 @@ Install on your local workstation before running any deployment commands.
 | GitHub CLI | latest                       | `winget install GitHub.cli`                                                               |
 | Git        | latest                       | `winget install Git.Git`                                                                  |
 
-`VERSIONS.env` at the repository root is the single place these versions are set; CI (`.github/actions/setup-tools`) and the devcontainer install exactly those.
+`VERSIONS.env` at the repository root is the single place these versions are set; CI (`.github/actions/setup-tools`) and the devcontainer install exactly those. The weekly `05 - Versions - Check` reports when strata, Terraform, Helm or ansible-core has a newer release.
 
 **Verify:**
 

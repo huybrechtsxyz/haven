@@ -8,10 +8,14 @@ Reads every version the platform runs:
     --output json`): Hearth images, Forge charts, the k3s artifact;
   - every `image: {repository, tag}` in config/forge/modules/*.yaml (Forge
     images no pin covers);
-  - portainer_agent_image in deploy/ansible-forge/vars/main.yml.
+  - portainer_agent_image in deploy/ansible-forge/vars/main.yml;
+  - the CLIs in VERSIONS.env the workflows install (strata, Terraform,
+    Helm, ansible-core; not Python, whose minor-only pin setup-python
+    resolves, nor HAVEN_VERSION, which is ours).
 Looks up what exists: image tags with `skopeo list-tags`, chart versions in
-the chart repository (index.yaml, or the OCI tags), k3s in its GitHub
-releases. Prints a Markdown report for $GITHUB_STEP_SUMMARY.
+the chart repository (index.yaml, or the OCI tags), k3s, strata, Terraform
+and Helm in their GitHub releases, ansible-core on PyPI. Prints a Markdown
+report for $GITHUB_STEP_SUMMARY.
 
 Only tags of the same shape count: the numbers in a tag vary, the rest must
 match (`16.16-alpine` is compared with `16.17-alpine`, never with `17-alpine`,
@@ -40,7 +44,17 @@ from pathlib import Path
 
 import yaml
 
-K3S_RELEASES = "https://api.github.com/repos/k3s-io/k3s/releases?per_page=100"
+GITHUB_RELEASES = "https://api.github.com/repos/{repo}/releases?per_page=100"
+PYPI = "https://pypi.org/pypi/{package}/json"
+
+# VERSIONS.env key -> (component, lookup key). GitHub release tags carry a
+# `v` the pin does not (v2.22.0 vs 2.21.1): stripped before comparing.
+TOOLS = {
+    "STRATA_VERSION": ("strata", "github huybrechtsxyz/strata"),
+    "TERRAFORM_VERSION": ("terraform", "github hashicorp/terraform"),
+    "HELM_VERSION": ("helm", "github helm/helm"),
+    "ANSIBLE_CORE_VERSION": ("ansible-core", "pypi ansible-core"),
+}
 
 
 # ---------------------------------------------------------------------------
@@ -153,7 +167,7 @@ def inventory(root: Path, pins_json: dict) -> list[dict]:
                 row.update(kind="chart", key=f"chart {repo.rstrip('/')}/index.yaml {chart}")
             row["pinned"] = version
         elif category == "artifacts" and target == "k3s":
-            row.update(kind="k3s", key="k3s github releases", pinned=version)
+            row.update(kind="k3s", key="github k3s-io/k3s", pinned=version)
         else:
             row.update(kind="unknown", key=f"{category} {target}", pinned=version)
         rows.append(row)
@@ -168,7 +182,22 @@ def inventory(root: Path, pins_json: dict) -> list[dict]:
             name, tag = split_image(str(ref))
             rows.append({"component": "portainer-agent", "where": "vars portainer_agent_image", "note": [],
                          "kind": "image", "key": f"image {image_repo(name)}", "pinned": tag})
+    env = root / "VERSIONS.env"
+    if env.exists():
+        for line in env.read_text(encoding="utf-8").splitlines():
+            key, sep, value = line.strip().partition("=")
+            if sep and key in TOOLS and value:
+                component, lookup_key = TOOLS[key]
+                rows.append({"component": component, "where": f"VERSIONS.env {key}", "note": [],
+                             "kind": "tool", "key": lookup_key, "pinned": value})
     return rows
+
+
+def without_v(tags: list[str], pinned: str) -> list[str]:
+    """v1.2.3 -> 1.2.3 when the pin has no v (release tags vs VERSIONS.env)."""
+    if pinned.startswith("v"):
+        return tags
+    return [t[1:] if re.match(r"v\d", t) else t for t in tags]
 
 
 # ---------------------------------------------------------------------------
@@ -195,9 +224,15 @@ def lookup(key: str) -> list[str]:
         url, _, chart = rest.rpartition(" ")
         index = yaml.safe_load(fetch(url)) or {}
         return [str(e["version"]) for e in (index.get("entries") or {}).get(chart, [])]
-    if what == "k3s":
-        releases = json.loads(fetch(K3S_RELEASES, os.environ.get("GITHUB_TOKEN")))
+    if what == "github":
+        # k3s tags v1.37.4+k3s1; its pins write v1.37.4-k3s1.
+        releases = json.loads(fetch(GITHUB_RELEASES.format(repo=rest), os.environ.get("GITHUB_TOKEN")))
         return [r["tag_name"].replace("+", "-") for r in releases if not r.get("prerelease") and not r.get("draft")]
+    if what == "pypi":
+        # Versions with at least one file that is not yanked; rc/b releases
+        # have another shape and drop out in compare().
+        releases = json.loads(fetch(PYPI.format(package=rest))).get("releases") or {}
+        return [v for v, files in releases.items() if any(not f.get("yanked") for f in files)]
     raise RuntimeError(f"no lookup for {key}")
 
 
@@ -237,6 +272,8 @@ def report(rows: list[dict], found: dict) -> tuple[str, int]:
             new = {"line": row["pinned"], "major": row["pinned"], "newest": row["pinned"]}
             status = "?"
         else:
+            if row["kind"] == "tool":
+                tags = without_v(tags, row["pinned"])
             new = compare(row["pinned"], tags)
             if not tags:
                 note.append("no tags found")
