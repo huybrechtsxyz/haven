@@ -50,14 +50,19 @@ test_branch_guard_refuses_main_by_hand_when_a_schedule_is_allowed() {
   assert_contains "$T/failed" "Running from 'main' is blocked"
 }
 
-# Only 25 and 35 may run on a schedule, and only check.
+# Only 25 and 35 may run on a schedule, and only check; and 05, which
+# touches no server and reads no secret.
 test_workflows_schedule_only_the_maintenance_check() {
   local file
   while IFS= read -r file; do
     case "$(basename "$file")" in
-      hearth-maintenance.yml | forge-maintenance.yml) ;;
-      *) fail "$file runs on a schedule: only 25 and 35 (check) may" ;;
+      hearth-maintenance.yml | forge-maintenance.yml)
+        grep -qF 'scheduled_action: check' "$file" || fail "$file runs on a schedule without scheduled_action: check" ;;
+      versions-check.yml)
+        if grep -nE 'secrets\.|hetzner-ssh|run-remote|environment:' "$file" > "$T/found"; then
+          fail "$file runs on a schedule from main and must touch no server: $(cat "$T/found")"
+        fi ;;
+      *) fail "$file runs on a schedule: only 25 and 35 (check) and 05 may" ;;
     esac
-    grep -qF 'scheduled_action: check' "$file" || fail "$file runs on a schedule without scheduled_action: check"
   done < <(grep -lE '^\s+schedule:' "$(dirname "$SCRIPTS")"/.github/workflows/*.yml)
 }

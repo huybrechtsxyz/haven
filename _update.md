@@ -1541,7 +1541,7 @@ Steps:
 
 ## Keep it current
 
-- Weekly: read the version check report (Phase 7, once it exists).
+- Weekly: read Monday's `05 - Versions - Check` report (its summary page).
 - Weekly: read Monday's scheduled `25` and `35` `check` (its summary page);
   run `upgrade-reboot` when a reboot is pending or security updates wait.
 - Quarterly: refresh `config/versions-latest.yaml` (latest version and the

@@ -1,0 +1,67 @@
+# ==============================================================================
+# Workflow: Versions — Check (what is newer than what runs)
+# ==============================================================================
+# Every Monday after the maintenance checks, and by hand. Report only:
+#
+#   1. strata version update prd --check: every pin in config/versions.yaml
+#      still names a real target, and every target has a pin. A stale pin
+#      fails the run.
+#   2. scripts/version-check.py: for every pin, every image in the Forge
+#      modules' configuration and the Portainer agent, the newest release in
+#      its line, its major and at all (image tags with skopeo, charts from
+#      their repository, k3s from its GitHub releases). The table goes to the
+#      run's summary page. Newer versions are information; a lookup that
+#      fails fails the run, after the report.
+#
+# Touches no server and reads no secret (GITHUB_TOKEN only, for the GitHub
+# API), so like CI it runs from main: no branch input, no branch-guard.
+# Upgrades go through _update.md, one component at a time.
+# ==============================================================================
+
+name: 05 - Versions - Check
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Monday 05:30 UTC, after the 05:00 maintenance checks.
+    - cron: "30 5 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: versions-check
+  cancel-in-progress: false
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+  STRATA_OUTPUT: json
+  STRATA_WORK_PATH: ${{ github.workspace }}
+
+jobs:
+  versions-check:
+    name: Check versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Setup tools (VERSIONS.env)
+        uses: ./.github/actions/setup-tools
+
+      - name: Every pin names a real target, every target has a pin
+        run: strata version update prd --check
+
+      - name: Newer versions (summary page)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          strata version show prd > "$RUNNER_TEMP/pins.json"
+          rc=0
+          python scripts/version-check.py --pins "$RUNNER_TEMP/pins.json" \
+            | tee -a "$GITHUB_STEP_SUMMARY" || rc=${PIPESTATUS[0]}
+          rm -f "$RUNNER_TEMP/pins.json"
+          exit "$rc"

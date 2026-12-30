@@ -1,0 +1,98 @@
+# shellcheck shell=bash
+# Tests for scripts/version-check.py (05 - Versions - Check). No registry is
+# asked: VERSION_CHECK_TAGS gives every lookup its tags. Needs python with
+# PyYAML ("python", not the python3 stand-in in fakes/). Run by run.sh.
+
+# A small repository: one pinned image, one pinned chart (HTTP), one OCI
+# chart, k3s, one module image, the Portainer agent; and its pins as
+# `strata version show prd --output json` writes them.
+version_repo() {
+  python -c 'import yaml' 2>/dev/null || skip "python with PyYAML is not installed"
+  mkdir -p "$T/repo/config/forge/modules" "$T/repo/deploy/ansible-forge/vars"
+  cat > "$T/repo/config/versions.yaml" <<'EOF'
+spec:
+  pins:
+    charts:
+      gatus:
+        version: 1.5.0
+        available: 1.6.0
+EOF
+  cat > "$T/repo/config/forge/modules/gatus.yaml" <<'EOF'
+meta: {name: gatus}
+spec:
+  source: {chart_repository: https://charts.example/, chart_name: gatus}
+EOF
+  cat > "$T/repo/config/forge/modules/homarr.yaml" <<'EOF'
+meta: {name: homarr}
+spec:
+  source: {chart_repository: oci://ghcr.io/homarr-labs/charts, chart_name: homarr}
+EOF
+  cat > "$T/repo/config/forge/modules/kavita.yaml" <<'EOF'
+meta: {name: kavita}
+spec:
+  configuration:
+    image: {repository: lscr.io/linuxserver/kavita, tag: v0.9.2-ls137}
+EOF
+  echo 'portainer_agent_image: portainer/agent:2.45.6' > "$T/repo/deploy/ansible-forge/vars/main.yml"
+  cat > "$T/pins.json" <<'EOF'
+{"data": {"pins": [
+  {"category": "images", "target": "db", "version": "docker.io/library/postgres:16.16-alpine", "status": "current"},
+  {"category": "charts", "target": "gatus", "version": "1.5.0", "status": "current"},
+  {"category": "charts", "target": "homarr", "version": "8.47.1", "status": "held"},
+  {"category": "artifacts", "target": "k3s", "version": "v1.37.4-k3s1", "status": "current"}
+]}}
+EOF
+}
+
+# tags KEY=JSON...: the fixture file every lookup reads.
+tags() {
+  local sep="" pair
+  {
+    printf '{'
+    for pair in "$@"; do printf '%s"%s": %s' "$sep" "${pair%%=*}" "${pair#*=}"; sep=", "; done
+    printf '}\n'
+  } > "$T/tags.json"
+}
+
+version_check() {
+  VERSION_CHECK_TAGS="$T/tags.json" python "$SCRIPTS/version-check.py" --pins "$T/pins.json" --root "$T/repo"
+}
+
+all_tags() {
+  tags \
+    'image docker.io/library/postgres=["16.16-alpine","16.17-alpine","16.17","17.8-alpine","18.0-alpine","19beta1-alpine","16.18-alpine3.22","latest"]' \
+    'chart https://charts.example/index.yaml gatus=["1.5.0","1.6.0"]' \
+    'image ghcr.io/homarr-labs/charts/homarr=["8.47.1","9.0.0"]' \
+    'k3s github releases=["v1.37.4-k3s1","v1.37.6-k3s1","v1.38.1-k3s1"]' \
+    'image lscr.io/linuxserver/kavita=["v0.9.2-ls137","v0.9.2-ls140","v0.10.0-ls1","latest","nightly"]' \
+    'image docker.io/portainer/agent=["2.45.6","2.45.6-alpine"]'
+}
+
+test_version_check_reports_line_major_and_newest() {
+  version_repo
+  all_tags
+  version_check > "$T/report"
+  # postgres: 16.17-alpine in its line (16), 18.0-alpine newest; 16.17 (no
+  # -alpine), 19beta1 and 16.18-alpine3.22 have another shape.
+  assert_contains "$T/report" '| ⬆ db | pin images | `16.16-alpine` | **16.17-alpine** | **16.17-alpine** | **18.0-alpine** |  |'
+  # 1.6.0 is a new minor, not in the 1.5 line.
+  assert_contains "$T/report" '| ↗ gatus | pin charts | `1.5.0` | — | **1.6.0** | **1.6.0** | available: 1.6.0 |'
+  assert_contains "$T/report" '| ↗ homarr | pin charts | `8.47.1` | — | — | **9.0.0** | held |'
+  assert_contains "$T/report" '| ⬆ k3s | pin artifacts | `v1.37.4-k3s1` | **v1.37.6-k3s1** | **v1.38.1-k3s1** | **v1.38.1-k3s1** |  |'
+  assert_contains "$T/report" '| ⬆ kavita | module configuration/image | `v0.9.2-ls137` | **v0.9.2-ls140** | **v0.10.0-ls1** | **v0.10.0-ls1** |  |'
+  assert_contains "$T/report" '| ✓ portainer-agent | vars portainer_agent_image | `2.45.6` | — | — | — |  |'
+  assert_contains "$T/report" "6 components: 1 current (✓), 3 with a newer release in their line (⬆), 2 only with a newer minor or major (↗)."
+}
+
+# A registry that does not answer: the row says so, the run fails after the
+# whole report.
+test_version_check_fails_after_a_failed_lookup() {
+  version_repo
+  all_tags
+  sed -i 's|"image lscr.io/linuxserver/kavita": \[[^]]*\]|"image lscr.io/linuxserver/kavita": "HTTPError: 503"|' "$T/tags.json"
+  assert_fails version_check
+  assert_contains "$T/failed" '| ? kavita | module configuration/image | `v0.9.2-ls137` | — | — | — | lookup failed: HTTPError: 503 |'
+  assert_contains "$T/failed" "**1 lookups failed**"
+  assert_contains "$T/failed" "| ✓ portainer-agent |"
+  assert_contains "$T/failed" "::error::kavita: lookup failed (HTTPError: 503)"
+}

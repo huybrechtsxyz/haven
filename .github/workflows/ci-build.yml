@@ -137,12 +137,28 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
 
+      # python + PyYAML for the version-check tests (the tests' own python3
+      # is a stand-in, see scripts/test/fakes).
+      - name: Setup tools (VERSIONS.env)
+        uses: ./.github/actions/setup-tools
+        with:
+          strata: "false"
+
+      - name: Set up Python ${{ env.PYTHON_VERSION }}
+        uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install PyYAML
+        shell: bash
+        run: python -m pip install --quiet pyyaml
+
       - name: shellcheck
         shell: bash
         run: |
           set -euo pipefail
           mapfile -t FILES < <(
-            { echo scripts/run-remote.sh
+            { ls scripts/*.sh
               find scripts/lib scripts/test scripts/hearth scripts/forge \
                 -type f \( -name '*.sh' -o -path 'scripts/test/fakes/*' \) 2>/dev/null
             } | sort -u)

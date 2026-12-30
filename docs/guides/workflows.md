@@ -1,8 +1,8 @@
 # GitHub Actions workflows
 
-Every workflow in [`.github/workflows/`](../../.github/workflows/), by number. All but CI are started by hand (`workflow_dispatch`) and refuse to run from `main`: run them from a feature branch and type that branch in the `branch` input. The one exception: every Monday at 05:00 UTC GitHub runs `25` and `35` with `check` on its own, from `main`; that changes nothing.
+Every workflow in [`.github/workflows/`](../../.github/workflows/), by number. All but CI and `05` are started by hand (`workflow_dispatch`) and refuse to run from `main`: run them from a feature branch and type that branch in the `branch` input. The one exception: every Monday at 05:00 UTC GitHub runs `25` and `35` with `check` on its own, from `main`; that changes nothing.
 
-The number says what a workflow touches: `1x` infrastructure, `2x` Hearth, `3x` Forge. Within a server: `x1` init, `x2` config, `x3` deploy, `x4` restore, `x5` maintenance, `x6` operations.
+The number says what a workflow touches: `0x` the repository only (no server), `1x` infrastructure, `2x` Hearth, `3x` Forge. Within a server: `x1` init, `x2` config, `x3` deploy, `x4` restore, `x5` maintenance, `x6` operations.
 
 **Lock** is the GitHub concurrency group: runs in the same group wait for each other instead of overlapping (a deploy during a reboot, a restore during a backup). Only one run can wait per group: a third run cancels the one that is waiting, never the one that is running. A job holds one lock only: a `10` run that replaces a server does not hold back a `2x` or `3x` run on it. **Limit** is `timeout-minutes`; without one GitHub stops a job after 6 hours.
 
@@ -22,6 +22,7 @@ Rules every hand-started workflow follows:
 | # | File | Inputs / actions | What it does | Lock | Limit |
 |---|---|---|---|---|---|
 | — | `ci-build.yml` | runs on every pull request and push to `main` | Helm brace guard, `helm lint`, `strata validate --strict` and `build run`, `terraform fmt` / `validate`, shellcheck and [`scripts/test/run.sh`](../../scripts/test/run.sh) on the server scripts. No secrets; touches nothing. | — | — |
+| 05 | `versions-check.yml` | none; also every Monday 05:30 UTC (schedule) | Report only, no server, no secret: `strata version update prd --check` (every pin names a real target, every target has a pin), then [`scripts/version-check.py`](../../scripts/version-check.py): for every pin, every image in the Forge modules' configuration and the Portainer agent, the newest release in its line, its major and at all, on the run's summary page. Runs from `main` like CI | `versions-check` | 30 min |
 | 10 | `infra.yml` | `dry_run` (Terraform plan, no apply) | Terraform: both servers, the private network, the firewalls (Hetzner API only, no SSH) | `infra` | 60 min |
 
 ## Hearth (Docker Compose)
