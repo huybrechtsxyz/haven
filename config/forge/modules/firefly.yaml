@@ -17,7 +17,7 @@ spec:
     # Used by the app and its cron container alike.
     image:
       repository: fireflyiii/core
-      tag: version-6.7.23
+      tag: version-6.7.25
     env:
       APP_ENV: production
       APP_URL: https://finance.huybrechts.xyz
