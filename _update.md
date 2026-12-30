@@ -965,7 +965,7 @@ the playbooks differ (Docker vs k3s) anyway. Fix the gaps instead:
       Afterwards "Keep it current" says: read the weekly check, run
       `upgrade-reboot` when a reboot is pending.
       Done in step 18 (first scheduled runs still to read, see there).
-- [ ] **Weekly version check** (step 19) (replaces WUD, for both servers). A new
+- [x] **Weekly version check** (step 19) (replaces WUD, for both servers). A new
       read-only workflow, e.g. `05 - Versions - Check`: no SSH, no servers,
       no secrets beyond `GITHUB_TOKEN`. Weekly `schedule` plus
       `workflow_dispatch`; like the scheduled `check` above it runs on
@@ -989,6 +989,8 @@ the playbooks differ (Docker vs k3s) anyway. Fix the gaps instead:
       lookup error fail the run. Later, if the report proves too manual,
       Renovate with a regex manager on `config/versions.yaml` (see
       `.github/dependabot.yml`) can open the PRs instead.
+      Done in step 19 (without the optional issue; first scheduled run
+      still to read, see there).
 - [x] **On-demand backup.** A `backup` action in `35 - Forge -
       Maintenance` (and `25` for Hearth) that runs the installed
       `backup.sh` now and waits for it, then lists the newest archive. Each
@@ -1477,9 +1479,25 @@ workflows) are updated in the same step.
         - [ ] Monday 2027-01-04 05:00 UTC: the first scheduled `25` and
               `35` `check` run from `main`, green, summary page filled
               ("Scheduled check from main." in the guard step).
-19. [ ] **Weekly version check** (`05 - Versions - Check`, replaces WUD):
+19. [x] **Weekly version check** (`05 - Versions - Check`, replaces WUD):
         as described in the Phase 7 list above; no SSH, no servers.
         Check: a `workflow_dispatch` run, then the first scheduled one.
+        Done 2026-12-30: `scripts/version-check.py` reads the pins
+        (`strata version show prd`, plus `available:`), every
+        `{repository, tag}` in the modules' `configuration` and
+        `portainer_agent_image`: 28 components. Images via `skopeo`,
+        charts via OCI or `index.yaml`, k3s via GitHub releases; only tags
+        of the same shape count. Table to the summary page; a failed
+        lookup fails the run after it. Monday 05:30 UTC and by hand, no
+        secrets, no `branch-guard`. CI: tests get python + PyYAML,
+        shellcheck now also covers `scripts/*.sh`. Hand-started run
+        (after the merge): `--check` clean, 28 lookups, 18 ✓, 2 ⬆
+        (firefly 6.7.25, kavita ls138), 8 ↗ (cert-manager 1.22, yuvomi,
+        nextcloud-scan-cron, redis 8, postgres 19 ×3, portainer-agent
+        3.2.1). Portainer: the server's `-alpine` tags show no 3.x, so
+        upgrade agent and server together, checking the server's tag.
+        - [ ] Monday 2027-01-04 05:30 UTC: the first scheduled `05` runs
+              from `main`, green, table on the summary page.
 
 ---
 
