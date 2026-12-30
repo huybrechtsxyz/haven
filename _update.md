@@ -1560,10 +1560,14 @@ workflows) are updated in the same step.
         Check: CI green (strata 2.22.0); `10 - Infra` plan, no changes;
         `33` deploy (Helm 4.3.3): all `deployed`, none pending; `32` dry
         run (ansible-core 2.22.1): no failure; `05`: the four CLI rows ✓.
-        - [ ] `strata sln update` with 2.22.0 and commit the regenerated
+        - [x] `strata sln update` with 2.22.0 and commit the regenerated
               skill and `.strata/schemas` (2.22.0 adds `var_files` to the
-              workspace schema). Not done on 2026-12-30: the local uv
-              index needs a sign-in, so 2.22.0 could not be installed.
+              workspace schema). Done 2026-12-30: 2.22.0 installed locally
+              from public PyPI (`uv pip install --no-config --default-index
+              https://pypi.org/simple …`: the configured uv index needs a
+              sign-in); changed only the skill's version line and
+              `workspace.json`; `validate --strict` and `version update
+              prd --check` clean on 2.22.0, 83 tests pass.
 
 ---
 

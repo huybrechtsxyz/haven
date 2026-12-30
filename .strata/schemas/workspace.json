@@ -1166,7 +1166,7 @@
     },
     "ProvisioningStepModel": {
       "additionalProperties": false,
-      "description": "One step of the execution recipe: run a provisioner against its targets, after the steps in `depends_on`.\n\nTargets are `resources`, `namespaces`, `topologies` (every resource and namespace the topology groups) and `dns_zones`, `firewalls` and `networks` (to own their `${output:...}` values). `assets` lists input files to materialise before the provisioner runs.\n\nRules:\n- A name may appear only once in each target list.\n- A step needs at least one of `resources`, `namespaces`, `topologies`, `dns_zones`, `firewalls` or `networks`.\n- A step cannot depend on itself.",
+      "description": "One step of the execution recipe: run a provisioner against its targets, after the steps in `depends_on`.\n\nTargets are `resources`, `namespaces`, `topologies` (every resource and namespace the topology groups) and `dns_zones`, `firewalls` and `networks` (to own their `${output:...}` values). `assets` lists input files to materialise before the provisioner runs.\n\nRules:\n- A name may appear only once in each target list.\n- A step needs at least one of `resources`, `namespaces`, `topologies`, `dns_zones`, `firewalls` or `networks`.\n- A step cannot depend on itself.\n- Each `var_files` entry is `<slot>/<path inside the asset>`: a relative path, without `..`, `.` or an empty segment, and without a wildcard. An entry may appear only once.",
       "properties": {
         "name": {
           "description": "Unique step name",
@@ -1300,6 +1300,20 @@
             }
           ],
           "description": "Asset slot names (from the workspace's `assets`) whose files are materialised into the build output before the provisioner runs. An asset is input the step consumes, not a target it acts on."
+        },
+        "var_files": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Variables files passed to Terraform or OpenTofu as `-var-file`, in this order (a later file wins). Each entry is `<slot>/<path inside the asset>`: the slot must be one this step selects in `assets`, so a file always comes from an asset copied into the build. Only for a step whose provisioner's tool is `terraform` or `opentofu`."
         },
         "depends_on": {
           "anyOf": [
@@ -2346,7 +2360,7 @@
               "type": "null"
             }
           ],
-          "description": "The ordered recipe: steps binding a Provisioner to a set of targets. Named 'execution' rather than 'provisioning' so it cannot be confused with the sibling 'provisioners' (tool definitions) or with the 'deployment' kind.\n\nRules:\n- A name may appear only once in each target list.\n- A step needs at least one of `resources`, `namespaces`, `topologies`, `dns_zones`, `firewalls` or `networks`.\n- A step cannot depend on itself."
+          "description": "The ordered recipe: steps binding a Provisioner to a set of targets. Named 'execution' rather than 'provisioning' so it cannot be confused with the sibling 'provisioners' (tool definitions) or with the 'deployment' kind.\n\nRules:\n- A name may appear only once in each target list.\n- A step needs at least one of `resources`, `namespaces`, `topologies`, `dns_zones`, `firewalls` or `networks`.\n- A step cannot depend on itself.\n- Each `var_files` entry is `<slot>/<path inside the asset>`: a relative path, without `..`, `.` or an empty segment, and without a wildcard. An entry may appear only once."
         },
         "output_store": {
           "anyOf": [
