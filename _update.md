@@ -1424,9 +1424,10 @@ workflows) are updated in the same step.
         found a host from the other box: the shape check came from it);
         `22` `dry_run`: ok=43, changed=2, `backup.sh` unchanged; `23`:
         ok=58, changed=5, failed=0, no access lines, no names.
-15. [ ] **Phase 7 list up to date**: the items above that steps 0–14
+15. [x] **Phase 7 list up to date**: the items above that steps 0–14
         did are ticked with where; the four still open become steps
         16–19. No code changes.
+        Done 2026-12-30 (#77).
 16. [ ] **Hearth versions in `check`** (`25`): Docker Engine, containerd,
         the Compose plugin and each container's image tag, like Forge's
         k3s report. Check: `25` `check`; and a first `25` `backup` on

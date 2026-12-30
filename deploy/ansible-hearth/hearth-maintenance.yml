@@ -13,7 +13,9 @@
 # maintenance_action:
 #   check           Report only: pending updates (how many are security),
 #                   whether a reboot is pending and why, running kernel,
-#                   uptime, disk, container status. Changes nothing.
+#                   uptime, disk, Docker Engine, containerd, runc and Compose
+#                   plugin versions, each container's image, container
+#                   status. Changes nothing.
 #   upgrade         Install every pending update (same `apt upgrade: safe`
 #                   as hearth-config.yml, so Docker CE too), autoremove, then
 #                   wait until every haven container is running and healthy.
@@ -107,6 +109,27 @@
     - name: Report — disk usage
       ansible.builtin.debug:
         msg: "{{ disk_usage.stdout_lines }}"
+
+    # Docker CE comes from Docker's apt repository: `upgrade` moves it, the
+    # daily unattended-upgrades does not. Report what runs, like Forge's k3s
+    # report, and each container's image as deployed (the pins in
+    # config/versions.yaml). !unsafe: the {{ }} are Docker's Go templates.
+    - name: Read the Docker and container versions
+      ansible.builtin.shell: !unsafe |
+        docker version --format 'Docker Engine: {{.Server.Version}}'
+        docker version --format '{{range .Server.Components}}{{if ne .Name "Engine"}}{{.Name}}: {{.Version}}{{"\n"}}{{end}}{{end}}' | sed '/^$/d'
+        echo "Compose plugin: $(docker compose version --short)"
+        echo "--- haven containers (image as deployed)"
+        docker ps -a --filter label=com.docker.compose.project=haven --format '{{.Names}}  {{.Image}}' | sort
+      args:
+        executable: /bin/bash
+      register: docker_versions
+      changed_when: false
+      failed_when: false
+
+    - name: Report — Docker and container versions
+      ansible.builtin.debug:
+        msg: "{{ docker_versions.stdout_lines + (docker_versions.stderr_lines | default([])) }}"
 
     # =========================================================================
     # Upgrade
@@ -202,10 +225,20 @@
       changed_when: false
       when: maintenance_action != 'check'
 
+    - name: Read the Docker Engine version
+      ansible.builtin.command: !unsafe docker version --format '{{.Server.Version}}'
+      register: docker_after
+      changed_when: false
+      failed_when: false
+      when: maintenance_action != 'check'
+
     - name: Report — after maintenance
       ansible.builtin.debug:
         msg:
           - "Running kernel: {{ kernel_after.stdout }} (was {{ ansible_facts['kernel'] }})"
+          - >-
+            Docker Engine: {{ docker_after.stdout | default('unknown', true) }}
+            (was {{ docker_versions.stdout_lines | select('match', '^Docker Engine: ') | map('regex_replace', '^Docker Engine: ', '') | first | default('unknown') }})
           - "Updates installed: {{ 'yes' if (apt_upgrade is changed) else 'no' }}"
           - "Rebooted: {{ 'yes' if (hearth_reboot.rebooted | default(false)) else 'no' }}"
           - "Reboot still pending: {{ 'yes' if ((reboot_flag_after.stat.exists | default(false)) and not (hearth_reboot.rebooted | default(false))) else 'no' }}"
