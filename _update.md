@@ -316,7 +316,7 @@ while cert-manager upgrades.
       controller (only Vault/Route53 auth needs it); metrics port renamed in
       the chart values. We set neither. Deployed with `33` 2026-12-26;
       `certificates` all `Ready`, nothing re-issued, nothing in flight.
-- [ ] **First renewal on v1.21.4.** `docs-tls` renews on 2026-12-27 and
+- [x] **First renewal on v1.21.4.** `docs-tls` renews on 2026-12-27 and
       `status-tls` on 2026-12-29, the first with a new private key (the
       v1.18 default). On 2026-12-28 run `36` → `certificates`: `docs-tls`
       `Ready` with a new expiry (late March 2027), nothing in flight. Again
@@ -324,6 +324,9 @@ while cert-manager upgrades.
       2026-12-28 (`36` `certificates`): `docs-tls` renewed, `Ready`, valid
       until 2027-03-27; nothing in flight. Left: `status-tls` (renewal due
       2026-12-29 19:41 UTC).
+      2026-12-30 (`36` `certificates`, step 20): `status-tls` renewed,
+      `Ready`, valid until 2027-03-29; 2 ClusterIssuers and 13
+      Certificates all `Ready`, nothing in flight.
 - [ ] **Later:** `v1.21.4` → `v1.22.x`. Default ECDSA curve P-384, ECDSA keys
       drop `key encipherment`, stricter validation; our RSA certificates are
       unaffected. `v1.22.0` is from 2026-12-17: wait for a patch release.
@@ -1500,7 +1503,7 @@ workflows) are updated in the same step.
         upgrade agent and server together, checking the server's tag.
         - [ ] Monday 2027-01-04 05:30 UTC: the first scheduled `05` runs
               from `main`, green, table on the summary page.
-20. [ ] **Patch upgrades from the first `05` report** (branch
+20. [x] **Patch upgrades from the first `05` report** (branch
         `patch-upgrades`): the in-line (⬆) updates only.
         - Firefly `version-6.7.23` → `version-6.7.25` (2026-12-25 and
           12-29: fixes and security fixes, MFA and the rule engine; no
@@ -1518,6 +1521,15 @@ workflows) are updated in the same step.
         `status-tls` renewed (`36` `certificates`, Phase 3) and the
         Firefly auto-import (Phase 0: a file in `import/firefly` imported
         by the next 04:00 run).
+        Done 2026-12-30: `33` deploy from the branch: firefly rev 67,
+        kavita rev 84, all releases `deployed`, none pending; the Firefly
+        "floating image tag" warnings come from strata's image scan
+        reading `version-x.y.z` as floating (the unchanged importer gets
+        them too). `05`: 20 ✓, 0 ⬆, the same 8 ↗. `36` `certificates`:
+        `status-tls` renewed (Phase 3 item closed).
+        - [ ] Firefly auto-import: a file dropped in `import/firefly`
+              is in Firefly after the next 04:00 run (closes Phase 0's
+              "Firefly pins").
 
 ---
 
