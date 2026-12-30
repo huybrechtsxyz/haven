@@ -34,6 +34,9 @@
 #                   restarts.
 #
 # k3s is not an apt package: only k3s-upgrade changes it.
+# Lines that start with "[summary] " also go to the run's summary page
+# (scripts/ansible-summary.sh, as run-remote does for the server scripts).
+#
 # The pods come back after a reboot on their own (k3s is enabled, the CIFS
 # shares are in fstab with _netdev); this play only checks that they did.
 #
@@ -116,7 +119,13 @@
       when: reboot_flag_before.stat.exists
 
     - name: Read disk usage
-      ansible.builtin.command: df -h / {{ haven_install_path }}
+      ansible.builtin.shell: |
+        set -o pipefail
+        df -h / {{ haven_install_path }}
+        df -h --output=target,pcent,avail / {{ haven_install_path }} | tail -n +2 | sort -u \
+          | awk '{print "[summary] Disk " $1 ": " $2 " used, " $3 " free"}'
+      args:
+        executable: /bin/bash
       register: disk_usage
       changed_when: false
 
@@ -137,14 +146,14 @@
       ansible.builtin.debug:
         msg:
           - "Action: {{ maintenance_action }}"
-          - "Running kernel: {{ ansible_facts['kernel'] }} — up {{ (ansible_facts['uptime_seconds'] / 86400) | round(1) }} days"
+          - "[summary] Running kernel: {{ ansible_facts['kernel'] }} — up {{ (ansible_facts['uptime_seconds'] / 86400) | round(1) }} days"
           - >-
-            Pending updates: {{ pending_updates.stdout_lines | length }}
+            [summary] Pending updates: {{ pending_updates.stdout_lines | length }}
             ({{ pending_updates.stdout_lines | select('search', '-security') | list | length }} from the security origin)
           - >-
-            Reboot pending: {{ 'yes, for ' ~ (reboot_pkgs_before.stdout_lines | default([]) | unique | join(', '))
+            [summary] Reboot pending: {{ 'yes, for ' ~ (reboot_pkgs_before.stdout_lines | default([]) | unique | join(', '))
             if reboot_flag_before.stat.exists else 'no' }}
-          - "Storage Box mounts (cifs): {{ cifs_mounts | join(', ') if cifs_mounts else 'none' }}"
+          - "[summary] Storage Box mounts (cifs): {{ cifs_mounts | join(', ') if cifs_mounts else 'none' }}"
 
     - name: Report — pending updates
       ansible.builtin.debug:
@@ -160,13 +169,16 @@
     # with it. Report what runs, to plan k3s upgrades (one minor at a time).
     - name: Read the k3s and bundled component versions
       ansible.builtin.shell: |
-        echo "k3s binary: $(k3s --version 2>&1 | head -n 1)"
+        echo "[summary] k3s binary: $(k3s --version 2>&1 | head -n 1)"
         echo "--- node (kubelet, OS, kernel, container runtime)"
         kubectl get nodes --no-headers \
           -o custom-columns='NAME:.metadata.name,KUBELET:.status.nodeInfo.kubeletVersion,OS:.status.nodeInfo.osImage,KERNEL:.status.nodeInfo.kernelVersion,RUNTIME:.status.nodeInfo.containerRuntimeVersion'
+        kubectl get nodes \
+          -o jsonpath='{range .items[*]}[summary] Node {.metadata.name}: kubelet {.status.nodeInfo.kubeletVersion}, {.status.nodeInfo.containerRuntimeVersion}{"\n"}{end}'
         echo "--- kube-system deployments (bundled components)"
         kubectl get deployments -n kube-system --no-headers \
-          -o custom-columns='NAME:.metadata.name,IMAGE:.spec.template.spec.containers[*].image'
+          -o custom-columns='NAME:.metadata.name,IMAGE:.spec.template.spec.containers[*].image' \
+          | awk '{print "[summary] " $1 ": " $2}'
       args:
         executable: /bin/bash
       register: cluster_versions
@@ -202,7 +214,7 @@
 
     - name: Report — k3s upgrade step
       ansible.builtin.debug:
-        msg: "k3s {{ k3s_from }} -> {{ k3s_version }}{{ ' (already running: nothing to do)' if k3s_from == k3s_version else '' }}"
+        msg: "[summary] k3s {{ k3s_from }} -> {{ k3s_version }}{{ ' (already running: nothing to do)' if k3s_from == k3s_version else '' }}"
       when: maintenance_action == 'k3s-upgrade'
 
     - name: Refuse a k3s downgrade or a skipped minor
@@ -326,7 +338,7 @@
 
     - name: Report — node
       ansible.builtin.debug:
-        msg: "{{ node_status.stdout_lines | default([]) }}"
+        msg: "{{ node_status.stdout_lines | default([]) | map('regex_replace', '^', '[summary] Node ') | list }}"
 
     - name: Fail if the node is not Ready
       ansible.builtin.assert:
@@ -360,6 +372,14 @@
       ansible.builtin.debug:
         msg: "{{ pods_not_ready.stdout_lines }}"
       when: pods_not_ready.stdout_lines | default([]) | length > 0
+
+    - name: Report — pod summary
+      ansible.builtin.debug:
+        msg: >-
+          [summary] Pods: {{ 'could not be read (see the log)' if pods_not_ready.rc != 0
+          else 'all ready (Jobs and finished pods not counted)' if (pods_not_ready.stdout_lines | length) == 0
+          else ((pods_not_ready.stdout_lines | length) ~ ' not ready: '
+          ~ (pods_not_ready.stdout_lines | map('regex_replace', ':.*$', '') | join(', '))) }}
 
     # Why each pod is not ready, so a failed run can be diagnosed from the
     # workflow log alone (there is no SSH access outside the workflows):
@@ -416,10 +436,10 @@
     - name: Report — after maintenance
       ansible.builtin.debug:
         msg:
-          - "Running kernel: {{ kernel_after.stdout }} (was {{ ansible_facts['kernel'] }})"
-          - "Updates installed: {{ 'yes' if (apt_upgrade is changed) else 'no' }}"
-          - "Rebooted: {{ 'yes' if (forge_reboot.rebooted | default(false)) else 'no' }}"
-          - "Reboot still pending: {{ 'yes' if ((reboot_flag_after.stat.exists | default(false)) and not (forge_reboot.rebooted | default(false))) else 'no' }}"
+          - "[summary] Running kernel: {{ kernel_after.stdout }} (was {{ ansible_facts['kernel'] }})"
+          - "[summary] Updates installed: {{ 'yes' if (apt_upgrade is changed) else 'no' }}"
+          - "[summary] Rebooted: {{ 'yes' if (forge_reboot.rebooted | default(false)) else 'no' }}"
+          - "[summary] Reboot still pending: {{ 'yes' if ((reboot_flag_after.stat.exists | default(false)) and not (forge_reboot.rebooted | default(false))) else 'no' }}"
       when: maintenance_action in ['upgrade', 'upgrade-reboot']
 
     # =========================================================================
@@ -428,7 +448,7 @@
 
     - name: Read the k3s and bundled component versions after the upgrade
       ansible.builtin.shell: |
-        echo "k3s binary: $(k3s --version 2>&1 | head -n 1)"
+        echo "[summary] k3s binary after the upgrade: $(k3s --version 2>&1 | head -n 1)"
         echo "--- node (kubelet, OS, kernel, container runtime)"
         kubectl get nodes --no-headers \
           -o custom-columns='NAME:.metadata.name,KUBELET:.status.nodeInfo.kubeletVersion,OS:.status.nodeInfo.osImage,KERNEL:.status.nodeInfo.kernelVersion,RUNTIME:.status.nodeInfo.containerRuntimeVersion'

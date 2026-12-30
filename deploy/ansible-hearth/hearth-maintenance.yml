@@ -23,6 +23,9 @@
 #   upgrade-reboot  As upgrade, then reboot only if /var/run/reboot-required
 #                   exists, and wait for the containers again.
 #
+# Lines that start with "[summary] " also go to the run's summary page
+# (scripts/ansible-summary.sh, as run-remote does for the server scripts).
+#
 # Containers come back after a reboot on their own (`restart: unless-stopped`
 # in the built docker-compose.yml); this play only checks that they did.
 #
@@ -85,7 +88,13 @@
       when: reboot_flag_before.stat.exists
 
     - name: Read disk usage
-      ansible.builtin.command: df -h / {{ haven_install_path }}
+      ansible.builtin.shell: |
+        set -o pipefail
+        df -h / {{ haven_install_path }}
+        df -h --output=target,pcent,avail / {{ haven_install_path }} | tail -n +2 | sort -u \
+          | awk '{print "[summary] Disk " $1 ": " $2 " used, " $3 " free"}'
+      args:
+        executable: /bin/bash
       register: disk_usage
       changed_when: false
 
@@ -93,12 +102,12 @@
       ansible.builtin.debug:
         msg:
           - "Action: {{ maintenance_action }}"
-          - "Running kernel: {{ ansible_facts['kernel'] }} — up {{ (ansible_facts['uptime_seconds'] / 86400) | round(1) }} days"
+          - "[summary] Running kernel: {{ ansible_facts['kernel'] }} — up {{ (ansible_facts['uptime_seconds'] / 86400) | round(1) }} days"
           - >-
-            Pending updates: {{ pending_updates.stdout_lines | length }}
+            [summary] Pending updates: {{ pending_updates.stdout_lines | length }}
             ({{ pending_updates.stdout_lines | select('search', '-security') | list | length }} from the security origin)
           - >-
-            Reboot pending: {{ 'yes, for ' ~ (reboot_pkgs_before.stdout_lines | default([]) | unique | join(', '))
+            [summary] Reboot pending: {{ 'yes, for ' ~ (reboot_pkgs_before.stdout_lines | default([]) | unique | join(', '))
             if reboot_flag_before.stat.exists else 'no' }}
 
     - name: Report — pending updates
@@ -117,11 +126,11 @@
     - name: Read the Docker and container versions
       ansible.builtin.shell: |
         {% raw %}
-        docker version --format 'Docker Engine: {{.Server.Version}}'
-        docker version --format '{{range .Server.Components}}{{if ne .Name "Engine"}}{{.Name}}: {{.Version}}{{"\n"}}{{end}}{{end}}' | sed '/^$/d'
-        echo "Compose plugin: $(docker compose version --short)"
+        docker version --format '[summary] Docker Engine: {{.Server.Version}}'
+        docker version --format '{{range .Server.Components}}{{if ne .Name "Engine"}}[summary] {{.Name}}: {{.Version}}{{"\n"}}{{end}}{{end}}' | sed '/^$/d'
+        echo "[summary] Compose plugin: $(docker compose version --short)"
         echo "--- haven containers (image as deployed)"
-        docker ps -a --filter label=com.docker.compose.project=haven --format '{{.Names}}  {{.Image}}' | sort
+        docker ps -a --filter label=com.docker.compose.project=haven --format '[summary] {{.Names}}: {{.Image}}' | sort
         {% endraw %}
       args:
         executable: /bin/bash
@@ -210,6 +219,19 @@
       loop_control:
         label: "{{ item.Names }}"
 
+    - name: Report — container summary
+      ansible.builtin.debug:
+        msg: >-
+          [summary] Containers: {{ 'could not be read (see the log)' if haven_containers.rc != 0
+          else 'none found' if not containers
+          else ((containers | length) - (not_ready | length)) ~ ' of ' ~ (containers | length) ~ ' running and healthy'
+          ~ (('; not: ' ~ (not_ready | map(attribute='Names') | join(', '))) if not_ready else '') }}
+      vars:
+        containers: "{{ haven_containers.stdout_lines | default([]) | map('from_json') | list }}"
+        not_ready: >-
+          {{ (containers | rejectattr('State', 'equalto', 'running') | list)
+             + (containers | selectattr('State', 'equalto', 'running') | selectattr('Status', 'search', 'starting|unhealthy') | list) }}
+
     - name: Fail if a haven container is not running and healthy
       ansible.builtin.assert:
         that:
@@ -237,11 +259,11 @@
     - name: Report — after maintenance
       ansible.builtin.debug:
         msg:
-          - "Running kernel: {{ kernel_after.stdout }} (was {{ ansible_facts['kernel'] }})"
+          - "[summary] Running kernel: {{ kernel_after.stdout }} (was {{ ansible_facts['kernel'] }})"
           - >-
-            Docker Engine: {{ docker_after.stdout | default('unknown', true) }}
-            (was {{ docker_versions.stdout_lines | select('match', '^Docker Engine: ') | map('regex_replace', '^Docker Engine: ', '') | first | default('unknown') }})
-          - "Updates installed: {{ 'yes' if (apt_upgrade is changed) else 'no' }}"
-          - "Rebooted: {{ 'yes' if (hearth_reboot.rebooted | default(false)) else 'no' }}"
-          - "Reboot still pending: {{ 'yes' if ((reboot_flag_after.stat.exists | default(false)) and not (hearth_reboot.rebooted | default(false))) else 'no' }}"
+            [summary] Docker Engine: {{ docker_after.stdout | default('unknown', true) }}
+            (was {{ docker_versions.stdout_lines | select('match', '^\\[summary\\] Docker Engine: ') | map('regex_replace', '^\\[summary\\] Docker Engine: ', '') | first | default('unknown') }})
+          - "[summary] Updates installed: {{ 'yes' if (apt_upgrade is changed) else 'no' }}"
+          - "[summary] Rebooted: {{ 'yes' if (hearth_reboot.rebooted | default(false)) else 'no' }}"
+          - "[summary] Reboot still pending: {{ 'yes' if ((reboot_flag_after.stat.exists | default(false)) and not (hearth_reboot.rebooted | default(false))) else 'no' }}"
       when: maintenance_action != 'check'

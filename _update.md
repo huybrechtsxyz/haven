@@ -950,10 +950,11 @@ the playbooks differ (Docker vs k3s) anyway. Fix the gaps instead:
       which actions read it.
       Done in step 6 (#66), F8: `confirm` = the action name in `24`,
       `34`, `36`.
-- [ ] **Job summary.** (step 17) Write the report (pending updates and how many are
+- [x] **Job summary.** (step 17) Write the report (pending updates and how many are
       security, reboot pending and why, disk, versions, containers/pods not
       ready) to `$GITHUB_STEP_SUMMARY` as well as the log, so a run can be
       read on its summary page without scrolling the log.
+      Done in step 17.
 - [x] **Hearth versions in `check`.** (step 16) Like Forge's k3s report: Docker
       Engine, containerd, Compose plugin, and each container's image tag.
       Done in step 16.
@@ -1442,11 +1443,20 @@ workflows) are updated in the same step.
         successfully". The prune then dropped that day's 01:00 archive:
         the daily rule keeps the newest per day, so an on-demand backup
         replaces that night's archive (Forge's `35` `backup` too).
-17. [ ] **Job summary** for `25` and `35` `check`: pending updates (and
+17. [x] **Job summary** for `25` and `35` `check`: pending updates (and
         how many are security), reboot pending and why, disk, versions,
         containers or pods not ready, to `$GITHUB_STEP_SUMMARY` as well
         as the log. The run-remote actions already write one. Check: `25`
         and `35` `check`, read on the summary page.
+        Done 2026-12-30: the playbooks mark their report lines `[summary]`
+        (every action, the after-upgrade lines too);
+        `scripts/ansible-summary.sh` writes them with the recap and a
+        failed line, as run-remote does; the step uses `pipefail` so the
+        exit code stays the playbook's. `25` `check`: ok=14, 16 lines
+        (kernel, updates, disk, Docker versions, images, "6 of 6 running
+        and healthy"). `35` `check`: ok=20, 13 lines (mounts, k3s, node,
+        bundled components, "Pods: all ready"); 7 security updates
+        pending on Forge.
 18. [ ] **Scheduled `check`**: weekly `25` and `35` `check`, report only.
         `branch-guard` lets `main` through for `check` on a `schedule`
         event only; every other run from `main` stays blocked (a test
