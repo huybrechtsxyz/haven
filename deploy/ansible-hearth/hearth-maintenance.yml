@@ -113,14 +113,16 @@
     # Docker CE comes from Docker's apt repository: `upgrade` moves it, the
     # daily unattended-upgrades does not. Report what runs, like Forge's k3s
     # report, and each container's image as deployed (the pins in
-    # config/versions.yaml). !unsafe: the {{ }} are Docker's Go templates.
+    # config/versions.yaml). {% raw %}: the {{ }} are Docker's Go templates.
     - name: Read the Docker and container versions
-      ansible.builtin.shell: !unsafe |
+      ansible.builtin.shell: |
+        {% raw %}
         docker version --format 'Docker Engine: {{.Server.Version}}'
         docker version --format '{{range .Server.Components}}{{if ne .Name "Engine"}}{{.Name}}: {{.Version}}{{"\n"}}{{end}}{{end}}' | sed '/^$/d'
         echo "Compose plugin: $(docker compose version --short)"
         echo "--- haven containers (image as deployed)"
         docker ps -a --filter label=com.docker.compose.project=haven --format '{{.Names}}  {{.Image}}' | sort
+        {% endraw %}
       args:
         executable: /bin/bash
       register: docker_versions
@@ -226,7 +228,7 @@
       when: maintenance_action != 'check'
 
     - name: Read the Docker Engine version
-      ansible.builtin.command: !unsafe docker version --format '{{.Server.Version}}'
+      ansible.builtin.command: docker version --format '{% raw %}{{.Server.Version}}{% endraw %}'
       register: docker_after
       changed_when: false
       failed_when: false
