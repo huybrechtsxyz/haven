@@ -958,12 +958,13 @@ the playbooks differ (Docker vs k3s) anyway. Fix the gaps instead:
 - [x] **Hearth versions in `check`.** (step 16) Like Forge's k3s report: Docker
       Engine, containerd, Compose plugin, and each container's image tag.
       Done in step 16.
-- [ ] **Scheduled `check`.** (step 18) Weekly, both maintenance workflows, report
+- [x] **Scheduled `check`.** (step 18) Weekly, both maintenance workflows, report
       only. Schedules run on `main`, which every workflow blocks: allow
       `main` for `check` on a `schedule` event only. A failed check (node not
       Ready, unhealthy container) then shows as a failed run and its email.
       Afterwards "Keep it current" says: read the weekly check, run
       `upgrade-reboot` when a reboot is pending.
+      Done in step 18 (first scheduled runs still to read, see there).
 - [ ] **Weekly version check** (step 19) (replaces WUD, for both servers). A new
       read-only workflow, e.g. `05 - Versions - Check`: no SSH, no servers,
       no secrets beyond `GITHUB_TOKEN`. Weekly `schedule` plus
@@ -1457,13 +1458,25 @@ workflows) are updated in the same step.
         and healthy"). `35` `check`: ok=20, 13 lines (mounts, k3s, node,
         bundled components, "Pods: all ready"); 7 security updates
         pending on Forge.
-18. [ ] **Scheduled `check`**: weekly `25` and `35` `check`, report only.
+18. [x] **Scheduled `check`**: weekly `25` and `35` `check`, report only.
         `branch-guard` lets `main` through for `check` on a `schedule`
         event only; every other run from `main` stays blocked (a test
         guards it). A failed check shows as a failed run and its email.
         Then "Keep it current" says: read the weekly check, run
         `upgrade-reboot` when a reboot is pending. Check: the first
         scheduled runs.
+        Done 2026-12-30: `schedule` Monday 05:00 UTC in `25` and `35`;
+        the job's `ACTION` is `check` on a schedule (no inputs then),
+        `inputs.action` → `env.ACTION`. The guard's checks moved to
+        `scripts/branch-guard.sh`: a scheduled run only where the workflow
+        sets `scheduled_action`, and only that action; 9 tests (also: only
+        `25` and `35` have a `schedule`). "Keep it current": weekly instead
+        of monthly. Hand-started `25` `check` (ok=14, 16 summary lines)
+        and `35` `check` (ok=20, 13 lines; strata and the k3s pin
+        skipped) from the branch: the guard passes them as before.
+        - [ ] Monday 2027-01-04 05:00 UTC: the first scheduled `25` and
+              `35` `check` run from `main`, green, summary page filled
+              ("Scheduled check from main." in the guard step).
 19. [ ] **Weekly version check** (`05 - Versions - Check`, replaces WUD):
         as described in the Phase 7 list above; no SSH, no servers.
         Check: a `workflow_dispatch` run, then the first scheduled one.
