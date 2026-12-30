@@ -1529,7 +1529,8 @@ Steps:
 ## Keep it current
 
 - Weekly: read the version check report (Phase 7, once it exists).
-- Monthly: both maintenance workflows with `check`.
+- Weekly: read Monday's scheduled `25` and `35` `check` (its summary page);
+  run `upgrade-reboot` when a reboot is pending or security updates wait.
 - Quarterly: refresh `config/versions-latest.yaml` (latest version and the
   upgrade notes per component), then pick the next steps from this file.
 - Firefly removes old `version-x.y.z` tags after about 6 months: bump its pins

@@ -1,6 +1,6 @@
 # GitHub Actions workflows
 
-Every workflow in [`.github/workflows/`](../../.github/workflows/), by number. All but CI are started by hand (`workflow_dispatch`) and refuse to run from `main`: run them from a feature branch and type that branch in the `branch` input.
+Every workflow in [`.github/workflows/`](../../.github/workflows/), by number. All but CI are started by hand (`workflow_dispatch`) and refuse to run from `main`: run them from a feature branch and type that branch in the `branch` input. The one exception: every Monday at 05:00 UTC GitHub runs `25` and `35` with `check` on its own, from `main`; that changes nothing.
 
 The number says what a workflow touches: `1x` infrastructure, `2x` Hearth, `3x` Forge. Within a server: `x1` init, `x2` config, `x3` deploy, `x4` restore, `x5` maintenance, `x6` operations.
 
@@ -9,7 +9,7 @@ The number says what a workflow touches: `1x` infrastructure, `2x` Hearth, `3x` 
 Rules every hand-started workflow follows:
 
 - **File and name:** `<area>-<kind>.yml`, named `<nn> - <Area> - <Kind>` (`hearth-config.yml` is `22 - Hearth - Config`).
-- **First input `branch`**, checked by `branch-guard`: never `main`, always the running branch.
+- **First input `branch`**, checked by `branch-guard`: never `main`, always the running branch. A scheduled run passes only where the workflow allows one, and only for that action (`25` and `35`: `check`).
 - **One lock per area** (`infra`, `hearth`, `forge`) and a limit on every job.
 - **`dry_run` is a real preview:** a Terraform plan (`10`), the playbook with `--check --diff` (`x1` on an existing server, `x2`, and `23` up to `.env`), or validate and build (`33`). It changes nothing.
 - **Destructive actions need `confirm` = the action name**, checked before SSH opens.
@@ -32,7 +32,7 @@ Rules every hand-started workflow follows:
 | 22 | `hearth-config.yml` | `dry_run` (`--check --diff`), `configure_borg` | Repeatable configuration (Ansible playbook): updates, SSH hardening, packages, Borg script and cron, Authentik blueprint. `dry_run` shows what would change and changes nothing; diffs that hold secrets are hidden | `hearth` | 60 min |
 | 23 | `hearth-deploy.yml` | `dry_run` (build, `docker compose config`, `--check --diff` up to `.env`), `full_restart` | Deploys the Compose stack (Ansible playbook): Caddy, Authentik, Vaultwarden, Portainer. For a backup first, use `25` `backup` | `hearth` | 60 min |
 | 24 | `hearth-restore.yml` | `list-archives`; `restore-database`, `restore-volume`, `restore-all`, `restore-rollback`, `restore-cleanup` (confirm = the action name); `target`, `archive` (empty = latest) | One script per action in [`scripts/hearth/restore/`](../../scripts/hearth/restore/): a database (`authentik` dump into an empty Postgres, `vaultwarden` copy) or a folder (`etc`, `authentik-media`, `vaultwarden-data`, `ksuite`) with only its services stopped, or everything; the replaced data is kept under `/opt/haven/var/restore/<time>/before` for `restore-rollback` until `restore-cleanup` | `hearth` | 60 min |
-| 25 | `hearth-maintenance.yml` | `check`, `upgrade`, `upgrade-reboot`, `backup-log`, `backup` | OS updates and reboot (Ansible playbook); `check` also reports Docker Engine, containerd, runc, the Compose plugin and each container's image; the report's `[summary]` lines go to the run's summary page ([`scripts/ansible-summary.sh`](../../scripts/ansible-summary.sh)); what starts the nightly backup, its last runs and the last 20 archives, and a backup now ([`scripts/hearth/maintenance/`](../../scripts/hearth/maintenance/)) | `hearth` | 60 min |
+| 25 | `hearth-maintenance.yml` | `check`, `upgrade`, `upgrade-reboot`, `backup-log`, `backup`; also `check` every Monday 05:00 UTC (schedule) | OS updates and reboot (Ansible playbook); `check` also reports Docker Engine, containerd, runc, the Compose plugin and each container's image; the report's `[summary]` lines go to the run's summary page ([`scripts/ansible-summary.sh`](../../scripts/ansible-summary.sh)); what starts the nightly backup, its last runs and the last 20 archives, and a backup now ([`scripts/hearth/maintenance/`](../../scripts/hearth/maintenance/)) | `hearth` | 60 min |
 | 26 | `hearth-operations.yml` | `postgres-reindex`, `authentik-version-history` | Authentik's database: rebuild its indexes, read its version history ([`scripts/hearth/operations/`](../../scripts/hearth/operations/)) | `hearth` | 60 min |
 
 ## Forge (k3s)
@@ -43,7 +43,7 @@ Rules every hand-started workflow follows:
 | 32 | `forge-config.yml` | `dry_run` (`--check --diff`), `configure_borg` (default true) | Repeatable configuration (Ansible playbook): updates, LAN routing to Hearth, mount checks and app folders, Borg script and cron, image-prune cron. `dry_run` shows what would change and changes nothing; diffs that hold secrets are hidden | `forge` | 60 min |
 | 33 | `forge-deploy.yml` | `dry_run` (validate and build only, no SSH) | strata Helm deploy of every Forge namespace over an SSH tunnel to the k3s API; switches single-pod apps to Recreate first | `forge` | 120 min (each `helm upgrade` may take 30, so a migration is never cut off) |
 | 34 | `forge-restore.yml` | `list-archives`; `restore-database`, `restore-volume`, `restore-all`, `restore-rollback`, `restore-cleanup` (confirm = the action name); `target`, `archive` (empty = latest) | One script per action in [`scripts/forge/restore/`](../../scripts/forge/restore/): a database (`immich`, `nextcloud`, `firefly`: the dump into an empty Postgres, its apps scaled down) or a volume (`<namespace>/<pvc>`: the archive's folder in place of the live one, its workloads scaled down), or everything; the replaced data is kept under `/opt/haven/var/restore/<time>/before` for `restore-rollback` until `restore-cleanup` | `forge` | 60 min |
-| 35 | `forge-maintenance.yml` | `check`, `upgrade`, `upgrade-reboot`, `k3s-upgrade`, `backup-log`, `backup` | OS updates and reboot, k3s upgrade (Ansible playbook); the report's `[summary]` lines go to the run's summary page, as for `25`; what starts the nightly backup, its last runs (with their WARNING lines) and the last 20 archives, and a backup now ([`scripts/forge/maintenance/`](../../scripts/forge/maintenance/)) | `forge` | 60 min |
+| 35 | `forge-maintenance.yml` | `check`, `upgrade`, `upgrade-reboot`, `k3s-upgrade`, `backup-log`, `backup`; also `check` every Monday 05:00 UTC (schedule) | OS updates and reboot, k3s upgrade (Ansible playbook); the report's `[summary]` lines go to the run's summary page, as for `25`; what starts the nightly backup, its last runs (with their WARNING lines) and the last 20 archives, and a backup now ([`scripts/forge/maintenance/`](../../scripts/forge/maintenance/)) | `forge` | 60 min |
 | 36 | `forge-operations.yml` | `postgres-reindex`, `certificates`; `nextcloud-files-scan`, `nextcloud-files-cleanup`, `nextcloud-files-scan-and-cleanup`; `jellyfin-db-check`, `jellyfin-db-recreate`, `jellyfin-db-replaced-cleanup`; `immich-check`, `immich-restart`; `helm-uninstall` (`target` `<namespace>/<release>`). Destructive ones need confirm = the action name | App fixes and checks, one script per action in [`scripts/forge/operations/`](../../scripts/forge/operations/) (`helm-uninstall` runs on the runner over the k3s API tunnel) | `forge` | 60 min |
 
 ## Shared actions
@@ -52,7 +52,7 @@ Rules every hand-started workflow follows:
 
 | Action | Used for |
 |---|---|
-| `branch-guard` | Refuse a run from `main` or with a `branch` input that is not the running branch |
+| `branch-guard` | Refuse a run from `main` or with a `branch` input that is not the running branch; a scheduled run only with the workflow's `scheduled_action` ([`scripts/branch-guard.sh`](../../scripts/branch-guard.sh)) |
 | `hetzner-ssh-open` / `hetzner-ssh-close` | Add a temporary firewall rule for the runner's IP and remove it again (always, also when a run fails); with `ssh_private_key`, write the deploy key and remove it again |
 | `run-remote` | Run one script from `scripts/<server>/` on the server through [`scripts/run-remote.sh`](../../scripts/run-remote.sh): secrets, `scripts/lib/` and the script over SSH stdin; the script's `[summary]` lines go to the run's summary page |
 | `setup-tools` | Install the tool versions in `VERSIONS.env` (strata, Terraform, Helm, Ansible) |
