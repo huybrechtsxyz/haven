@@ -897,10 +897,12 @@ one action at a time. Merged, one dropdown would mix a monthly check with
 with a `server` input saves files but adds a way to hit the wrong server;
 the playbooks differ (Docker vs k3s) anyway. Fix the gaps instead:
 
-- [ ] **Workflow index.** `docs/guides/workflows.md`: every workflow by
+- [x] **Workflow index.** `docs/guides/workflows.md`: every workflow by
       number, its inputs and actions, what it does, its lock and limit
       (branch `hearth-restore`, 2026-12-27).
-- [ ] **`24 - Hearth - Restore` fits the dumps.** It extracted the whole
+      Done in step 13 (#75): `docs/guides/workflows.md` lists every
+      workflow with its lock, limit and the rules they all follow.
+- [x] **`24 - Hearth - Restore` fits the dumps.** It extracted the whole
       archive over `/opt/haven` while the containers ran, and since the
       Hearth dumps (2026-12-27) it would put the dumps back without loading
       them. Now `scripts/hearth-restore.sh` (branch `hearth-restore`):
@@ -915,39 +917,52 @@ the playbooks differ (Docker vs k3s) anyway. Fix the gaps instead:
       Check: `24` `list-archives` (passphrase over stdin works). A real
       restore replaces live data: right after a `25` `backup`, or on a
       scratch server (6.1).
+      Done in step 1 (#58): `hearth-restore.yml` with one script per
+      action under `scripts/hearth/restore/`.
       - [x] `list-archives` 2026-12-27: all 17 archives listed, the
             passphrase only as `***` in the log.
-      - [ ] A `restore-rollback` action in `24` (confirm `RESTORE`): stop
+      - [x] A `restore-rollback` action in `24` (confirm `RESTORE`): stop
             the stack, swap the newest `/opt/haven/var/restore/<time>/before`
             folders back in, start the stack. Needed before a live test: a
             restore that fails halfway (stack stopped, Authentik database
             empty) can now only be undone from a shell on Hearth.
-      - [ ] Live test: `25` `backup`, `24` `restore-latest`, check
+            Done in step 1 (#58), with `restore-cleanup`.
+      - [x] Live test: `25` `backup`, `24` `restore-latest`, check
             Authentik sign-in and Vaultwarden, `restore-rollback` only if
             something is wrong. Or on a scratch server (6.1).
-- [ ] **One lock per server.** `36 - Forge - Operations` has no
+            Done in step 1 (#58): `restore-database vaultwarden` from
+            the 02:00 dump, then `restore-rollback` and
+            `restore-cleanup`. A full Authentik restore waits for a
+            scratch server (6.1).
+- [x] **One lock per server.** `36 - Forge - Operations` has no
       `concurrency` group and no `timeout-minutes`: it can run during a Forge
       reboot or `k3s-upgrade`. Give it `group: forge-maintenance` and a
       timeout, as `26` already does with `hearth-maintenance`.
-- [ ] **Retire the one-off.** Remove `authentik-version-history-fix` from
+      Done in steps 1–13 (#58–#75), F7: every workflow that touches a
+      server takes its lock (`hearth`, `forge`; `10` takes `infra`) and
+      has a `timeout-minutes`.
+- [x] **Retire the one-off.** Remove `authentik-version-history-fix` from
       `26` (its guard makes it a no-op now; authentik runs 2026.11.1). Keep
       the read-only `authentik-version-history`. Note it in `docs/history.md`.
-- [ ] **One confirm rule.** Destructive actions need `confirm` = the action
+      Done in step 5 (#65), F11.
+- [x] **One confirm rule.** Destructive actions need `confirm` = the action
       name (today: `FIX`, `UNINSTALL`). Say in each input's description
       which actions read it.
-- [ ] **Job summary.** Write the report (pending updates and how many are
+      Done in step 6 (#66), F8: `confirm` = the action name in `24`,
+      `34`, `36`.
+- [ ] **Job summary.** (step 17) Write the report (pending updates and how many are
       security, reboot pending and why, disk, versions, containers/pods not
       ready) to `$GITHUB_STEP_SUMMARY` as well as the log, so a run can be
       read on its summary page without scrolling the log.
-- [ ] **Hearth versions in `check`.** Like Forge's k3s report: Docker
+- [ ] **Hearth versions in `check`.** (step 16) Like Forge's k3s report: Docker
       Engine, containerd, Compose plugin, and each container's image tag.
-- [ ] **Scheduled `check`.** Weekly, both maintenance workflows, report
+- [ ] **Scheduled `check`.** (step 18) Weekly, both maintenance workflows, report
       only. Schedules run on `main`, which every workflow blocks: allow
       `main` for `check` on a `schedule` event only. A failed check (node not
       Ready, unhealthy container) then shows as a failed run and its email.
       Afterwards "Keep it current" says: read the weekly check, run
       `upgrade-reboot` when a reboot is pending.
-- [ ] **Weekly version check** (replaces WUD, for both servers). A new
+- [ ] **Weekly version check** (step 19) (replaces WUD, for both servers). A new
       read-only workflow, e.g. `05 - Versions - Check`: no SSH, no servers,
       no secrets beyond `GITHUB_TOKEN`. Weekly `schedule` plus
       `workflow_dispatch`; like the scheduled `check` above it runs on
@@ -985,14 +1000,20 @@ the playbooks differ (Docker vs k3s) anyway. Fix the gaps instead:
             `/var/log/haven-backup.log`; first prints the earlier runs'
             timestamped lines and the end of the log. Check: `25` with
             `backup`, rc 0 and "completed successfully".
-- [ ] **Shared steps.** All 12 server workflows repeat the branch guard,
+            Built in step 3 (#63) on the shared `backup_run`, which
+            step 4 ran on Forge; never run on Hearth yet: the check is
+            part of step 16.
+- [x] **Shared steps.** All 12 server workflows repeat the branch guard,
       the SSH key write/remove and the SSH rule open/close. Move the branch
       guard into a composite action (`.github/actions/branch-guard`) and
       the key write/remove into `hetzner-ssh-open` / `hetzner-ssh-close`.
       Then the four workflows are only their actions.
-- [ ] **Naming.** Same step names in all four ("Block run from main
+      Done in step 0 (`4eb42d8`): `branch-guard`, `run-remote`, and
+      `hetzner-ssh-open` / `-close` writing and removing the key.
+- [x] **Naming.** Same step names in all four ("Block run from main
       branch", not "Block deployment ..." in `36`); headers list every
       action the same way.
+      Done in steps 7–13 (#67–#75), F10.
 
 ### 7.1 Review of all 15 workflows (2026-12-27)
 
@@ -1403,6 +1424,29 @@ workflows) are updated in the same step.
         found a host from the other box: the shape check came from it);
         `22` `dry_run`: ok=43, changed=2, `backup.sh` unchanged; `23`:
         ok=58, changed=5, failed=0, no access lines, no names.
+15. [ ] **Phase 7 list up to date**: the items above that steps 0–14
+        did are ticked with where; the four still open become steps
+        16–19. No code changes.
+16. [ ] **Hearth versions in `check`** (`25`): Docker Engine, containerd,
+        the Compose plugin and each container's image tag, like Forge's
+        k3s report. Check: `25` `check`; and a first `25` `backup` on
+        Hearth (rc 0, "completed successfully"), which step 3 built but
+        never ran there.
+17. [ ] **Job summary** for `25` and `35` `check`: pending updates (and
+        how many are security), reboot pending and why, disk, versions,
+        containers or pods not ready, to `$GITHUB_STEP_SUMMARY` as well
+        as the log. The run-remote actions already write one. Check: `25`
+        and `35` `check`, read on the summary page.
+18. [ ] **Scheduled `check`**: weekly `25` and `35` `check`, report only.
+        `branch-guard` lets `main` through for `check` on a `schedule`
+        event only; every other run from `main` stays blocked (a test
+        guards it). A failed check shows as a failed run and its email.
+        Then "Keep it current" says: read the weekly check, run
+        `upgrade-reboot` when a reboot is pending. Check: the first
+        scheduled runs.
+19. [ ] **Weekly version check** (`05 - Versions - Check`, replaces WUD):
+        as described in the Phase 7 list above; no SSH, no servers.
+        Check: a `workflow_dispatch` run, then the first scheduled one.
 
 ---
 
