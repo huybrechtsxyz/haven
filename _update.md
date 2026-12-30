@@ -954,8 +954,9 @@ the playbooks differ (Docker vs k3s) anyway. Fix the gaps instead:
       security, reboot pending and why, disk, versions, containers/pods not
       ready) to `$GITHUB_STEP_SUMMARY` as well as the log, so a run can be
       read on its summary page without scrolling the log.
-- [ ] **Hearth versions in `check`.** (step 16) Like Forge's k3s report: Docker
+- [x] **Hearth versions in `check`.** (step 16) Like Forge's k3s report: Docker
       Engine, containerd, Compose plugin, and each container's image tag.
+      Done in step 16.
 - [ ] **Scheduled `check`.** (step 18) Weekly, both maintenance workflows, report
       only. Schedules run on `main`, which every workflow blocks: allow
       `main` for `check` on a `schedule` event only. A failed check (node not
@@ -986,7 +987,7 @@ the playbooks differ (Docker vs k3s) anyway. Fix the gaps instead:
       lookup error fail the run. Later, if the report proves too manual,
       Renovate with a regex manager on `config/versions.yaml` (see
       `.github/dependabot.yml`) can open the PRs instead.
-- [ ] **On-demand backup.** A `backup` action in `35 - Forge -
+- [x] **On-demand backup.** A `backup` action in `35 - Forge -
       Maintenance` (and `25` for Hearth) that runs the installed
       `backup.sh` now and waits for it, then lists the newest archive. Each
       Phase 4 migration then starts from a backup taken minutes before,
@@ -995,14 +996,13 @@ the playbooks differ (Docker vs k3s) anyway. Fix the gaps instead:
       - [x] Forge: `backup` in `35` (2026-12-26, for Immich step 2a): runs
             `/opt/haven/scripts/backup.sh` over SSH, output also to the cron
             log. The archive's listing is the script's own `--stats`.
-      - [ ] Hearth: the same in `25` (branch `hearth-backup`): runs
+      - [x] Hearth: the same in `25` (branch `hearth-backup`): runs
             `/opt/haven/scripts/backup.sh` over SSH, output also to
             `/var/log/haven-backup.log`; first prints the earlier runs'
             timestamped lines and the end of the log. Check: `25` with
             `backup`, rc 0 and "completed successfully".
             Built in step 3 (#63) on the shared `backup_run`, which
-            step 4 ran on Forge; never run on Hearth yet: the check is
-            part of step 16.
+            step 4 ran on Forge; first run on Hearth in step 16.
 - [x] **Shared steps.** All 12 server workflows repeat the branch guard,
       the SSH key write/remove and the SSH rule open/close. Move the branch
       guard into a composite action (`.github/actions/branch-guard`) and
@@ -1428,11 +1428,20 @@ workflows) are updated in the same step.
         did are ticked with where; the four still open become steps
         16–19. No code changes.
         Done 2026-12-30 (#77).
-16. [ ] **Hearth versions in `check`** (`25`): Docker Engine, containerd,
+16. [x] **Hearth versions in `check`** (`25`): Docker Engine, containerd,
         the Compose plugin and each container's image tag, like Forge's
         k3s report. Check: `25` `check`; and a first `25` `backup` on
         Hearth (rc 0, "completed successfully"), which step 3 built but
         never ran there.
+        Done 2026-12-30: two read-only tasks in `hearth-maintenance.yml`
+        on every action; `upgrade` also reports the Engine after. `25`
+        `check`: ok=13, failed=0; Docker Engine 29.10.2, containerd
+        v2.4.3, runc 1.5.3, Compose 5.8.1; all six containers on their
+        pinned images. `25` `backup`: `hearth-2026-12-30T16:47` (Authentik
+        dump 101M, Vaultwarden 900K, 212 files), rc 0, "completed
+        successfully". The prune then dropped that day's 01:00 archive:
+        the daily rule keeps the newest per day, so an on-demand backup
+        replaces that night's archive (Forge's `35` `backup` too).
 17. [ ] **Job summary** for `25` and `35` `check`: pending updates (and
         how many are security), reboot pending and why, disk, versions,
         containers or pods not ready, to `$GITHUB_STEP_SUMMARY` as well
