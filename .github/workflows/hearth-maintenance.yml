@@ -32,9 +32,10 @@
 # On-demand fixes (postgres-reindex, ...) are in hearth-operations.yml
 # ("26 - Hearth - Operations").
 #
-# backup-log and backup run through the run-remote action; their [summary]
-# lines go to the run's summary page. Borg uses the server's own passphrase
-# file and repository, as cron does.
+# The run's summary page gets the report's [summary] lines: from the
+# playbook through scripts/ansible-summary.sh, from backup-log and backup
+# through the run-remote action. Borg uses the server's own passphrase file
+# and repository, as cron does.
 #
 # Needs no strata and no application secrets: only the Hetzner token (for the
 # temporary SSH rule) and the deploy SSH key.
@@ -112,10 +113,18 @@ jobs:
           SERVER_IP: ${{ steps.ssh.outputs.server_ip }}
           SSH_KEY: ${{ steps.ssh.outputs.ssh_key }}
         run: |
+          # The playbook's "[summary]" lines go to the run's summary page,
+          # also when it fails (pipefail: rc is ansible-playbook's, not tee's).
+          set -o pipefail
+          LOG="$RUNNER_TEMP/ansible.log"
+          rc=0
           ansible-playbook hearth-maintenance.yml \
             -i "$SERVER_IP," \
             --private-key "$SSH_KEY" \
-            -e maintenance_action="$ACTION"
+            -e maintenance_action="$ACTION" 2>&1 | tee "$LOG" || rc=${PIPESTATUS[0]}
+          bash "$GITHUB_WORKSPACE/scripts/ansible-summary.sh" "hearth: $ACTION" "$rc" < "$LOG" >> "$GITHUB_STEP_SUMMARY"
+          rm -f "$LOG"
+          exit "$rc"
 
       - name: Run ${{ inputs.action }}
         if: ${{ inputs.action == 'backup' || inputs.action == 'backup-log' }}

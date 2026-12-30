@@ -40,9 +40,10 @@
 # On-demand fixes and cleanups (Nextcloud occ files:scan / files:cleanup, ...)
 # are in forge-operations.yml ("36 - Forge - Operations").
 #
-# backup-log and backup run through the run-remote action; their [summary]
-# lines go to the run's summary page. Borg uses the server's own passphrase
-# file and repository, as cron does.
+# The run's summary page gets the report's [summary] lines: from the
+# playbook through scripts/ansible-summary.sh, from backup-log and backup
+# through the run-remote action. Borg uses the server's own passphrase file
+# and repository, as cron does.
 #
 # Needs no application secrets: only the Hetzner token (for the temporary SSH
 # rule) and the deploy SSH key. k3s-upgrade also reads the k3s pin with strata
@@ -136,11 +137,19 @@ jobs:
           if [ -n "$K3S_VERSION" ]; then
             K3S_ARGS=(-e "k3s_version=$K3S_VERSION")
           fi
+          # The playbook's "[summary]" lines go to the run's summary page,
+          # also when it fails (pipefail: rc is ansible-playbook's, not tee's).
+          set -o pipefail
+          LOG="$RUNNER_TEMP/ansible.log"
+          rc=0
           ansible-playbook forge-maintenance.yml \
             -i "$SERVER_IP," \
             --private-key "$SSH_KEY" \
             -e maintenance_action="$ACTION" \
-            "${K3S_ARGS[@]}"
+            "${K3S_ARGS[@]}" 2>&1 | tee "$LOG" || rc=${PIPESTATUS[0]}
+          bash "$GITHUB_WORKSPACE/scripts/ansible-summary.sh" "forge: $ACTION" "$rc" < "$LOG" >> "$GITHUB_STEP_SUMMARY"
+          rm -f "$LOG"
+          exit "$rc"
 
       - name: Run ${{ inputs.action }}
         if: ${{ inputs.action == 'backup' || inputs.action == 'backup-log' }}
