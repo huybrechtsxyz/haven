@@ -754,14 +754,17 @@ Versions - Check` reports a newer strata, Terraform, Helm or ansible-core
 (Plan B step 21). Bump one, run `CI - Build` and a dry run of the
 workflows that use it:
 
-- [ ] **strata** — `STRATA_VERSION`, then `strata sln update` and commit the
-      regenerated skill and schemas.
-- [ ] **Terraform** — `TERRAFORM_VERSION`; then a `10 - Infra` plan, which
-      must show no changes.
-- [ ] **Helm** — `HELM_VERSION` (strata needs Helm 4).
-- [ ] **ansible-core** — `ANSIBLE_CORE_VERSION`; read the porting guide
+- [x] **strata** — `STRATA_VERSION`, then `strata sln update` and commit the
+      regenerated skill and schemas. 2.22.0 (2026-12-31, step 22).
+- [x] **Terraform** — `TERRAFORM_VERSION`; then a `10 - Infra` plan, which
+      must show no changes. 1.17.3 (2026-12-31, step 22).
+- [x] **Helm** — `HELM_VERSION` (strata needs Helm 4). 4.3.3 (2026-12-31,
+      step 22).
+- [x] **ansible-core** — `ANSIBLE_CORE_VERSION`; read the porting guide
       (2.22 made broken conditionals errors; 2.24 stops injecting `ansible_*`
-      facts).
+      facts). 2.22.1 (2026-12-31, step 22).
+
+The next bumps come from the weekly `05` report, as a new Plan B step.
 
 ---
 
@@ -1546,7 +1549,7 @@ workflows) are updated in the same step.
         Done 2026-12-30: `05` from the branch: `--check` clean, 32
         components, no lookup failed (GitHub API with the run's token,
         PyPI); 20 ✓, 3 ⬆, 9 ↗. The four CLI rows as tried locally.
-22. [ ] **Tool upgrades from the `05` report** (Phase 5, branch
+22. [x] **Tool upgrades from the `05` report** (Phase 5, branch
         `tool-upgrades`), in `VERSIONS.env`, `GETTING_STARTED.md` and
         both tables in `docs/guides/prerequisites.md`:
         - strata 2.21.1 → 2.22.0 (2026-12-29): only `var_files` on a
@@ -1568,6 +1571,19 @@ workflows) are updated in the same step.
               sign-in); changed only the skill's version line and
               `workspace.json`; `validate --strict` and `version update
               prd --check` clean on 2.22.0, 83 tests pass.
+        Done 2026-12-31, all from the branch: `10` plan "No changes"
+        (runner Terraform 1.17.3; the plan runs in HCP Terraform, whose
+        workspace setting picks the version that plans and applies);
+        `33` deploy on Helm 4.3.3: 28 releases `deployed`, none pending,
+        only the known strata warnings; `32` dry run on ansible-core
+        2.22.1: ok=32 changed=1 (apt cache, check mode) failed=0; `05`:
+        the four CLI rows ✓, 24 ✓, 0 ⬆, 8 ↗.
+        - [ ] Optional: the Ansible warning "Host … is using the
+              discovered Python interpreter at /usr/bin/python3.12":
+              `interpreter_python` in both `ansible.cfg` (`auto_silent`,
+              or `/usr/bin/python3` to fix it).
+        - [ ] Optional: check the HCP workspace `haven_deploy_prd`'s
+              Terraform version (latest or 1.17.3).
 
 ---
 
