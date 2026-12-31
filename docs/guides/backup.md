@@ -75,7 +75,15 @@ mode*), and a key that reaches the Storage Box over SFTP can remove the files.
 
 Storage Box snapshots are taken and deleted from the Hetzner Console (or its
 API), outside the servers' reach. They cover the whole `haven-backup` box, so
-every sub-account's folder with its Borg repository.
+every sub-account's folder with its Borg repository. On the box they are
+read-only under `/home/.zfs/snapshot` (SSH, port 23): the main account and
+sub-accounts can read them, but nothing there can be written or deleted.
+
+A Borg key limited to append-only is not used: the Storage Box's port 23
+service is a limited shell with a fixed set of commands, and Hetzner does not
+document that it honours `command="borg serve --append-only"` in
+`authorized_keys`. Borg's repository-level `append_only` setting lives in the
+repository's own `config` file, which the same key can change over SFTP.
 
 - **Plan:** Hetzner Console → Storage Boxes → `haven-backup` → Snapshots →
   automatic snapshot plan: daily at 06:00 UTC (after Hearth's 01:00 and Forge's
@@ -85,8 +93,10 @@ every sub-account's folder with its Borg repository.
   1. Stop the nightly cron on that server (or keep the server off) so it cannot
      write again.
   2. Pick the last snapshot from before the compromise. Prefer copying that
-     repository folder out of the snapshot over rolling back the whole box,
-     which also rolls back the other server's repository.
+     repository folder out of `/home/.zfs/snapshot/<snapshot>/` (for example
+     with `rsync` or `scp` over port 23, from the main account) over rolling
+     back the whole box in the Console, which also rolls back the other
+     server's repository.
   3. On the machine that will read the repository, clear Borg's cache for it
      (`borg delete --cache-only <repo>`) and remove
      `~/.config/borg/security/<repo id>/manifest-timestamp`: the cache and the
