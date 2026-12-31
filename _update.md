@@ -784,9 +784,17 @@ itself (`deploy/ansible-*/templates/backup.sh.j2`), so an intruder or
 ransomware on Hearth or Forge can wipe its own backup history.
 
 - [ ] Restrict each server's Borg key on the Storage Box to append-only.
+      Only useful if the Storage Box honours `command="borg serve
+      --append-only"` in `authorized_keys`: otherwise the same key still
+      removes the repository over SFTP (Borg 1.4: "`rm` still works on the
+      repository"). To find out in step 23.
 - [ ] Move `prune` / `compact` out of the nightly script into a job with
       its own key (for example the `25` / `35` Maintenance workflows).
+      Only with append-only above; Borg 1.4 warns an automated prune
+      "will render append-only mode moot": `borg check --verify-data`
+      first.
 - [ ] Turn on Storage Box snapshots; the Borg key cannot delete them.
+      Step 23.
 - [ ] A second copy outside Hetzner: today one Hetzner account or token
       reaches both the servers and their backups.
 - [ ] Monthly `borg check --verify-data`; a test restore of Authentik to a
@@ -1584,6 +1592,23 @@ workflows) are updated in the same step.
               or `/usr/bin/python3` to fix it).
         - [ ] Optional: check the HCP workspace `haven_deploy_prd`'s
               Terraform version (latest or 1.17.3).
+23. [ ] **Storage Box snapshots** (Phase 6.1, branch
+        `append-only-backups`): the protection that holds whatever the
+        Borg keys can do.
+        - [ ] In the Hetzner Console: an automatic snapshot plan on
+              `haven-backup`, daily 06:00 UTC, keep 14.
+        - [ ] Find out: can a snapshot be deleted with sub-account SSH or
+              SFTP access? Does the Storage Box honour `command=` in a
+              sub-account's `authorized_keys` (docs: "Storage Box: SSH
+              keys")? The answers decide 6.1's first two items (step 24,
+              or closed as not possible on a Storage Box).
+        - [x] Docs: "Storage Box snapshots" in `docs/guides/backup.md`
+              (why, the plan, restoring one repository from a snapshot
+              with Borg's cache reset); `docs/services/hetzner.md` step 7
+              and no more "no API"; the Tier 2 kDrive sync marked not
+              implemented (it said ✅, but no rclone job exists).
+        Check: the first automatic snapshot is listed in the Console the
+        next morning.
 
 ---
 
