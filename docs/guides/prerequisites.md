@@ -151,11 +151,11 @@ You will need the following tools installed on your workstation to follow this g
 
 | Tool       | Version (see `VERSIONS.env`) | Install                                                                                   |
 | ---------- | ---------------------------- | ----------------------------------------------------------------------------------------- |
-| `strata`   | 2.21.1                       | `pip install "xyz-strata @ git+https://github.com/huybrechtsxyz/strata.git@v2.21.1"`      |
+| `strata`   | 2.22.0                       | `pip install "xyz-strata @ git+https://github.com/huybrechtsxyz/strata.git@v2.22.0"`      |
 | Python     | 3.13                         | `winget install Python.Python.3.13`                                                       |
-| Terraform  | 1.17.2                       | `winget install Hashicorp.Terraform` or [terraform.io](https://developer.hashicorp.com/terraform/install) |
-| Helm       | 4.3.2                        | `winget install Helm.Helm` (strata needs Helm 4)                                         |
-| Ansible    | ansible-core 2.22.0          | `pip install ansible-core==2.22.0` (Linux/WSL — Ansible does not run natively on Windows) |
+| Terraform  | 1.17.3                       | `winget install Hashicorp.Terraform` or [terraform.io](https://developer.hashicorp.com/terraform/install) |
+| Helm       | 4.3.3                        | `winget install Helm.Helm` (strata needs Helm 4)                                         |
+| Ansible    | ansible-core 2.22.1          | `pip install ansible-core==2.22.1` (Linux/WSL — Ansible does not run natively on Windows) |
 | GitHub CLI | latest                       | `winget install GitHub.cli`                                                               |
 | Git        | latest                       | `winget install Git.Git`                                                                  |
 
@@ -179,11 +179,11 @@ Install on your local workstation before running any deployment commands.
 
 | Tool       | Version (see `VERSIONS.env`) | Install                                                                                   |
 | ---------- | ---------------------------- | ----------------------------------------------------------------------------------------- |
-| `strata`   | 2.21.1                       | `pip install "xyz-strata @ git+https://github.com/huybrechtsxyz/strata.git@v2.21.1"`      |
+| `strata`   | 2.22.0                       | `pip install "xyz-strata @ git+https://github.com/huybrechtsxyz/strata.git@v2.22.0"`      |
 | Python     | 3.13                         | `winget install Python.Python.3.13`                                                       |
-| Terraform  | 1.17.2                       | `winget install Hashicorp.Terraform` or [terraform.io](https://developer.hashicorp.com/terraform/install) |
-| Helm       | 4.3.2                        | `winget install Helm.Helm` (strata needs Helm 4)                                         |
-| Ansible    | ansible-core 2.22.0          | `pip install ansible-core==2.22.0` (Linux/WSL — Ansible does not run natively on Windows) |
+| Terraform  | 1.17.3                       | `winget install Hashicorp.Terraform` or [terraform.io](https://developer.hashicorp.com/terraform/install) |
+| Helm       | 4.3.3                        | `winget install Helm.Helm` (strata needs Helm 4)                                         |
+| Ansible    | ansible-core 2.22.1          | `pip install ansible-core==2.22.1` (Linux/WSL — Ansible does not run natively on Windows) |
 | GitHub CLI | latest                       | `winget install GitHub.cli`                                                               |
 | Git        | latest                       | `winget install Git.Git`                                                                  |
 

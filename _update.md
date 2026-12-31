@@ -1546,6 +1546,28 @@ workflows) are updated in the same step.
         Done 2026-12-30: `05` from the branch: `--check` clean, 32
         components, no lookup failed (GitHub API with the run's token,
         PyPI); 20 ✓, 3 ⬆, 9 ↗. The four CLI rows as tried locally.
+22. [ ] **Tool upgrades from the `05` report** (Phase 5, branch
+        `tool-upgrades`), in `VERSIONS.env`, `GETTING_STARTED.md` and
+        both tables in `docs/guides/prerequisites.md`:
+        - strata 2.21.1 → 2.22.0 (2026-12-29): only `var_files` on a
+          Terraform step (passed as `-var-file`); haven uses none.
+          `integrations/helm.py` unchanged, so the project-gotchas note on
+          `configuration` merging now says "through 2.22.0".
+        - Terraform 1.17.2 → 1.17.3 (2026-12-02): dependency bumps, Go.
+        - Helm 4.3.2 → 4.3.3 (2026-12-06): security release, 7 GHSAs.
+        - ansible-core 2.22.0 → 2.22.1 (2026-11-30): CVE fix in
+          `ansible-galaxy collection install`, a `crypt_r` buffer fix.
+        Check: CI green (strata 2.22.0); `10 - Infra` plan, no changes;
+        `33` deploy (Helm 4.3.3): all `deployed`, none pending; `32` dry
+        run (ansible-core 2.22.1): no failure; `05`: the four CLI rows ✓.
+        - [x] `strata sln update` with 2.22.0 and commit the regenerated
+              skill and `.strata/schemas` (2.22.0 adds `var_files` to the
+              workspace schema). Done 2026-12-30: 2.22.0 installed locally
+              from public PyPI (`uv pip install --no-config --default-index
+              https://pypi.org/simple …`: the configured uv index needs a
+              sign-in); changed only the skill's version line and
+              `workspace.json`; `validate --strict` and `version update
+              prd --check` clean on 2.22.0, 83 tests pass.
 
 ---
 
