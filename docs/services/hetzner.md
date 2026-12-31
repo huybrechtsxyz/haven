@@ -28,7 +28,7 @@ Store the public key in the Hetzner Cloud project and the private key in **Bitwa
 
 ## Create a Hetzner Cloud StorageBox
 
-The storage box is where BorgBackup stores encrypted backups of the hearth and forge systems. Hetzner Storage Boxes have **no API or Terraform provider** — this step is entirely manual and cannot be automated.
+The storage box is where BorgBackup stores encrypted backups of the hearth and forge systems. It was set up by hand and is not managed by Terraform. Hetzner has had a Storage Box API (and `hcloud_storage_box` resources in the hcloud provider) since 2025, but importing the box would replace it whenever its `ssh_keys` change, so it stays manual.
 
 1. [robot.hetzner.com](https://robot.hetzner.com) → order a **BX11** Storage Box (1 TB, Nuremberg region)
 2. Once activated, go to Storage Box settings → Sub-accounts → Create sub-account
@@ -36,6 +36,7 @@ The storage box is where BorgBackup stores encrypted backups of the hearth and f
 4. Enable **External reachability** on **both** sub-accounts — required for port 23 access from the VPS public IP. Without it, only Hetzner-internal traffic can reach the box and BorgBackup will time out.
 5. Note the main hostname (`{storagebox-id}.your-storagebox.de`) and each sub-account's own hostname — sub-accounts get their own hostname following the pattern `{storagebox-id}-sub1.your-storagebox.de`, `{storagebox-id}-sub2.your-storagebox.de`
 6. Store each sub-account password in Bitwarden and Infisical
+7. Turn on an automatic **snapshot plan** on the backup box (daily 06:00 UTC, keep 14): see [Storage Box snapshots](../guides/backup.md#storage-box-snapshots-the-history-a-server-cannot-delete)
 
 ## Create Hetzner Cloud S3 Access Keys
 

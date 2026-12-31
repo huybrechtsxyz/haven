@@ -64,6 +64,50 @@ This strategy ensures:
 
 **Restore procedure:** See [Backup Recovery](#backup-recovery) below.
 
+### Storage Box snapshots (the history a server cannot delete)
+
+Each server's Borg key has full access to its own repository: the nightly
+script runs `borg prune` and `borg compact` itself, so whoever controls Hearth
+or Forge can also delete that server's backup history. Borg's append-only mode
+does not close this on its own: "append-only mode is not respected by tools
+other than Borg. `rm` still works on the repository" (Borg 1.4 docs, *Append-only
+mode*), and a key that reaches the Storage Box over SFTP can remove the files.
+
+Storage Box snapshots are taken and deleted from the Hetzner Console (or its
+API), outside the servers' reach. They cover the whole `haven-backup` box, so
+every sub-account's folder with its Borg repository. On the box they are
+read-only under `/home/.zfs/snapshot` (SSH, port 23): the main account and
+sub-accounts can read them, but nothing there can be written or deleted.
+
+A Borg key limited to append-only is not used: the Storage Box's port 23
+service is a limited shell with a fixed set of commands, and Hetzner does not
+document that it honours `command="borg serve --append-only"` in
+`authorized_keys`. Borg's repository-level `append_only` setting lives in the
+repository's own `config` file, which the same key can change over SFTP.
+
+- **Plan:** Hetzner Console → Storage Boxes → `haven-backup` → Snapshots →
+  automatic snapshot plan: daily at 06:00 UTC (after Hearth's 01:00 and Forge's
+  01:30 UTC runs), keep 14. Snapshots count towards the box's space.
+- **Restore a repository from a snapshot** (a server was compromised and its
+  repository damaged or deleted):
+  1. Stop the nightly cron on that server (or keep the server off) so it cannot
+     write again.
+  2. Pick the last snapshot from before the compromise. Prefer copying that
+     repository folder out of `/home/.zfs/snapshot/<snapshot>/` (for example
+     with `rsync` or `scp` over port 23, from the main account) over rolling
+     back the whole box in the Console, which also rolls back the other
+     server's repository.
+  3. On the machine that will read the repository, clear Borg's cache for it
+     (`borg delete --cache-only <repo>`) and remove
+     `~/.config/borg/security/<repo id>/manifest-timestamp`: the cache and the
+     manifest timestamp describe a newer state than the snapshot (Borg 1.4 docs,
+     *After the rollback*).
+  4. `borg check` the repository, then restore as in
+     [Backup Recovery](#backup-recovery).
+- **What snapshots do not cover:** the loss of the Storage Box or of the Hetzner
+  account itself. That needs a second copy outside Hetzner (Tier 2, not
+  implemented yet).
+
 ---
 
 ## Tier 2 — Offsite Sync to kDrive
@@ -95,7 +139,11 @@ rclone sync --verbose \
 
 **Monitoring:** Healthchecks.io dead-man's switch — must complete within 6 hours or alert fires
 
-**Status:** ✅ Implemented — BorgBackup + Storage Box sync active
+**Status:** ❌ Not implemented: the design above was never built (no rclone
+job exists in the playbooks or scripts; see [Monitoring & Alerts](#monitoring--alerts)
+and [Limits & Known Issues](#limits--known-issues)). Until it is, the only copy
+is on Hetzner; Storage Box snapshots protect it against a compromised server,
+not against losing the box or the account.
 
 ---
 

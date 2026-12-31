@@ -754,14 +754,17 @@ Versions - Check` reports a newer strata, Terraform, Helm or ansible-core
 (Plan B step 21). Bump one, run `CI - Build` and a dry run of the
 workflows that use it:
 
-- [ ] **strata** — `STRATA_VERSION`, then `strata sln update` and commit the
-      regenerated skill and schemas.
-- [ ] **Terraform** — `TERRAFORM_VERSION`; then a `10 - Infra` plan, which
-      must show no changes.
-- [ ] **Helm** — `HELM_VERSION` (strata needs Helm 4).
-- [ ] **ansible-core** — `ANSIBLE_CORE_VERSION`; read the porting guide
+- [x] **strata** — `STRATA_VERSION`, then `strata sln update` and commit the
+      regenerated skill and schemas. 2.22.0 (2026-12-31, step 22).
+- [x] **Terraform** — `TERRAFORM_VERSION`; then a `10 - Infra` plan, which
+      must show no changes. 1.17.3 (2026-12-31, step 22).
+- [x] **Helm** — `HELM_VERSION` (strata needs Helm 4). 4.3.3 (2026-12-31,
+      step 22).
+- [x] **ansible-core** — `ANSIBLE_CORE_VERSION`; read the porting guide
       (2.22 made broken conditionals errors; 2.24 stops injecting `ansible_*`
-      facts).
+      facts). 2.22.1 (2026-12-31, step 22).
+
+The next bumps come from the weekly `05` report, as a new Plan B step.
 
 ---
 
@@ -780,10 +783,24 @@ Each server holds a full-access Borg key and runs `borg prune` / `compact`
 itself (`deploy/ansible-*/templates/backup.sh.j2`), so an intruder or
 ransomware on Hearth or Forge can wipe its own backup history.
 
-- [ ] Restrict each server's Borg key on the Storage Box to append-only.
-- [ ] Move `prune` / `compact` out of the nightly script into a job with
+- [x] Restrict each server's Borg key on the Storage Box to append-only.
+      Only useful if the Storage Box honours `command="borg serve
+      --append-only"` in `authorized_keys`: otherwise the same key still
+      removes the repository over SFTP (Borg 1.4: "`rm` still works on the
+      repository").
+      Dropped (step 23): Hetzner does not document that the port 23
+      service (a limited shell with fixed commands) honours `command=`;
+      Borg's repository `append_only` setting is a file the same key can
+      rewrite over SFTP. Snapshots (below) are the protection instead.
+- [x] Move `prune` / `compact` out of the nightly script into a job with
       its own key (for example the `25` / `35` Maintenance workflows).
+      Only with append-only above; Borg 1.4 warns an automated prune
+      "will render append-only mode moot": `borg check --verify-data`
+      first.
+      Dropped with the item above (step 23): without append-only, a
+      second key adds nothing.
 - [ ] Turn on Storage Box snapshots; the Borg key cannot delete them.
+      Step 23.
 - [ ] A second copy outside Hetzner: today one Hetzner account or token
       reaches both the servers and their backups.
 - [ ] Monthly `borg check --verify-data`; a test restore of Authentik to a
@@ -1546,7 +1563,7 @@ workflows) are updated in the same step.
         Done 2026-12-30: `05` from the branch: `--check` clean, 32
         components, no lookup failed (GitHub API with the run's token,
         PyPI); 20 ✓, 3 ⬆, 9 ↗. The four CLI rows as tried locally.
-22. [ ] **Tool upgrades from the `05` report** (Phase 5, branch
+22. [x] **Tool upgrades from the `05` report** (Phase 5, branch
         `tool-upgrades`), in `VERSIONS.env`, `GETTING_STARTED.md` and
         both tables in `docs/guides/prerequisites.md`:
         - strata 2.21.1 → 2.22.0 (2026-12-29): only `var_files` on a
@@ -1568,6 +1585,44 @@ workflows) are updated in the same step.
               sign-in); changed only the skill's version line and
               `workspace.json`; `validate --strict` and `version update
               prd --check` clean on 2.22.0, 83 tests pass.
+        Done 2026-12-31, all from the branch: `10` plan "No changes"
+        (runner Terraform 1.17.3; the plan runs in HCP Terraform, whose
+        workspace setting picks the version that plans and applies);
+        `33` deploy on Helm 4.3.3: 28 releases `deployed`, none pending,
+        only the known strata warnings; `32` dry run on ansible-core
+        2.22.1: ok=32 changed=1 (apt cache, check mode) failed=0; `05`:
+        the four CLI rows ✓, 24 ✓, 0 ⬆, 8 ↗.
+        - [ ] Optional: the Ansible warning "Host … is using the
+              discovered Python interpreter at /usr/bin/python3.12":
+              `interpreter_python` in both `ansible.cfg` (`auto_silent`,
+              or `/usr/bin/python3` to fix it).
+        - [ ] Optional: check the HCP workspace `haven_deploy_prd`'s
+              Terraform version (latest or 1.17.3).
+23. [ ] **Storage Box snapshots** (Phase 6.1, branch
+        `append-only-backups`): the protection that holds whatever the
+        Borg keys can do.
+        - [x] In the Hetzner Console: an automatic snapshot plan on
+              `haven-backup`, daily 06:00 UTC, keep 14. On 2026-12-31.
+        - [x] Find out: can a snapshot be deleted with sub-account SSH or
+              SFTP access? Does the Storage Box honour `command=` in a
+              sub-account's `authorized_keys` (docs: "Storage Box: SSH
+              keys")? The answers decide 6.1's first two items (step 24,
+              or closed as not possible on a Storage Box).
+              2026-12-31 (Hetzner docs): snapshots are read-only under
+              `/home/.zfs/snapshot`; nothing there can be written or
+              deleted, by the main account or sub-accounts; only the
+              Console or the API deletes one. `command=` is not
+              documented, and the port 23 service is a limited shell with
+              fixed commands: not to be relied on. 6.1's first two items
+              dropped; the restore in `backup.md` copies the repository
+              out of `/home/.zfs/snapshot/<snapshot>/`.
+        - [x] Docs: "Storage Box snapshots" in `docs/guides/backup.md`
+              (why, the plan, restoring one repository from a snapshot
+              with Borg's cache reset); `docs/services/hetzner.md` step 7
+              and no more "no API"; the Tier 2 kDrive sync marked not
+              implemented (it said ✅, but no rclone job exists).
+        Check: the first automatic snapshot is listed in the Console the
+        next morning.
 
 ---
 
