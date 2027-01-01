@@ -66,6 +66,26 @@ configure_portainer_agent: false
 # config/versions.yaml (portainer/portainer-ce:<version>-alpine).
 portainer_agent_image: portainer/agent:2.45.6
 
+# Security headers (Plan B step 27): the Traefik Middleware every HTTPS route
+# on Forge passes through (tasks/traefik.yml), and the hosts forge-config.yml
+# (`32`) reads the headers from afterwards. Keep the list in step with the
+# ingress hosts in config/forge/modules/ (a test compares them).
+traefik_security_headers_middleware: kube-system-security-headers@kubernetescrd
+forge_public_hosts:
+  - books.huybrechts.xyz
+  - docs.huybrechts.xyz
+  - family.huybrechts.xyz
+  - files.huybrechts.xyz
+  - finance.huybrechts.xyz
+  - foundry.huybrechts.xyz
+  - grimoire.huybrechts.xyz
+  - home.huybrechts.xyz
+  - import.finance.huybrechts.xyz
+  - media.huybrechts.xyz
+  - pgadmin.huybrechts.xyz
+  - photos.huybrechts.xyz
+  - status.huybrechts.xyz
+
 # Edge ID/key — passed via --extra-vars at run time (never committed here).
 portainer_edge_id: ""
 portainer_edge_key: ""

@@ -1,0 +1,158 @@
+---
+# =============================================================================
+# Traefik (k3s's bundled ingress): its chart values and the security-headers
+# Middleware. Included by forge-init.yml (first setup) and forge-config.yml
+# (`32`, which is how a change here reaches the running Forge).
+#
+# k3s bundles Traefik via its helm-controller, so the supported way to change
+# chart values is a HelmChartConfig in the server manifests folder: k3s
+# applies every file there itself (the Middleware too) and reconciles the
+# release, no k3s restart needed. Editing the Deployment directly would be
+# reverted on the next k3s restart.
+# =============================================================================
+
+# Security headers (Plan B step 27, Phase 6.5) for every HTTPS route on Forge.
+# Traefik's headers middleware overwrites what an app sends (there is no
+# "only when missing", like Caddy's `?`), so only headers that are right for
+# every app: HSTS (one year, each site's own name and the names under it, no
+# preload) and nosniff. Not X-Frame-Options (Homarr frames other apps' pages;
+# Nextcloud, Jellyfin and Foundry set their own) and not Referrer-Policy (the
+# browser default already; Nextcloud sends a stricter one).
+#
+# Written and waited for before the HelmChartConfig names it: an entry point
+# middleware that does not exist stops Traefik from serving any route on it.
+- name: Write Traefik's security-headers Middleware
+  ansible.builtin.copy:
+    dest: /var/lib/rancher/k3s/server/manifests/traefik-security-headers.yaml
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by deploy/ansible-forge/tasks/traefik.yml — do not edit by hand.
+      apiVersion: traefik.io/v1alpha1
+      kind: Middleware
+      metadata:
+        name: security-headers
+        namespace: kube-system
+      spec:
+        headers:
+          stsSeconds: 31536000
+          stsIncludeSubdomains: true
+          contentTypeNosniff: true
+
+- name: Wait until the security-headers Middleware exists
+  ansible.builtin.command:
+    cmd: kubectl -n kube-system get middlewares.traefik.io security-headers
+  register: traefik_middleware_check
+  until: traefik_middleware_check.rc == 0
+  retries: 18
+  delay: 10
+  changed_when: false
+  when: not ansible_check_mode
+
+# providers.kubernetesIngress.allowExternalNameServices: Traefik refuses to
+# build a route whose backend is an ExternalName Service unless allowed
+# ("externalName services not allowed"), because a namespaced user could
+# otherwise point a route at an arbitrary external host. Firefly's and
+# Foundry's Authentik forward-auth need exactly that: their
+# /outpost.goauthentik.io path is proxied cross-host to Authentik on Hearth
+# via an ExternalName Service (services/forge/firefly/templates/service-outpost.yaml).
+#
+# ports.websecure.http.middlewares (chart 42.x): the security-headers
+# Middleware above, on every route of the HTTPS entry point.
+- name: Write Traefik's chart values (HelmChartConfig)
+  ansible.builtin.copy:
+    dest: /var/lib/rancher/k3s/server/manifests/traefik-config.yaml
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by deploy/ansible-forge/tasks/traefik.yml — do not edit by hand.
+      apiVersion: helm.cattle.io/v1
+      kind: HelmChartConfig
+      metadata:
+        name: traefik
+        namespace: kube-system
+      spec:
+        valuesContent: |-
+          providers:
+            kubernetesIngress:
+              allowExternalNameServices: true
+          ports:
+            websecure:
+              http:
+                middlewares:
+                  - {{ traefik_security_headers_middleware }}
+
+# The rendered container args have varied in case across Traefik chart
+# versions (--providers.kubernetesingress.allowexternalnameservices vs
+# ...kubernetesIngress.allowExternalNameServices), so match a loose,
+# case-insensitive substring rather than an exact flag string.
+- name: Ensure Traefik runs with its chart values
+  block:
+    - name: Wait for Traefik to pick up the ExternalName setting
+      ansible.builtin.shell:
+        cmd: >
+          kubectl -n kube-system get deployment traefik -o yaml
+          | grep -qi 'allowexternalname'
+        executable: /bin/bash
+      register: traefik_externalname_check
+      until: traefik_externalname_check.rc == 0
+      retries: 18
+      delay: 10
+      changed_when: false
+      check_mode: false # read-only: runs in check mode too
+
+    # Not in check mode: a dry run writes nothing, so the setting is only
+    # there after a real run.
+    - name: Wait for Traefik to pick up the security-headers middleware
+      ansible.builtin.shell:
+        cmd: >
+          kubectl -n kube-system get deployment traefik -o yaml
+          | grep -qiF 'websecure.http.middlewares={{ traefik_security_headers_middleware }}'
+        executable: /bin/bash
+      register: traefik_middleware_arg_check
+      until: traefik_middleware_arg_check.rc == 0
+      retries: 18
+      delay: 10
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Wait for the Traefik rollout
+      ansible.builtin.command:
+        cmd: kubectl -n kube-system rollout status deployment/traefik --timeout=300s
+      changed_when: false
+      when: not ansible_check_mode
+  rescue:
+    # helm-controller reconciles asynchronously via a Job; when it fails
+    # (bad values, image pull, chart version mismatch) nothing surfaces on
+    # the Deployment itself, so dump the whole chain to make the next run
+    # diagnosable instead of just timing out again.
+    - name: Collect helm-controller diagnostics
+      ansible.builtin.shell:
+        cmd: |
+          echo "=== HelmChartConfig ==="
+          kubectl -n kube-system get helmchartconfig traefik -o yaml 2>&1 | tail -30
+          echo "=== HelmChart status ==="
+          kubectl -n kube-system get helmchart traefik -o yaml 2>&1 | tail -40
+          echo "=== helm-install jobs ==="
+          kubectl -n kube-system get jobs 2>&1
+          echo "=== last helm-install pod logs ==="
+          POD=$(kubectl -n kube-system get pods --sort-by=.metadata.creationTimestamp \
+            -o name 2>/dev/null | grep helm-install-traefik | tail -1)
+          [ -n "$POD" ] && kubectl -n kube-system logs "$POD" --tail=60 2>&1
+          echo "=== traefik deployment args ==="
+          kubectl -n kube-system get deployment traefik \
+            -o jsonpath='{.spec.template.spec.containers[0].args}' 2>&1
+        executable: /bin/bash
+      register: traefik_diagnostics
+      changed_when: false
+      failed_when: false
+      check_mode: false # read-only: runs in check mode too
+
+    - name: Fail with helm-controller diagnostics
+      ansible.builtin.fail:
+        msg: |
+          Traefik never picked up its chart values (allowExternalNameServices,
+          the security-headers middleware).
+          {{ traefik_diagnostics.stdout }}

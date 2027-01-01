@@ -517,6 +517,51 @@
       when: configure_borg | bool
 
     # =========================================================================
+    # Traefik — chart values and security headers (Plan B step 27)
+    # =========================================================================
+    # tasks/traefik.yml is shared with forge-init.yml. Afterwards every Forge
+    # host is read through Traefik on this server (--resolve to its own
+    # address, as a browser reaches it) for the two headers the middleware
+    # sets. Headers only: the body is thrown away, so nothing an app returns
+    # is logged.
+
+    - name: Configure Traefik
+      ansible.builtin.include_tasks: tasks/traefik.yml
+
+    - name: Read the security headers through Traefik
+      ansible.builtin.shell:
+        executable: /bin/bash
+        cmd: |
+          for host in {{ forge_public_hosts | map('quote') | join(' ') }}; do
+            headers=$(curl --silent --output /dev/null --dump-header - \
+              --max-time 20 --retry 6 --retry-delay 5 --retry-all-errors \
+              --resolve "$host:443:{{ inventory_hostname }}" "https://$host/" | tr -d '\r' | tr 'A-Z' 'a-z')
+            missing=""
+            for name in strict-transport-security x-content-type-options; do
+              grep -q "^$name:" <<< "$headers" || missing="$missing $name"
+            done
+            if [ -n "$missing" ]; then
+              echo "$host: MISSING$missing"
+            else
+              echo "$host: HSTS and nosniff set"
+            fi
+          done
+      register: forge_security_headers
+      changed_when: false
+      failed_when: false
+      when: not ansible_check_mode
+
+    - name: Report — security headers
+      ansible.builtin.debug:
+        var: forge_security_headers.stdout_lines
+      when: not ansible_check_mode
+
+    - name: Fail if a Forge host lacks a security header
+      ansible.builtin.fail:
+        msg: "{{ forge_security_headers.stdout_lines | select('search', 'MISSING') | join('; ') or forge_security_headers.stderr }}"
+      when: not ansible_check_mode and (forge_security_headers.rc != 0 or 'MISSING' in forge_security_headers.stdout)
+
+    # =========================================================================
     # containerd image cleanup — scheduled prune of unused images
     # =========================================================================
     # Same rationale as Hearth's Docker image prune: every Helm upgrade pulls

@@ -182,6 +182,8 @@ Forge apps are reached directly — Forge's firewall has inbound `80`/`443` open
 
 This keeps the two-node split's purpose intact: **Hearth stays stable** (never touched when Forge's app set changes) while **Forge changes freely** — adding or removing apps never requires touching Hearth's Caddy config. Caddy on Hearth and cert-manager on Forge are independent TLS renewal paths.
 
+**Security headers.** Every HTTPS route passes through one Traefik Middleware, `kube-system/security-headers`, attached to the `websecure` entry point: `Strict-Transport-Security` (one year, each site's own name and the names under it, no `preload`) and `X-Content-Type-Options: nosniff`. Traefik overwrites what an app sends, so it sets only those two; `X-Frame-Options` and `Referrer-Policy` stay with each app (Homarr frames other apps' pages; Nextcloud, Jellyfin and Foundry set their own). Both files live in k3s's manifests folder, written by [`deploy/ansible-forge/tasks/traefik.yml`](../../deploy/ansible-forge/tasks/traefik.yml), which `31` and `32 - Forge - Config` share; `32` then reads the two headers from every host in `forge_public_hosts` (`deploy/ansible-forge/vars/main.yml`, kept in step with the ingress hosts by a test) and fails when one is missing. To take the headers off: remove the `middlewares` entry from that file and run `32`.
+
 ### LAN routing between Hearth and Forge
 
 Both VPSes share a private Hetzner network. Without intervention, Forge pods authenticating against Hearth's Authentik resolve `auth.{domain}` via public DNS — traffic leaves the server and comes back, despite both sitting on the same private network.
