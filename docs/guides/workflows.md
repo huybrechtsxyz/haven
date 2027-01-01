@@ -16,6 +16,7 @@ Rules every hand-started workflow follows:
 - **SSH through the shared actions:** `hetzner-ssh-open` opens the firewall for the runner and writes the deploy key, `hetzner-ssh-close` removes both, also when a run fails.
 - **Inputs reach scripts through `env:`**, never written into a script; files that hold secrets go to `$RUNNER_TEMP` and are deleted at the end.
 - **Nothing private in the logs** (they are public): secrets and the Storage Box names come from Infisical through `strata values get` and are masked (`::add-mask::`) before use; a successful deploy prints no container logs (visitors' IPs and user names), only the gate prints them for a container that is not ready.
+- **Third-party actions pinned by commit:** `uses: owner/name@<40-hex commit> # vX.Y.Z`, never a tag such as `@v6` that its owner can move to other code (the runs hold the deploy secrets). Dependabot bumps the commit and the comment together; a test fails on an action that is not pinned. The repository's own actions (`./.github/actions/…`) need no pin.
 
 ## Build and infrastructure
 

@@ -85,6 +85,16 @@ test_forge_security_headers_cover_every_host() {
   assert_eq "$listed" "$wanted" "forge_public_hosts vs the ingress hosts in config/forge/modules"
 }
 
+# A tag such as @v6 can be moved to other code by the action's owner, and
+# the runs hold the deploy secrets: third-party actions are pinned by commit
+# (Plan B step 28). Local actions (./.github/actions/...) need no pin.
+test_actions_pinned_by_commit() {
+  if grep -rnE '^[[:space:]#]*-?[[:space:]]*uses:[[:space:]]*[^.[:space:]]' "$WORKFLOWS" \
+      | grep -vE 'uses:[[:space:]]*[^@[:space:]]+@[0-9a-f]{40} # v[0-9]+\.[0-9]+\.[0-9]+[[:space:]]*$' > "$T/found"; then
+    fail "pin third-party actions as owner/name@<40-hex commit> # vX.Y.Z: $(cat "$T/found")"
+  fi
+}
+
 test_hearth_deploy_prints_no_access_logs() {
   local playbook
   playbook="$(dirname "$SCRIPTS")/deploy/ansible-hearth/hearth-deploy.yml"
