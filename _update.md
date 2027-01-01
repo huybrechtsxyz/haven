@@ -1680,6 +1680,9 @@ workflows) are updated in the same step.
           and fails unless it is 404 (closed) or not 404 (open).
         - Kept: `ADMIN_TOKEN`. Later: Headscale / Tailscale (6.4's third
           item) can serve `/admin` on the private network instead.
+        - `docs/services/bitwarden.md`: settings come from
+          `vaultwarden.yaml` (every `23` deletes `config.json`, where the
+          admin panel saves them); `/admin` is for one-off actions only.
         Check: `23` dry run (Caddyfile diff: the two lines); `23` deploy
         (Caddy restarted, "Vaultwarden /admin: closed (HTTP 404)"; `/`
         and the Bitwarden apps still work); `23` with
