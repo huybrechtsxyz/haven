@@ -170,6 +170,8 @@
     - name: Read the k3s and bundled component versions
       ansible.builtin.shell: |
         echo "[summary] k3s binary: $(k3s --version 2>&1 | head -n 1)"
+        echo "[summary] k3s flags: $(systemctl show k3s -p ExecStart --value | sed -n 's/.*argv\[\]=[^ ]* \(.*\) ; ignore_errors.*/\1/p')"
+        echo "[summary] kubeconfig $KUBECONFIG: mode $(stat -c %a "$KUBECONFIG" 2>&1)"
         echo "--- node (kubelet, OS, kernel, container runtime)"
         kubectl get nodes --no-headers \
           -o custom-columns='NAME:.metadata.name,KUBELET:.status.nodeInfo.kubeletVersion,OS:.status.nodeInfo.osImage,KERNEL:.status.nodeInfo.kernelVersion,RUNTIME:.status.nodeInfo.containerRuntimeVersion'
@@ -203,18 +205,35 @@
       changed_when: false
       when: maintenance_action == 'k3s-upgrade'
 
+    # The flags the systemd unit starts k3s with (the installer writes them
+    # from INSTALL_K3S_EXEC), to compare with k3s_exec.
+    - name: Read the running k3s server flags
+      ansible.builtin.shell: |
+        set -o pipefail
+        systemctl show k3s -p ExecStart --value \
+          | sed -n 's/.*argv\[\]=[^ ]* \(.*\) ; ignore_errors.*/\1/p'
+      args:
+        executable: /bin/bash
+      register: k3s_exec_running
+      changed_when: false
+      when: maintenance_action == 'k3s-upgrade'
+
     # Releases look like v1.36.3+k3s1: compare (minor, patch, k3s build).
     # '+k3s' becomes '.' first, else the 3 in "k3s" counts as a number.
     - name: Work out the k3s upgrade step
       ansible.builtin.set_fact:
         k3s_from: "{{ k3s_running.stdout | trim }}"
+        k3s_exec_from: "{{ k3s_exec_running.stdout | trim }}"
         k3s_from_parts: "{{ (k3s_running.stdout | trim | regex_replace('\\+k3s', '.') | regex_findall('[0-9]+') | map('int') | list) }}"
         k3s_to_parts: "{{ (k3s_version | regex_replace('\\+k3s', '.') | regex_findall('[0-9]+') | map('int') | list) }}"
       when: maintenance_action == 'k3s-upgrade'
 
     - name: Report — k3s upgrade step
       ansible.builtin.debug:
-        msg: "[summary] k3s {{ k3s_from }} -> {{ k3s_version }}{{ ' (already running: nothing to do)' if k3s_from == k3s_version else '' }}"
+        msg: >-
+          [summary] k3s {{ k3s_from }} -> {{ k3s_version }}{{
+          (' (flags: ' ~ k3s_exec_from ~ ' -> ' ~ k3s_exec ~ ', reinstalled)') if k3s_exec_from != k3s_exec
+          else (' (already running: nothing to do)' if k3s_from == k3s_version else '') }}
       when: maintenance_action == 'k3s-upgrade'
 
     - name: Refuse a k3s downgrade or a skipped minor
@@ -232,21 +251,36 @@
         quiet: true
       when: maintenance_action == 'k3s-upgrade'
 
-    # Same exec args as forge-init.yml: the installer rewrites the systemd
-    # unit with them, then restarts k3s. Running pods keep running across the
-    # restart; the checks below wait for the node and the pods.
+    # Same exec args as forge-init.yml (k3s_exec): the installer rewrites the
+    # systemd unit with them, then restarts k3s. Running pods keep running
+    # across the restart; the checks below wait for the node and the pods.
+    # Also at the same release when the flags changed (k3s_exec in
+    # vars/main.yml): that is how a flag change reaches Forge.
     - name: Upgrade k3s
       ansible.builtin.shell:
-        cmd: curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="{{ k3s_version }}" INSTALL_K3S_EXEC="server --write-kubeconfig-mode=644" sh -
+        cmd: curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="{{ k3s_version }}" INSTALL_K3S_EXEC="{{ k3s_exec }}" sh -
         executable: /bin/bash
       register: k3s_upgrade
       when:
         - maintenance_action == 'k3s-upgrade'
-        - k3s_from != k3s_version
+        - k3s_from != k3s_version or k3s_exec_from != k3s_exec
 
     - name: Report — k3s installer output
       ansible.builtin.debug:
         msg: "{{ k3s_upgrade.stdout_lines + (k3s_upgrade.stderr_lines | default([])) }}"
+      when: k3s_upgrade is changed
+
+    # k3s sets the kubeconfig's mode from its flags when it starts: show
+    # what the restart left.
+    - name: Read the kubeconfig mode
+      ansible.builtin.stat:
+        path: "{{ kubeconfig }}"
+      register: kubeconfig_stat
+      when: k3s_upgrade is changed
+
+    - name: Report — kubeconfig mode
+      ansible.builtin.debug:
+        msg: "[summary] kubeconfig {{ kubeconfig }}: mode {{ kubeconfig_stat.stat.mode | default('missing') }}"
       when: k3s_upgrade is changed
 
     # After the restart k3s's helm-controller rolls out the bundled charts

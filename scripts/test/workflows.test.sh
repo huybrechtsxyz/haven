@@ -27,6 +27,19 @@ test_workflows_mask_storagebox_names() {
 
 # Caddy's and Authentik's logs hold visitors' IPs and user names: a successful
 # Hearth deploy must not print them (only the container gate, on failure).
+# The k3s server flags live in one place (k3s_exec in vars/main.yml): a flag
+# typed into a playbook would differ from what k3s-upgrade compares against,
+# and a world-readable kubeconfig (644) is cluster-admin for every local user.
+test_k3s_flags_come_from_k3s_exec() {
+  local forge
+  forge="$(dirname "$SCRIPTS")/deploy/ansible-forge"
+  assert_contains "$forge/vars/main.yml" 'k3s_exec: "server --write-kubeconfig-mode=600"'
+  assert_not_contains "$forge/forge-init.yml" "--write-kubeconfig-mode"
+  assert_not_contains "$forge/forge-maintenance.yml" "--write-kubeconfig-mode"
+  assert_contains "$forge/forge-init.yml" 'INSTALL_K3S_EXEC="{{ k3s_exec }}"'
+  assert_contains "$forge/forge-maintenance.yml" 'INSTALL_K3S_EXEC="{{ k3s_exec }}"'
+}
+
 test_hearth_deploy_prints_no_access_logs() {
   local playbook
   playbook="$(dirname "$SCRIPTS")/deploy/ansible-hearth/hearth-deploy.yml"

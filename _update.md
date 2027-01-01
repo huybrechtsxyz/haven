@@ -813,6 +813,7 @@ ransomware on Hearth or Forge can wipe its own backup history.
       kubeconfig and act as cluster-admin. Set `600` (or `640` with a
       dedicated group) and `chmod` the existing
       `/etc/rancher/k3s/k3s.yaml`. Do it with the k3s pin (Phase 3).
+      Step 24: `600`, through `k3s_exec` and `35` `k3s-upgrade`.
 - [ ] With the same change: `--secrets-encryption` (Secrets encrypted at
       rest) and `--protect-kernel-defaults`. Check the k3s docs for the
       sysctls that `protect-kernel-defaults` expects first.
@@ -1623,6 +1624,30 @@ workflows) are updated in the same step.
               implemented (it said ✅, but no rclone job exists).
         Check: the first automatic snapshot is listed in the Console the
         next morning.
+24. [ ] **Forge kubeconfig `600`** (Phase 6.2, branch `kubeconfig-mode`):
+        k3s ran with `--write-kubeconfig-mode=644`, so every local process
+        could read `/etc/rancher/k3s/k3s.yaml` (cluster-admin). Only root
+        reads it: the workflows `scp` it as root (`33`, `36`), Ansible
+        (`remote_user = root`), the backup cron (`user: root`),
+        `scripts/lib/forge.sh` on the server.
+        - The server flags in one place: `k3s_exec` in
+          `deploy/ansible-forge/vars/main.yml` (`server
+          --write-kubeconfig-mode=600`), used by both installer calls in
+          `forge-init.yml` and by `35` `k3s-upgrade`. A test keeps the flag
+          out of the playbooks.
+        - `35` `k3s-upgrade` reads the running unit's flags (`systemctl
+          show k3s -p ExecStart`) and also reinstalls the same release
+          when they differ from `k3s_exec`: that is how a flag change
+          reaches Forge. Summary: "(flags: … -> …, reinstalled)" and the
+          kubeconfig's mode after the restart.
+        - `35` `check` reports the flags and the kubeconfig's mode.
+        - Not here: `--secrets-encryption` and `--protect-kernel-defaults`
+          (6.2's second item): read the k3s docs first; with `k3s_exec`
+          they become a one-line change, best with k3s 1.38.
+        Check: `35` `k3s-upgrade` from the branch (same v1.37.4+k3s1,
+        flags 644 -> 600, reinstalled; node Ready, pods healthy); `35`
+        `check`: flags with `=600`, kubeconfig mode `600`; `33` deploy (the
+        root `scp` of the kubeconfig still works).
 
 ---
 
