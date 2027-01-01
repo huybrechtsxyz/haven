@@ -66,6 +66,25 @@ test_caddy_sites_import_security_headers() {
   done
 }
 
+# Forge's security headers: the Middleware and the HelmChartConfig entry
+# point setting live in the shared tasks file (forge-init.yml and `32`), and
+# `32` checks every Forge host: the list must match the ingress hosts.
+test_forge_security_headers_cover_every_host() {
+  local forge modules listed wanted
+  forge="$(dirname "$SCRIPTS")/deploy/ansible-forge"
+  modules="$(dirname "$SCRIPTS")/config/forge/modules"
+  assert_contains "$forge/tasks/traefik.yml" "kind: Middleware"
+  assert_contains "$forge/tasks/traefik.yml" "- {{ traefik_security_headers_middleware }}"
+  assert_contains "$forge/vars/main.yml" "traefik_security_headers_middleware: kube-system-security-headers@kubernetescrd"
+  assert_contains "$forge/forge-init.yml" "include_tasks: tasks/traefik.yml"
+  assert_contains "$forge/forge-config.yml" "include_tasks: tasks/traefik.yml"
+  assert_not_contains "$forge/forge-init.yml" "kind: HelmChartConfig"
+  listed="$(sed -n '/^forge_public_hosts:/,/^$/s/^  - //p' "$forge/vars/main.yml" | sort)"
+  wanted="$(grep -hoE '^ *(- )?host: [a-z.]+\.huybrechts\.xyz|^ *- [a-z.]+\.huybrechts\.xyz$' "$modules"/*.yaml \
+    | grep -oE '[a-z.]+\.huybrechts\.xyz' | sort -u)"
+  assert_eq "$listed" "$wanted" "forge_public_hosts vs the ingress hosts in config/forge/modules"
+}
+
 test_hearth_deploy_prints_no_access_logs() {
   local playbook
   playbook="$(dirname "$SCRIPTS")/deploy/ansible-hearth/hearth-deploy.yml"

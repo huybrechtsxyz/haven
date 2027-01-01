@@ -855,6 +855,8 @@ Neither Caddy (`services/hearth/caddy/Caddyfile`) nor Traefik sets any.
 - [ ] A Traefik `headers` middleware with the same, added per ingress.
       One app at a time: Nextcloud, Jellyfin and FoundryVTT have their own
       framing and CSP needs. Check each with securityheaders.com.
+      Step 27: HSTS and nosniff only, on the `websecure` entry point (every
+      route); framing and referrer stay with each app.
 
 ### 6.6 Forge: contain one compromised pod
 
@@ -1731,6 +1733,30 @@ workflows) are updated in the same step.
               secret and the Authentik provider's differed). Fixed by
               bringing the two in line with `PORTAINER_SSO_CLIENT_SECRET`
               in Infisical; OAuth login works again.
+27. [ ] **Security headers on Forge** (Phase 6.5, second item, branch
+        `forge-security-headers`): Traefik sets none.
+        - One Middleware `kube-system/security-headers`: HSTS (one year,
+          `includeSubDomains` of each site's own name, no `preload`) and
+          `nosniff`, on the `websecure` entry point through the Traefik
+          HelmChartConfig (`ports.websecure.http.middlewares`, chart 42.x):
+          every route, no app chart touched. Traefik overwrites what the
+          app sends, so not `X-Frame-Options` (Homarr frames other apps;
+          Nextcloud, Jellyfin, Foundry set their own) nor `Referrer-Policy`
+          (the browser default; Nextcloud's is stricter).
+        - `deploy/ansible-forge/tasks/traefik.yml`, shared by `31` and
+          `32`: the Middleware first (an entry point middleware that does
+          not exist stops every route), then the HelmChartConfig (moved
+          out of `forge-init.yml`), then waits for Traefik's rollout.
+        - `32` reads HSTS and `nosniff` from the 13 hosts in
+          `forge_public_hosts` and fails when one is missing; a test keeps
+          the list in step with the ingress hosts.
+        - Risk: `nosniff` breaks an app that serves a script or stylesheet
+          with the wrong type. Rollback: drop the `middlewares` entry, `32`.
+        Check: `32` dry run (the two manifest diffs); `32` (Traefik rolled
+        out, 13 hosts with HSTS and nosniff); every app in a browser
+        (Immich, Jellyfin, Nextcloud, Homarr with its widgets, Firefly
+        with the Authentik sign-in, Foundry, Kavita, Grimoire, Yuvomi,
+        FileBrowser, pgAdmin, Gatus); securityheaders.com for two or three.
 
 ---
 
