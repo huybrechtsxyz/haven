@@ -516,6 +516,42 @@
         (vaultwarden_admin_http.stdout | default('')) in ['', '000']
         or ((vaultwarden_admin_http.stdout == '404') == (enabled_vaultwarden_admin | default(false) | bool))
 
+    # The headers of the Caddyfile's (security_headers) snippet, read per site
+    # through Caddy on this host (--resolve), as a browser gets them. Headers
+    # only: the body is thrown away, so nothing an app returns is logged.
+    - name: Read the security headers through Caddy
+      ansible.builtin.shell:
+        executable: /bin/bash
+        cmd: |
+          set -o pipefail
+          for host in auth.huybrechts.xyz vault.huybrechts.xyz portainer.huybrechts.xyz; do
+            headers=$(curl --silent --output /dev/null --dump-header - \
+              --max-time 20 --retry 6 --retry-delay 5 --retry-all-errors \
+              --resolve "$host:443:127.0.0.1" "https://$host/" | tr -d '\r' | tr 'A-Z' 'a-z')
+            missing=""
+            for name in strict-transport-security x-content-type-options referrer-policy x-frame-options; do
+              grep -q "^$name:" <<< "$headers" || missing="$missing $name"
+            done
+            grep -q "^server:" <<< "$headers" && missing="$missing (server header present)"
+            if [ -n "$missing" ]; then
+              echo "$host: MISSING$missing"
+            else
+              echo "$host: all four headers set, no Server header"
+            fi
+          done
+      register: security_headers
+      changed_when: false
+      failed_when: false
+
+    - name: Report — security headers
+      ansible.builtin.debug:
+        var: security_headers.stdout_lines
+
+    - name: Fail if a site lacks a security header
+      ansible.builtin.fail:
+        msg: "{{ security_headers.stdout_lines | select('search', 'MISSING') | join('; ') or security_headers.stderr }}"
+      when: security_headers.rc != 0 or 'MISSING' in security_headers.stdout
+
     # =========================================================================
     # Diagnostics — show container state and logs for debugging
     # =========================================================================

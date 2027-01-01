@@ -4,8 +4,26 @@
     acme_ca https://acme-v02.api.letsencrypt.org/directory
 }
 
+# Security headers (Plan B step 26, Phase 6.5), imported by every site Hearth
+# serves to browsers: auth, vault, portainer. The outpost blocks for Forge's
+# apps (finance, foundry) are not: Traefik serves those apps.
+# `?` writes a header only when the app did not send one, so the app's own
+# (often stricter) value wins. HSTS covers each site's own name and the
+# names under it, never the whole domain; no `preload`, so it can be undone
+# by lowering max-age. `-Server` drops Caddy's name from every answer.
+(security_headers) {
+    header {
+        ?Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        ?X-Content-Type-Options "nosniff"
+        ?Referrer-Policy "strict-origin-when-cross-origin"
+        ?X-Frame-Options "SAMEORIGIN"
+        -Server
+    }
+}
+
 # Authentik — Identity Provider & SSO
 auth.huybrechts.xyz {
+    import security_headers
     reverse_proxy authentik-server:9000
 }
 
@@ -61,6 +79,8 @@ foundry.huybrechts.xyz {
 
 # Vaultwarden — Password Manager
 vault.huybrechts.xyz {
+    import security_headers
+
     # The admin panel (/admin and everything under it) is not served on the
     # internet (Plan B step 25, Phase 6.4): Caddy answers 404 and the request
     # never reaches Vaultwarden. `23 - Hearth - Deploy` with
@@ -73,6 +93,7 @@ vault.huybrechts.xyz {
 
 # Portainer — Container Management
 portainer.huybrechts.xyz {
+    import security_headers
     reverse_proxy portainer:9443 {
         transport http {
             tls_insecure_skip_verify

@@ -130,6 +130,7 @@ spec:
       store: infisical
       value: HEALTHCHECK_PING_FORGE
       description: Healthchecks.io ping URL for Forge backup monitoring
+    
     # kSuite backup (mbsync + vdirsyncer) disabled for now — commented out
     # rather than deployed with placeholder/nonexistent Infisical secrets.
     # Un-comment these 6 entries + the matching blocks in

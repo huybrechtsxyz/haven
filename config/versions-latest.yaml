@@ -8,7 +8,7 @@ meta:
 spec:
   description: >-
     The latest version of each component, kept next to `prd` (versions.yaml),
-    which holds what production runs. No deployment uses this document yet:
+    which holds what production runs. No deployment may use this document:
     bump a component here first, then promote it to `prd` once it is verified.
     Comments note the upgrade work a version needs (major jumps, data
     migrations, chart values.yaml reviews). Images are keyed by module service
