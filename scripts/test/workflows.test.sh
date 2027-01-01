@@ -53,6 +53,19 @@ test_vaultwarden_admin_closed_by_default() {
   assert_contains "$root/.github/workflows/hearth-deploy.yml" '-e enabled_vaultwarden_admin="$ENABLED_VAULTWARDEN_ADMIN"'
 }
 
+# Every site Hearth serves to browsers imports the (security_headers)
+# snippet; the outpost-only blocks (finance, foundry) do not need it.
+test_caddy_sites_import_security_headers() {
+  local caddyfile host block
+  caddyfile="$(dirname "$SCRIPTS")/services/hearth/caddy/Caddyfile"
+  assert_contains "$caddyfile" "(security_headers) {"
+  for host in auth vault portainer; do
+    block="$(awk -v start="$host.huybrechts.xyz {" '$0 == start {on = 1} on {print} on && /^}/ {exit}' "$caddyfile")"
+    [[ -n "$block" ]] || fail "no $host.huybrechts.xyz block in the Caddyfile"
+    grep -qF "import security_headers" <<< "$block" || fail "$host.huybrechts.xyz does not import security_headers"
+  done
+}
+
 test_hearth_deploy_prints_no_access_logs() {
   local playbook
   playbook="$(dirname "$SCRIPTS")/deploy/ansible-hearth/hearth-deploy.yml"

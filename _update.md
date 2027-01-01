@@ -851,6 +851,7 @@ Neither Caddy (`services/hearth/caddy/Caddyfile`) nor Traefik sets any.
 - [ ] A Caddy snippet imported by every site: `Strict-Transport-Security`,
       `X-Content-Type-Options: nosniff`, `Referrer-Policy`, and
       `X-Frame-Options` / `frame-ancestors` where the app allows it.
+      Step 26.
 - [ ] A Traefik `headers` middleware with the same, added per ingress.
       One app at a time: Nextcloud, Jellyfin and FoundryVTT have their own
       framing and CSP needs. Check each with securityheaders.com.
@@ -1697,6 +1698,27 @@ workflows) are updated in the same step.
               "open (HTTP 200)"; the login page showed in a browser.
         - [x] `23` without it: "closed (HTTP 404)"; `/admin` not
               reachable in a browser.
+26. [ ] **Security headers on Hearth** (Phase 6.5, first item, branch
+        `security-headers`): neither Caddy nor Traefik set any.
+        - Caddyfile: a `(security_headers)` snippet imported by `auth`,
+          `vault` and `portainer`: `Strict-Transport-Security` (one year,
+          `includeSubDomains` of each site's own name, no `preload`),
+          `X-Content-Type-Options: nosniff`, `Referrer-Policy:
+          strict-origin-when-cross-origin`, `X-Frame-Options: SAMEORIGIN`,
+          each with `?` (only when the app sends none), and `-Server`.
+          Not on the outpost blocks (finance, foundry): Traefik serves
+          those apps.
+        - `23` reads each site's headers through Caddy on Hearth after the
+          restart and fails when one is missing. A test checks the three
+          sites import the snippet.
+        - Docs: "Security headers" in `docs/guides/hearth.md` (and the
+          `enabled_vaultwarden_admin` input in its table, missed in
+          step 25).
+        - Not here: Traefik (6.5's second item), one app at a time.
+        Check: `23` from the branch (the header report: three sites, all
+        four headers, no Server); Authentik login, Vaultwarden (web and a
+        Bitwarden app), Portainer (UI, Forge environment connected);
+        securityheaders.com for the three sites.
 
 ---
 
