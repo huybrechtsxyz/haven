@@ -833,10 +833,11 @@ Access to `/var/run/docker.sock` is root on Hearth.
 Public today: Portainer, pgAdmin, Vaultwarden `/admin`, the Authentik
 admin interface (WUD is being removed, Phase 4).
 
-- [ ] Vaultwarden: block `/admin` in the Caddyfile (`respond 404`), or
+- [x] Vaultwarden: block `/admin` in the Caddyfile (`respond 404`), or
       remove `ADMIN_TOKEN` until it is needed.
       Step 25: 404 by default; `23` with `enabled_vaultwarden_admin`
-      opens it until the next deploy. `ADMIN_TOKEN` stays.
+      opens it until the next deploy. `ADMIN_TOKEN` stays. Done
+      2027-01-01.
 - [ ] Portainer (Caddy) and pgAdmin (Traefik): an Authentik
       forward-auth for `admins` or an IP allow-list in front of their own
       login.
@@ -1662,7 +1663,7 @@ workflows) are updated in the same step.
         - [x] `33` deploy: the root `scp` of the kubeconfig works; strata
               ok (only "terraform not on PATH"), 28 releases deployed,
               none pending.
-25. [ ] **Vaultwarden `/admin` off the internet** (Phase 6.4, branch
+25. [x] **Vaultwarden `/admin` off the internet** (Phase 6.4, branch
         `vaultwarden-admin`): `/admin` was public, guarded only by
         `ADMIN_TOKEN`, and is needed rarely (signups, SMTP test, a user
         locked out of two-factor).
@@ -1688,6 +1689,14 @@ workflows) are updated in the same step.
         and the Bitwarden apps still work); `23` with
         `enabled_vaultwarden_admin` ("open (HTTP 200)", the login page
         in a browser); `23` without it again (closed).
+        - [x] `23` deploy (2027-01-01, from `bfd1ddf`): Caddyfile copied
+              "closed", Caddy restarted, "Vaultwarden /admin: closed
+              (HTTP 404)"; all containers up; ok=62 failed=0. The dry run
+              was skipped: this run showed the same change.
+        - [x] `23` with `enabled_vaultwarden_admin` (from `02eff6f`):
+              "open (HTTP 200)"; the login page showed in a browser.
+        - [x] `23` without it: "closed (HTTP 404)"; `/admin` not
+              reachable in a browser.
 
 ---
 
