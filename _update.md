@@ -848,10 +848,10 @@ admin interface (WUD is being removed, Phase 4).
 
 Neither Caddy (`services/hearth/caddy/Caddyfile`) nor Traefik sets any.
 
-- [ ] A Caddy snippet imported by every site: `Strict-Transport-Security`,
+- [x] A Caddy snippet imported by every site: `Strict-Transport-Security`,
       `X-Content-Type-Options: nosniff`, `Referrer-Policy`, and
       `X-Frame-Options` / `frame-ancestors` where the app allows it.
-      Step 26.
+      Step 26 (done 2027-01-01).
 - [ ] A Traefik `headers` middleware with the same, added per ingress.
       One app at a time: Nextcloud, Jellyfin and FoundryVTT have their own
       framing and CSP needs. Check each with securityheaders.com.
@@ -1698,7 +1698,7 @@ workflows) are updated in the same step.
               "open (HTTP 200)"; the login page showed in a browser.
         - [x] `23` without it: "closed (HTTP 404)"; `/admin` not
               reachable in a browser.
-26. [ ] **Security headers on Hearth** (Phase 6.5, first item, branch
+26. [x] **Security headers on Hearth** (Phase 6.5, first item, branch
         `security-headers`): neither Caddy nor Traefik set any.
         - Caddyfile: a `(security_headers)` snippet imported by `auth`,
           `vault` and `portainer`: `Strict-Transport-Security` (one year,
@@ -1719,6 +1719,18 @@ workflows) are updated in the same step.
         four headers, no Server); Authentik login, Vaultwarden (web and a
         Bitwarden app), Portainer (UI, Forge environment connected);
         securityheaders.com for the three sites.
+        - [x] `23` from the branch (2027-01-01, `2ed0f6b`): the header
+              report passed for auth, vault and portainer (all four
+              headers, no Server).
+        - [x] Authentik login, Vaultwarden (web and a Bitwarden app),
+              Portainer (UI, Forge environment connected) and
+              securityheaders.com for the three sites: OK.
+        - [x] Found on the way, not caused by the headers: Portainer's
+              "Login with OAuth" answered "Unauthorized"; Portainer's log
+              showed `invalid_client` on the token request (its client
+              secret and the Authentik provider's differed). Fixed by
+              bringing the two in line with `PORTAINER_SSO_CLIENT_SECRET`
+              in Infisical; OAuth login works again.
 
 ---
 
