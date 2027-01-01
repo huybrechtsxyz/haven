@@ -167,7 +167,7 @@
 
     - name: Install k3s (Traefik enabled — Forge terminates its own TLS via cert-manager, independent of Hearth's Caddy)
       ansible.builtin.shell:
-        cmd: curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="{{ k3s_version }}" INSTALL_K3S_EXEC="server --write-kubeconfig-mode=644" sh -
+        cmd: curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="{{ k3s_version }}" INSTALL_K3S_EXEC="{{ k3s_exec }}" sh -
         executable: /bin/bash
       when: not k3s_binary.stat.exists
       changed_when: true
@@ -193,7 +193,8 @@
     # over from an older archive, that Caddy-on-Hearth would proxy to Forge
     # instead). That flag was later removed above, but the "Install k3s" task
     # is gated on the binary not already existing, so an already-provisioned
-    # server never picks up exec-arg changes on its own. Catch up here,
+    # server never picks up exec-arg changes on its own (today `35`
+    # k3s-upgrade does: it reinstalls when k3s_exec differs). Catch up here,
     # independently of that gate: re-running k3s's official install script
     # rewrites /etc/systemd/system/k3s.service with the current exec args and
     # is safe/idempotent to re-run — once Traefik is actually present this
@@ -208,7 +209,7 @@
 
     - name: Re-run k3s install to enable Traefik (was disabled when this server was first provisioned)
       ansible.builtin.shell:
-        cmd: curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="{{ k3s_version }}" INSTALL_K3S_EXEC="server --write-kubeconfig-mode=644" sh -
+        cmd: curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="{{ k3s_version }}" INSTALL_K3S_EXEC="{{ k3s_exec }}" sh -
         executable: /bin/bash
       when: traefik_check.rc != 0
       changed_when: true

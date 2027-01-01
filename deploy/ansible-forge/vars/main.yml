@@ -15,6 +15,13 @@ haven_install_path: /opt/haven
 # Server timezone
 haven_timezone: Europe/Brussels
 
+# k3s server flags (INSTALL_K3S_EXEC): forge-init.yml installs with them,
+# and `35` k3s-upgrade reinstalls the same release when the running unit's
+# flags differ, so a change here reaches Forge with a k3s-upgrade.
+# --write-kubeconfig-mode=600: /etc/rancher/k3s/k3s.yaml is cluster-admin;
+# only root reads it (the workflows scp it as root, Ansible, the backup cron).
+k3s_exec: "server --write-kubeconfig-mode=600"
+
 # =============================================================================
 # BorgBackup — haven-backup Storage Box, forge-backup sub-account
 # =============================================================================
