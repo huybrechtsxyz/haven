@@ -905,9 +905,10 @@ Today any pod can reach every PostgreSQL (Nextcloud, Firefly, Immich).
 
 ### 6.9 Small items
 
-- [ ] Firewalls (`config/*/firewall.yaml`): drop the outbound FTP `20/21`
+- [x] Firewalls (`config/*/firewall.yaml`): drop the outbound FTP `20/21`
       and GPG keyserver `11371` rules; apt uses HTTP(S). Deploy with
       `10 - Infra` (the plan should change only the firewall rules).
+      Step 30 (done 2027-01-01).
 - [ ] Ubuntu Pro Livepatch (free for personal use, up to 5 machines):
       kernel fixes without waiting for the monthly reboot.
 - [ ] DMARC: move from `p=none` to `quarantine`, then `reject`, once the
@@ -1790,10 +1791,9 @@ workflows) are updated in the same step.
         after the merge, Dependabot (Insights → Dependency graph →
         Dependabot) lists `/.github/actions/*`.
         - [x] CI on the PR (#91, merged as `50f6d36`): passed.
-        - [ ] The pinned `setup-tools` actions in a server workflow:
-              setup-python passed in `35` (2027-01-01, step 29's run);
-              setup-terraform and setup-helm still to run (a `33` dry run
-              or `10`).
+        - [x] The pinned `setup-tools` actions in a server workflow
+              (2027-01-01): setup-python in `35`, setup-terraform in `10`,
+              setup-helm in `33` (steps 29 and 30's runs).
         - [ ] Dependabot lists `/.github/actions/*`.
 29. [x] **Pin the k3s installer** (Phase 6.8, third item, branch
         `k3s-installer-pin`): `31` and `35` ran `curl get.k3s.io | sh`,
@@ -1820,6 +1820,29 @@ workflows) are updated in the same step.
               to do", node Ready, all pods ready; ok=32 changed=2 failed=0.
         - [ ] The installer run itself: the next k3s bump (`35`
               `k3s-upgrade`) or a rebuild (`31`).
+30. [x] **Drop outbound FTP and keyserver** (Phase 6.9, first item, branch
+        `firewall`): both firewalls allowed out `20/21` (FTP) and `11371`
+        (GPG keyserver); nothing in the repository uses them (apt, Docker
+        and Helm use 80/443; no `keyserver`, `recv-keys`, `hkp://` or
+        `ftp://`).
+        - `config/hearth/firewall.yaml`, `config/forge/firewall.yaml`: the
+          two rules removed, a comment says why.
+        Check: `10` dry run (only the two `hcloud_firewall` resources,
+        updated in place, two rules fewer each; no server replaced); `10`;
+        the rules in the Hetzner Console; `25` and `35` `check` (apt reads
+        its lists, containers and node fine); a `23` or `33` dry run
+        (images and charts over 443; also step 28's setup-terraform and
+        setup-helm).
+        - [x] `10` dry run and `10` (2027-01-01, `9212aaf`): `0 to add, 2
+              to change, 0 to destroy`, both firewalls in place, the FTP
+              and keyserver rules removed; applied. The Hetzner Console
+              shows both without them.
+        - [x] `25` and `35` `check`: apt reads its lists, 0 pending; six
+              containers healthy on Hearth; Forge node Ready, pods ready,
+              Storage Box shares mounted.
+        - [x] `33` dry run: validate and build OK (the first try hit a
+              ghcr.io `429` on the Immich chart, on the runner; the rerun
+              passed).
 
 ---
 

@@ -30,15 +30,8 @@ spec:
       proto: udp
       port: [123]
       comment: NTP
-    # Package management
-    - direction: out
-      proto: tcp
-      port: [20, 21]
-      comment: FTP (apt)
-    - direction: out
-      proto: tcp
-      port: [11371]
-      comment: GPG keyserver
+    # No outbound FTP (20/21) or GPG keyserver (11371): apt and Docker use
+    # HTTP(S) only (Plan B step 30).
     # BorgBackup - Hetzner Storage Box uses SSH on port 23
     - direction: out
       proto: tcp
