@@ -1,0 +1,54 @@
+---
+# ==============================================================================
+# k3s installer, pinned to the release (Plan B step 29)
+# ==============================================================================
+# Included by forge-init.yml (31, install and the Traefik catch-up) and
+# forge-maintenance.yml (35, k3s-upgrade).
+#
+# get.k3s.io serves the newest installer from k3s's main branch, whatever
+# the release. This downloads install.sh from the k3s repository at the tag
+# of k3s_version instead, keeps it on Forge, and runs that file: installer
+# and binary come from the same release, and the installer checks the binary
+# against that release's sha256sum-<arch>.txt. k3s publishes no checksum for
+# install.sh itself, so none is kept here (it would come from the same
+# download).
+#
+# Vars:
+#   k3s_version      the installer's form, v1.37.4+k3s1 (checked by the caller)
+#   k3s_exec         INSTALL_K3S_EXEC (vars/main.yml)
+#   k3s_install_run  true: run the installer; false: download only (35 then
+#                    proves the URL on every k3s-upgrade, also with nothing
+#                    to do)
+# Registers k3s_install (the installer's output, for the caller's report).
+# ==============================================================================
+
+- name: Create the folder for the k3s installer
+  ansible.builtin.file:
+    path: /usr/local/lib/haven
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# The "+" in the tag must be %2B in the URL.
+- name: Download the k3s installer of the pinned release
+  ansible.builtin.get_url:
+    url: "https://raw.githubusercontent.com/k3s-io/k3s/{{ k3s_version | replace('+', '%2B') }}/install.sh"
+    dest: "/usr/local/lib/haven/k3s-install-{{ k3s_version }}.sh"
+    owner: root
+    group: root
+    mode: "0700"
+  register: k3s_installer
+  retries: 3
+  delay: 10
+  until: k3s_installer is succeeded
+
+- name: Run the k3s installer
+  ansible.builtin.command:
+    cmd: "/usr/local/lib/haven/k3s-install-{{ k3s_version }}.sh"
+  environment:
+    INSTALL_K3S_VERSION: "{{ k3s_version }}"
+    INSTALL_K3S_EXEC: "{{ k3s_exec }}"
+  register: k3s_install
+  when: k3s_install_run | bool
+  changed_when: true

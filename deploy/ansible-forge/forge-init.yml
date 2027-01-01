@@ -147,9 +147,11 @@
 
     # k3s_version is the release pinned in config/versions.yaml (artifact k3s),
     # passed by 31 - Forge - Init in the installer's form (v1.36.3+k3s1).
-    # Without it get.k3s.io installs whatever is newest on its stable channel,
-    # so refuse to run rather than drift. Upgrades go through 35 - Forge -
-    # Maintenance, action k3s-upgrade (one minor at a time).
+    # Without it the installer installs whatever is newest on its stable
+    # channel, so refuse to run rather than drift. The installer itself comes
+    # from that release's tag (tasks/k3s-install.yml), not get.k3s.io.
+    # Upgrades go through 35 - Forge - Maintenance, action k3s-upgrade (one
+    # minor at a time).
     - name: Check the k3s version to install
       ansible.builtin.assert:
         that:
@@ -166,11 +168,10 @@
       register: k3s_binary
 
     - name: Install k3s (Traefik enabled — Forge terminates its own TLS via cert-manager, independent of Hearth's Caddy)
-      ansible.builtin.shell:
-        cmd: curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="{{ k3s_version }}" INSTALL_K3S_EXEC="{{ k3s_exec }}" sh -
-        executable: /bin/bash
+      ansible.builtin.include_tasks: tasks/k3s-install.yml
+      vars:
+        k3s_install_run: true
       when: not k3s_binary.stat.exists
-      changed_when: true
 
     - name: Enable and start k3s
       ansible.builtin.systemd:
@@ -195,7 +196,7 @@
     # is gated on the binary not already existing, so an already-provisioned
     # server never picks up exec-arg changes on its own (today `35`
     # k3s-upgrade does: it reinstalls when k3s_exec differs). Catch up here,
-    # independently of that gate: re-running k3s's official install script
+    # independently of that gate: re-running k3s's install script
     # rewrites /etc/systemd/system/k3s.service with the current exec args and
     # is safe/idempotent to re-run — once Traefik is actually present this
     # whole block is a no-op on every future run.
@@ -208,11 +209,10 @@
       check_mode: false # read-only: runs in check mode too
 
     - name: Re-run k3s install to enable Traefik (was disabled when this server was first provisioned)
-      ansible.builtin.shell:
-        cmd: curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="{{ k3s_version }}" INSTALL_K3S_EXEC="{{ k3s_exec }}" sh -
-        executable: /bin/bash
+      ansible.builtin.include_tasks: tasks/k3s-install.yml
+      vars:
+        k3s_install_run: true
       when: traefik_check.rc != 0
-      changed_when: true
 
     - name: Restart k3s to apply the corrected exec args
       ansible.builtin.systemd:
