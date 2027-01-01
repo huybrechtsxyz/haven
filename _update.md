@@ -893,11 +893,12 @@ Today any pod can reach every PostgreSQL (Nextcloud, Firefly, Immich).
 - [ ] Pin images by digest (`tag@sha256:…`) so a re-pushed tag cannot
       change what runs. Renovate with a regex manager for the strata YAML
       (see `.github/dependabot.yml`) would keep tags and digests current.
-- [ ] The k3s installer runs as `curl get.k3s.io | sh`: pin it with the k3s
+- [x] The k3s installer runs as `curl get.k3s.io | sh`: pin it with the k3s
       version (Phase 3) and verify the script's checksum.
       Step 29: `install.sh` from the k3s repository at the pinned tag. No
       checksum of its own: k3s publishes none for the script (the script
       checks the binary against the release's `sha256sum-<arch>.txt`).
+      Done 2027-01-01.
 - [ ] GitHub: the `production` environment requires your approval and
       deploys only from protected branches.
 - [ ] Hetzner: the API token in GitHub is scoped to the haven project only.
@@ -1789,11 +1790,12 @@ workflows) are updated in the same step.
         after the merge, Dependabot (Insights → Dependency graph →
         Dependabot) lists `/.github/actions/*`.
         - [x] CI on the PR (#91, merged as `50f6d36`): passed.
-        - [ ] The pinned `setup-tools` actions in a server workflow: the
-              next `32` dry run from a branch, or Monday 2027-01-04's
-              scheduled `25`/`35`.
+        - [ ] The pinned `setup-tools` actions in a server workflow:
+              setup-python passed in `35` (2027-01-01, step 29's run);
+              setup-terraform and setup-helm still to run (a `33` dry run
+              or `10`).
         - [ ] Dependabot lists `/.github/actions/*`.
-29. [ ] **Pin the k3s installer** (Phase 6.8, third item, branch
+29. [x] **Pin the k3s installer** (Phase 6.8, third item, branch
         `k3s-installer-pin`): `31` and `35` ran `curl get.k3s.io | sh`,
         the newest installer from k3s's main branch whatever the release,
         straight into a root shell.
@@ -1813,6 +1815,11 @@ workflows) are updated in the same step.
         the newest 1.37 patch: the installer downloaded, "already running:
         nothing to do"); `35` `check` (node Ready). The install itself runs
         at the next k3s bump or a rebuild.
+        - [x] `35` `k3s-upgrade` from the branch (2027-01-01, `81e6fbf`):
+              installer downloaded from the tag, "already running: nothing
+              to do", node Ready, all pods ready; ok=32 changed=2 failed=0.
+        - [ ] The installer run itself: the next k3s bump (`35`
+              `k3s-upgrade`) or a rebuild (`31`).
 
 ---
 
