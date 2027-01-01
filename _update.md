@@ -808,12 +808,13 @@ ransomware on Hearth or Forge can wipe its own backup history.
 
 ### 6.2 Forge: kubeconfig readable by every user
 
-- [ ] `--write-kubeconfig-mode=644` in both k3s installer calls in
+- [x] `--write-kubeconfig-mode=644` in both k3s installer calls in
       `deploy/ansible-forge/forge-init.yml` lets any local process read the
       kubeconfig and act as cluster-admin. Set `600` (or `640` with a
       dedicated group) and `chmod` the existing
       `/etc/rancher/k3s/k3s.yaml`. Do it with the k3s pin (Phase 3).
-      Step 24: `600`, through `k3s_exec` and `35` `k3s-upgrade`.
+      Step 24: `600`, through `k3s_exec` and `35` `k3s-upgrade`
+      (done 2027-01-01).
 - [ ] With the same change: `--secrets-encryption` (Secrets encrypted at
       rest) and `--protect-kernel-defaults`. Check the k3s docs for the
       sysctls that `protect-kernel-defaults` expects first.
@@ -1624,7 +1625,7 @@ workflows) are updated in the same step.
               implemented (it said ✅, but no rclone job exists).
         Check: the first automatic snapshot is listed in the Console the
         next morning.
-24. [ ] **Forge kubeconfig `600`** (Phase 6.2, branch `kubeconfig-mode`):
+24. [x] **Forge kubeconfig `600`** (Phase 6.2, branch `kubeconfig-mode`):
         k3s ran with `--write-kubeconfig-mode=644`, so every local process
         could read `/etc/rancher/k3s/k3s.yaml` (cluster-admin). Only root
         reads it: the workflows `scp` it as root (`33`, `36`), Ansible
@@ -1648,6 +1649,17 @@ workflows) are updated in the same step.
         flags 644 -> 600, reinstalled; node Ready, pods healthy); `35`
         `check`: flags with `=600`, kubeconfig mode `600`; `33` deploy (the
         root `scp` of the kubeconfig still works).
+        - [x] `35` `k3s-upgrade` (2027-01-01, from `8966a57`): "k3s
+              v1.37.4+k3s1 -> v1.37.4+k3s1 (flags: server
+              --write-kubeconfig-mode=644 -> server
+              --write-kubeconfig-mode=600, reinstalled)"; the binary was
+              kept (hash matched), kubeconfig mode `0600`, node Ready,
+              all pods ready; ok=34 changed=1 failed=0.
+        - [x] `35` `check`: flags `server --write-kubeconfig-mode=600`,
+              kubeconfig mode `600`, node Ready, pods ready; changed=0.
+        - [x] `33` deploy: the root `scp` of the kubeconfig works; strata
+              ok (only "terraform not on PATH"), 28 releases deployed,
+              none pending.
 
 ---
 
