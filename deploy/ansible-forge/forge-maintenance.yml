@@ -25,7 +25,8 @@
 #                   for a few minutes.
 #   k3s-upgrade     Move k3s to k3s_version (the pin in config/versions.yaml,
 #                   artifact k3s, in the installer's form v1.36.3+k3s1): re-run
-#                   get.k3s.io with INSTALL_K3S_VERSION and the same exec args
+#                   that release's install.sh (tasks/k3s-install.yml, pinned
+#                   to the tag, not get.k3s.io) with the same exec args
 #                   as forge-init.yml, then wait for the node, the Storage Box
 #                   mounts and the pods. Refuses a downgrade and a skipped
 #                   minor (Kubernetes supports one minor at a time); does
@@ -255,20 +256,19 @@
     # systemd unit with them, then restarts k3s. Running pods keep running
     # across the restart; the checks below wait for the node and the pods.
     # Also at the same release when the flags changed (k3s_exec in
-    # vars/main.yml): that is how a flag change reaches Forge.
+    # vars/main.yml): that is how a flag change reaches Forge. The installer
+    # is downloaded on every k3s-upgrade, also with nothing to do, so each
+    # run proves the pinned URL.
     - name: Upgrade k3s
-      ansible.builtin.shell:
-        cmd: curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="{{ k3s_version }}" INSTALL_K3S_EXEC="{{ k3s_exec }}" sh -
-        executable: /bin/bash
-      register: k3s_upgrade
-      when:
-        - maintenance_action == 'k3s-upgrade'
-        - k3s_from != k3s_version or k3s_exec_from != k3s_exec
+      ansible.builtin.include_tasks: tasks/k3s-install.yml
+      vars:
+        k3s_install_run: "{{ k3s_from != k3s_version or k3s_exec_from != k3s_exec }}"
+      when: maintenance_action == 'k3s-upgrade'
 
     - name: Report — k3s installer output
       ansible.builtin.debug:
-        msg: "{{ k3s_upgrade.stdout_lines + (k3s_upgrade.stderr_lines | default([])) }}"
-      when: k3s_upgrade is changed
+        msg: "{{ k3s_install.stdout_lines + (k3s_install.stderr_lines | default([])) }}"
+      when: k3s_install is defined and k3s_install is changed
 
     # k3s sets the kubeconfig's mode from its flags when it starts: show
     # what the restart left.
@@ -276,12 +276,12 @@
       ansible.builtin.stat:
         path: "{{ kubeconfig }}"
       register: kubeconfig_stat
-      when: k3s_upgrade is changed
+      when: k3s_install is defined and k3s_install is changed
 
     - name: Report — kubeconfig mode
       ansible.builtin.debug:
         msg: "[summary] kubeconfig {{ kubeconfig }}: mode {{ kubeconfig_stat.stat.mode | default('missing') }}"
-      when: k3s_upgrade is changed
+      when: k3s_install is defined and k3s_install is changed
 
     # After the restart k3s's helm-controller rolls out the bundled charts
     # (Traefik, CoreDNS, metrics-server) at their new versions. Give it a
@@ -289,7 +289,7 @@
     - name: Let k3s roll out its bundled components
       ansible.builtin.pause:
         seconds: 60
-      when: k3s_upgrade is changed
+      when: k3s_install is defined and k3s_install is changed
 
     # =========================================================================
     # Upgrade — OS packages (upgrade, upgrade-reboot)

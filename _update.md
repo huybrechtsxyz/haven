@@ -886,15 +886,19 @@ Today any pod can reach every PostgreSQL (Nextcloud, Firefly, Immich).
 
 ### 6.8 Supply chain and CI
 
-- [ ] Pin GitHub Actions to commit SHAs (`actions/checkout@<sha> # v6`);
+- [x] Pin GitHub Actions to commit SHAs (`actions/checkout@<sha> # v6`);
       Dependabot keeps SHA pins current.
       Step 28: the six third-party actions, and Dependabot now also scans
-      the composite actions.
+      the composite actions. Done 2027-01-01.
 - [ ] Pin images by digest (`tag@sha256:…`) so a re-pushed tag cannot
       change what runs. Renovate with a regex manager for the strata YAML
       (see `.github/dependabot.yml`) would keep tags and digests current.
-- [ ] The k3s installer runs as `curl get.k3s.io | sh`: pin it with the k3s
+- [x] The k3s installer runs as `curl get.k3s.io | sh`: pin it with the k3s
       version (Phase 3) and verify the script's checksum.
+      Step 29: `install.sh` from the k3s repository at the pinned tag. No
+      checksum of its own: k3s publishes none for the script (the script
+      checks the binary against the release's `sha256sum-<arch>.txt`).
+      Done 2027-01-01.
 - [ ] GitHub: the `production` environment requires your approval and
       deploys only from protected branches.
 - [ ] Hetzner: the API token in GitHub is scoped to the haven project only.
@@ -1765,7 +1769,7 @@ workflows) are updated in the same step.
               the HelmChartConfig; Traefik rolled out with the entry point
               middleware; all 13 hosts report HSTS and nosniff.
         - [x] Every app in a browser and securityheaders.com: OK.
-28. [ ] **Pin GitHub Actions by commit** (Phase 6.8, first item, branch
+28. [x] **Pin GitHub Actions by commit** (Phase 6.8, first item, branch
         `pin-actions`): the runs hold the deploy secrets and the
         repository is public; a tag such as `@v6` can be moved by the
         action's owner.
@@ -1785,10 +1789,46 @@ workflows) are updated in the same step.
         branch (`setup-tools`: setup-python, setup-terraform, setup-helm);
         after the merge, Dependabot (Insights → Dependency graph →
         Dependabot) lists `/.github/actions/*`.
+        - [x] CI on the PR (#91, merged as `50f6d36`): passed.
+        - [ ] The pinned `setup-tools` actions in a server workflow:
+              setup-python passed in `35` (2027-01-01, step 29's run);
+              setup-terraform and setup-helm still to run (a `33` dry run
+              or `10`).
+        - [ ] Dependabot lists `/.github/actions/*`.
+29. [x] **Pin the k3s installer** (Phase 6.8, third item, branch
+        `k3s-installer-pin`): `31` and `35` ran `curl get.k3s.io | sh`,
+        the newest installer from k3s's main branch whatever the release,
+        straight into a root shell.
+        - `deploy/ansible-forge/tasks/k3s-install.yml`, shared by the
+          install and the Traefik catch-up in `forge-init.yml` and by
+          `k3s-upgrade` in `forge-maintenance.yml`: downloads `install.sh`
+          from `raw.githubusercontent.com/k3s-io/k3s/<k3s_version>/` to
+          `/usr/local/lib/haven/k3s-install-<version>.sh` (0700) and runs
+          that file with the same `INSTALL_K3S_VERSION` and
+          `INSTALL_K3S_EXEC`. Installer and binary come from one release;
+          the installer checks the binary's sha256.
+        - `k3s-upgrade` downloads on every run, also with nothing to do,
+          so each run proves the URL; it installs only when the release or
+          the flags differ, as before.
+        - Test `test_k3s_installer_pinned_to_the_release`.
+        Check: `35` `k3s-upgrade` from the branch (v1.37.4+k3s1 is still
+        the newest 1.37 patch: the installer downloaded, "already running:
+        nothing to do"); `35` `check` (node Ready). The install itself runs
+        at the next k3s bump or a rebuild.
+        - [x] `35` `k3s-upgrade` from the branch (2027-01-01, `81e6fbf`):
+              installer downloaded from the tag, "already running: nothing
+              to do", node Ready, all pods ready; ok=32 changed=2 failed=0.
+        - [ ] The installer run itself: the next k3s bump (`35`
+              `k3s-upgrade`) or a rebuild (`31`).
 
 ---
 
 ## Phase 8 — kDrive in Nextcloud
+
+**Blocked:** kDrive WebDAV is not in the current kSuite plan (`403` on every
+path, 2026-09-30; plan unchanged 2027-01-01). Also wanted once it is: kDrive
+as a third FileBrowser source (an `rclone mount` on Forge like the Storage
+Box shares, one account, admins only, no indexing, not in Borg).
 
 Goal: reach kDrive through `docs.huybrechts.xyz` when Infomaniak itself is
 not reachable from the network you are on. Nextcloud gets a **kDrive**

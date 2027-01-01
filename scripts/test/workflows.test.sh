@@ -36,8 +36,10 @@ test_k3s_flags_come_from_k3s_exec() {
   assert_contains "$forge/vars/main.yml" 'k3s_exec: "server --write-kubeconfig-mode=600"'
   assert_not_contains "$forge/forge-init.yml" "--write-kubeconfig-mode"
   assert_not_contains "$forge/forge-maintenance.yml" "--write-kubeconfig-mode"
-  assert_contains "$forge/forge-init.yml" 'INSTALL_K3S_EXEC="{{ k3s_exec }}"'
-  assert_contains "$forge/forge-maintenance.yml" 'INSTALL_K3S_EXEC="{{ k3s_exec }}"'
+  assert_not_contains "$forge/tasks/k3s-install.yml" "--write-kubeconfig-mode"
+  assert_contains "$forge/tasks/k3s-install.yml" 'INSTALL_K3S_EXEC: "{{ k3s_exec }}"'
+  assert_contains "$forge/forge-init.yml" "include_tasks: tasks/k3s-install.yml"
+  assert_contains "$forge/forge-maintenance.yml" "include_tasks: tasks/k3s-install.yml"
 }
 
 # Vaultwarden's /admin is closed unless a deploy asks for it: the Caddyfile
@@ -93,6 +95,18 @@ test_actions_pinned_by_commit() {
       | grep -vE 'uses:[[:space:]]*[^@[:space:]]+@[0-9a-f]{40} # v[0-9]+\.[0-9]+\.[0-9]+[[:space:]]*$' > "$T/found"; then
     fail "pin third-party actions as owner/name@<40-hex commit> # vX.Y.Z: $(cat "$T/found")"
   fi
+}
+
+# get.k3s.io serves the newest installer, whatever the release: every k3s
+# install runs tasks/k3s-install.yml, pinned to the tag (Plan B step 29).
+test_k3s_installer_pinned_to_the_release() {
+  local deploy
+  deploy="$(dirname "$SCRIPTS")/deploy"
+  if grep -rn 'https://get\.k3s\.io' "$deploy" "$SCRIPTS" > "$T/found"; then
+    fail "install k3s through tasks/k3s-install.yml, not get.k3s.io: $(cat "$T/found")"
+  fi
+  assert_contains "$deploy/ansible-forge/tasks/k3s-install.yml" \
+    "https://raw.githubusercontent.com/k3s-io/k3s/{{ k3s_version | replace('+', '%2B') }}/install.sh"
 }
 
 test_hearth_deploy_prints_no_access_logs() {
