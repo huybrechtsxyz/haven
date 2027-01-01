@@ -13,6 +13,9 @@
 # against the server (the compose file holds ${KEY} references only; .env is
 # never shown). The play stops there: no container is touched.
 #
+# enabled_vaultwarden_admin serves Vaultwarden's /admin panel until the next
+# deploy without it; by default Caddy answers /admin with 404 (Phase 6.4).
+#
 # Prerequisites: hearth-init.yml and hearth-config.yml must
 # have run at least once.
 # ==============================================================================
@@ -32,6 +35,10 @@ on:
         default: false
       full_restart:
         description: "Stop ALL containers before deploying and wipe Portainer's data (clean restart — use when containers have stale state)"
+        type: boolean
+        default: false
+      enabled_vaultwarden_admin:
+        description: "Serve Vaultwarden's /admin panel until the next deploy without this (off: Caddy answers /admin with 404)"
         type: boolean
         default: false
 
@@ -143,6 +150,7 @@ jobs:
         env:
           DRY_RUN: ${{ inputs.dry_run }}
           FULL_RESTART: ${{ inputs.full_restart }}
+          ENABLED_VAULTWARDEN_ADMIN: ${{ inputs.enabled_vaultwarden_admin }}
           SERVER_IP: ${{ steps.ssh.outputs.server_ip }}
           SSH_KEY: ${{ steps.ssh.outputs.ssh_key }}
         run: |
@@ -155,6 +163,7 @@ jobs:
             --private-key "$SSH_KEY" \
             "${CHECK[@]}" \
             -e full_restart="$FULL_RESTART" \
+            -e enabled_vaultwarden_admin="$ENABLED_VAULTWARDEN_ADMIN" \
             -e @"$RUNNER_TEMP/deploy_vars.json"
 
       - name: Clean up deploy vars file

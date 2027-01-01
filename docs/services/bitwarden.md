@@ -19,19 +19,21 @@ Bitwarden is a popular open-source password manager. Vaultwarden is a lightweigh
 
 Set up Vaultwarden on the haven platform to provide password management for the family. It will be accessible at `vault.{domain}` and supports all standard Bitwarden clients (mobile apps, browser extensions, desktop apps) using the same API.
 
-1. `https://vault.{domain}/admin` → enter the **plain-text** `VAULTWARDEN_ADMIN_TOKEN`
-2. General Settings → Allow new signups → **enable** → Save
-3. `https://vault.{domain}/#/register` → create user accounts for all family members
-4. Admin panel → Allow new signups → **disable** → Save
-5. Test login at `https://vault.{domain}/#/login`
-6. Configure email (SMTP) for password reset notifications
-7. Test password reset flow
-8. Configure Authentik as SSO provider:
-   - Admin panel → Single Sign-On → Add provider → OpenID Connect
-   - Provider URL: `https://auth.{domain}/application/o/vaultwarden/`
-   - Client ID: `vaultwarden`
-   - Save, then test SSO login
-9. Point **Bitwarden Authenticator** app at `vault.{domain}` on family devices so TOTP seeds sync to Vaultwarden
+Its settings come from [`config/hearth/modules/vaultwarden.yaml`](../../config/hearth/modules/vaultwarden.yaml), deployed by `23 - Hearth - Deploy`: change them there, not in the admin panel. Every `23` deploy deletes Vaultwarden's `config.json`, where the admin panel saves its settings, so a setting saved there is gone after the next deploy.
+
+| Setting | In `vaultwarden.yaml` |
+| --- | --- |
+| Signups | `SIGNUPS_ALLOWED: "false"`; `INVITATIONS_ALLOWED: "true"` (an invited person can still register) |
+| Email (SMTP) | `SMTP_*`, the host and credentials from Infisical (`INFOMANIAK_EMAIL__*`) |
+| SSO with Authentik | `SSO_ENABLED`, `SSO_AUTHORITY` (`https://auth.{domain}/application/o/vaultwarden/`), `SSO_CLIENT_ID` (`vaultwarden`), `SSO_CLIENT_SECRET` (Infisical) |
+| Admin panel token | `ADMIN_TOKEN`: the Argon2 hash `VAULTWARDEN_ADMIN_ARGON`; you type the plain `VAULTWARDEN_ADMIN_TOKEN` |
+
+> **`/admin` is closed by default.** Caddy answers `https://vault.{domain}/admin` with 404 (Phase 6.4). It is for one-off actions only: deleting or disabling a user, removing two-factor for someone who is locked out, sending a test email, reading the diagnostics. To use it, run `23 - Hearth - Deploy` with `enabled_vaultwarden_admin` ticked and sign in with the plain `VAULTWARDEN_ADMIN_TOKEN`; run `23` again without it as soon as you are done.
+
+1. Invite each family member: web vault → your organisation → Members → Invite (or the admin panel's Users → Invite). They register from the link in the email.
+2. Test login at `https://vault.{domain}/#/login`, with a password and with SSO (Authentik).
+3. Test the password reset flow (it needs the email settings above).
+4. Point **Bitwarden Authenticator** app at `vault.{domain}` on family devices so TOTP seeds sync to Vaultwarden
 
 
 
