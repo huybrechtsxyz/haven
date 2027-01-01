@@ -30,15 +30,9 @@ spec:
       proto: udp
       port: [123]
       comment: NTP
+    # No outbound FTP (20/21) or GPG keyserver (11371): apt, Docker and Helm
+    # use HTTP(S) only (Plan B step 30).
     # Package management + image pulls + Helm charts
-    - direction: out
-      proto: tcp
-      port: [20, 21]
-      comment: FTP (apt)
-    - direction: out
-      proto: tcp
-      port: [11371]
-      comment: GPG keyserver
     - direction: out
       proto: tcp
       port: [80]

@@ -908,6 +908,7 @@ Today any pod can reach every PostgreSQL (Nextcloud, Firefly, Immich).
 - [ ] Firewalls (`config/*/firewall.yaml`): drop the outbound FTP `20/21`
       and GPG keyserver `11371` rules; apt uses HTTP(S). Deploy with
       `10 - Infra` (the plan should change only the firewall rules).
+      Step 30.
 - [ ] Ubuntu Pro Livepatch (free for personal use, up to 5 machines):
       kernel fixes without waiting for the monthly reboot.
 - [ ] DMARC: move from `p=none` to `quarantine`, then `reject`, once the
@@ -1820,6 +1821,19 @@ workflows) are updated in the same step.
               to do", node Ready, all pods ready; ok=32 changed=2 failed=0.
         - [ ] The installer run itself: the next k3s bump (`35`
               `k3s-upgrade`) or a rebuild (`31`).
+30. [ ] **Drop outbound FTP and keyserver** (Phase 6.9, first item, branch
+        `firewall`): both firewalls allowed out `20/21` (FTP) and `11371`
+        (GPG keyserver); nothing in the repository uses them (apt, Docker
+        and Helm use 80/443; no `keyserver`, `recv-keys`, `hkp://` or
+        `ftp://`).
+        - `config/hearth/firewall.yaml`, `config/forge/firewall.yaml`: the
+          two rules removed, a comment says why.
+        Check: `10` dry run (only the two `hcloud_firewall` resources,
+        updated in place, two rules fewer each; no server replaced); `10`;
+        the rules in the Hetzner Console; `25` and `35` `check` (apt reads
+        its lists, containers and node fine); a `23` or `33` dry run
+        (images and charts over 443; also step 28's setup-terraform and
+        setup-helm).
 
 ---
 
