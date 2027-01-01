@@ -5,16 +5,21 @@
 #
 # Author        : Vincent Huybrechts
 # Created       : 2026-05-07
-# Last Updated  : 2026-05-07
-# Version       : 1.0.0
+# Last Updated  : 2027-01-01
+# Version       : 1.1.0
 # ==============================================================================
 
 version: 2
 
 updates:
-  # GitHub Actions — workflows and composite actions
+  # GitHub Actions — workflows and composite actions. Actions are pinned by
+  # commit SHA with a "# vX.Y.Z" comment; Dependabot updates both. "/" scans
+  # .github/workflows only: the composite actions (setup-tools runs
+  # setup-python, setup-terraform and setup-helm) need their own entry.
   - package-ecosystem: "github-actions"
-    directory: "/"
+    directories:
+      - "/"
+      - "/.github/actions/*"
     schedule:
       interval: "weekly"
       day: "monday"

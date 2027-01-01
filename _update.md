@@ -888,6 +888,8 @@ Today any pod can reach every PostgreSQL (Nextcloud, Firefly, Immich).
 
 - [ ] Pin GitHub Actions to commit SHAs (`actions/checkout@<sha> # v6`);
       Dependabot keeps SHA pins current.
+      Step 28: the six third-party actions, and Dependabot now also scans
+      the composite actions.
 - [ ] Pin images by digest (`tag@sha256:…`) so a re-pushed tag cannot
       change what runs. Renovate with a regex manager for the strata YAML
       (see `.github/dependabot.yml`) would keep tags and digests current.
@@ -1763,6 +1765,26 @@ workflows) are updated in the same step.
               the HelmChartConfig; Traefik rolled out with the entry point
               middleware; all 13 hosts report HSTS and nosniff.
         - [x] Every app in a browser and securityheaders.com: OK.
+28. [ ] **Pin GitHub Actions by commit** (Phase 6.8, first item, branch
+        `pin-actions`): the runs hold the deploy secrets and the
+        repository is public; a tag such as `@v6` can be moved by the
+        action's owner.
+        - The six third-party actions, at the commit their major tag
+          points to today (no upgrade): `actions/checkout` v6.1.0,
+          `actions/setup-python` v6.3.0, `actions/upload-artifact` v7.0.2,
+          `hashicorp/setup-terraform` v4.0.1, `azure/setup-helm` v5.1.0,
+          `raven-actions/actionlint` v2.3.0 (its job is still commented
+          out in `ci-build.yml`). Form: `owner/name@<40-hex> # vX.Y.Z`.
+        - `.github/dependabot.yml`: `directories: ["/",
+          "/.github/actions/*"]`. `"/"` scans only `.github/workflows`, so
+          the actions inside `setup-tools` (setup-python, setup-terraform,
+          setup-helm) never got an update PR.
+        - Test `test_actions_pinned_by_commit`; the rule in
+          `docs/guides/workflows.md`.
+        Check: CI on the PR (checkout, setup-python); `32` dry run from the
+        branch (`setup-tools`: setup-python, setup-terraform, setup-helm);
+        after the merge, Dependabot (Insights → Dependency graph →
+        Dependabot) lists `/.github/actions/*`.
 
 ---
 
