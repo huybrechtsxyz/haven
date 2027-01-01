@@ -61,6 +61,13 @@ foundry.huybrechts.xyz {
 
 # Vaultwarden — Password Manager
 vault.huybrechts.xyz {
+    # The admin panel (/admin and everything under it) is not served on the
+    # internet (Plan B step 25, Phase 6.4): Caddy answers 404 and the request
+    # never reaches Vaultwarden. `23 - Hearth - Deploy` with
+    # enabled_vaultwarden_admin leaves these two lines out of the copy it puts
+    # on Hearth; the next deploy without it closes /admin again.
+    @vaultwarden_admin path /admin /admin/*
+    respond @vaultwarden_admin 404
     reverse_proxy vaultwarden:80
 }
 

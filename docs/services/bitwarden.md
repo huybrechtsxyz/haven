@@ -19,7 +19,9 @@ Bitwarden is a popular open-source password manager. Vaultwarden is a lightweigh
 
 Set up Vaultwarden on the haven platform to provide password management for the family. It will be accessible at `vault.{domain}` and supports all standard Bitwarden clients (mobile apps, browser extensions, desktop apps) using the same API.
 
-1. `https://vault.{domain}/admin` → enter the **plain-text** `VAULTWARDEN_ADMIN_TOKEN`
+> **`/admin` is closed by default.** Caddy answers `https://vault.{domain}/admin` with 404 (Phase 6.4). To use it, run `23 - Hearth - Deploy` with `enabled_vaultwarden_admin` ticked; the next deploy without it closes it again. Do that as soon as you are done.
+
+1. `https://vault.{domain}/admin` (deployed with `enabled_vaultwarden_admin`) → enter the **plain-text** `VAULTWARDEN_ADMIN_TOKEN`
 2. General Settings → Allow new signups → **enable** → Save
 3. `https://vault.{domain}/#/register` → create user accounts for all family members
 4. Admin panel → Allow new signups → **disable** → Save

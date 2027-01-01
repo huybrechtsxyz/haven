@@ -40,6 +40,19 @@ test_k3s_flags_come_from_k3s_exec() {
   assert_contains "$forge/forge-maintenance.yml" 'INSTALL_K3S_EXEC="{{ k3s_exec }}"'
 }
 
+# Vaultwarden's /admin is closed unless a deploy asks for it: the Caddyfile
+# answers 404, and only enabled_vaultwarden_admin (off by default) leaves the
+# two lines out of the copy on Hearth.
+test_vaultwarden_admin_closed_by_default() {
+  local root
+  root="$(dirname "$SCRIPTS")"
+  assert_contains "$root/services/hearth/caddy/Caddyfile" "@vaultwarden_admin path /admin /admin/*"
+  assert_contains "$root/services/hearth/caddy/Caddyfile" "respond @vaultwarden_admin 404"
+  assert_contains "$root/deploy/ansible-hearth/hearth-deploy.yml" "enabled_vaultwarden_admin | default(false) | bool"
+  assert_contains "$root/.github/workflows/hearth-deploy.yml" "enabled_vaultwarden_admin:"
+  assert_contains "$root/.github/workflows/hearth-deploy.yml" '-e enabled_vaultwarden_admin="$ENABLED_VAULTWARDEN_ADMIN"'
+}
+
 test_hearth_deploy_prints_no_access_logs() {
   local playbook
   playbook="$(dirname "$SCRIPTS")/deploy/ansible-hearth/hearth-deploy.yml"
