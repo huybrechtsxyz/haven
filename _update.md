@@ -799,7 +799,7 @@ ransomware on Hearth or Forge can wipe its own backup history.
       first.
       Dropped with the item above (step 23): without append-only, a
       second key adds nothing.
-- [ ] Turn on Storage Box snapshots; the Borg key cannot delete them.
+- [x] Turn on Storage Box snapshots; the Borg key cannot delete them.
       Step 23.
 - [ ] A second copy outside Hetzner: today one Hetzner account or token
       reaches both the servers and their backups.
@@ -815,8 +815,12 @@ ransomware on Hearth or Forge can wipe its own backup history.
 
 | Data | Where | History | Outside Hetzner |
 |---|---|---|---|
-| Hearth and Forge state (databases, config, volumes, kSuite mirror) | Borg on `haven-backup`, one sub-account per server | Borg 7 daily / 4 weekly / 6 monthly; box snapshots daily, keep 14 (step 23) | none |
-| Photos (Immich) and documents (Nextcloud, Kavita, Jellyfin) | `haven-data`, SMB-mounted read-write on Forge (Immich, Nextcloud, Kavita, Jellyfin, FileBrowser) | **none** | none |
+| Hearth and Forge state (databases, config, volumes, kSuite mirror) | Borg on `haven-backup` (6.64 GB used of 1 TB), one sub-account per server | Borg 7 daily / 4 weekly / 6 monthly; box snapshots daily (step 23) | none |
+| Photos (Immich) and documents (Nextcloud, Kavita, Jellyfin) | `haven-data` (55.64 GB used of 1 TB), SMB-mounted read-write on Forge (Immich, Nextcloud, Kavita, Jellyfin, FileBrowser) | **none** | none |
+
+Sizes from the Console on 2027-01-02. A box holds at most 10 automatic
+snapshots (and 10 manual ones): "keep 14" (step 23) is not possible, so
+keep 10 on both boxes.
 
 `backup.md`'s Tier 2 (rclone to kDrive) was never built and cannot be:
 kDrive WebDAV is not in the plan (Phase 8).
@@ -834,9 +838,9 @@ kDrive WebDAV is not in the plan (Phase 8).
 **Decisions** (numbered, to answer before the step that needs it):
 
 1. **Snapshots on `haven-data`** (step 31): yes, same as `haven-backup`:
-   daily 06:00 UTC, keep 14. Photos change little, so the extra space is
-   mostly what was deleted. Proposed: also keep a few weekly ones if the
-   Console allows more than one plan; otherwise 14 daily.
+   daily 06:00 UTC, keep 10 (the box's maximum). Photos change little, so
+   the extra space is mostly what was deleted. Longer history for
+   `haven-data` comes from the off-site versions (decision 3).
 2. **Where the off-site copy goes** (step 34). **Decided 2027-01-02:
    Infomaniak**, in the account that already holds kSuite (one provider,
    one bill, outside Hetzner). The storage for the backups is paid on
@@ -874,10 +878,10 @@ kDrive WebDAV is not in the plan (Phase 8).
      provider only sees encrypted names and contents. The crypt password
      and salt in Infisical (and Vaultwarden, like the Borg keys).
    - Each job its own Healthchecks.io check, like the Borg runs.
-5. **The first upload** of `haven-data` may take days: it needs its
-   own run (a `36` action, or a `nohup` run watched by `35`
-   `backup-log`), with `--bwlimit` so the apps stay usable. Hetzner traffic
-   out of Forge counts towards its monthly included traffic.
+5. **The first upload** of `haven-data` is about 56 GB: hours, not days.
+   The first nightly run does it, with `--bwlimit` so the apps stay
+   usable, watched once through `35` `backup-log`. Hetzner traffic out of
+   Forge counts towards its monthly included traffic (far below it).
 6. **`borg check --verify-data`** (step 32): a monthly cron on each server
    (first Sunday, after the nightly run), its own Healthchecks.io check,
    and a `check-repo` action in `25` / `35` for a run on demand. It reads
@@ -892,9 +896,9 @@ kDrive WebDAV is not in the plan (Phase 8).
    (like the Monday `check`). The full drill on a scratch server stays
    yearly (`backup.md`, Restore Testing Schedule): it needs a second
    server from `10`.
-8. **Sizes first** (step 34): the used space of `haven-backup` and
-   `haven-data` (Console) decides the cost and the first upload. Not in
-   this repository: you read them in the Console.
+8. **Sizes** (answered 2027-01-02): `haven-backup` 6.64 GB,
+   `haven-data` 55.64 GB, about 62 GB together: well under €1/month at
+   about €11.70/TB/month, plus the 30 days of old versions.
 
 **Not in 6.1:** kDrive file backup (Phase 8, blocked); Hetzner Object
 Storage for backups (same account, so no help against T3).
@@ -1706,11 +1710,13 @@ workflows) are updated in the same step.
               or `/usr/bin/python3` to fix it).
         - [ ] Optional: check the HCP workspace `haven_deploy_prd`'s
               Terraform version (latest or 1.17.3).
-23. [ ] **Storage Box snapshots** (Phase 6.1, branch
+23. [x] **Storage Box snapshots** (Phase 6.1, branch
         `append-only-backups`): the protection that holds whatever the
         Borg keys can do.
         - [x] In the Hetzner Console: an automatic snapshot plan on
               `haven-backup`, daily 06:00 UTC, keep 14. On 2026-12-31.
+              (A box keeps at most 10 automatic snapshots: keep 10, step
+              31.)
         - [x] Find out: can a snapshot be deleted with sub-account SSH or
               SFTP access? Does the Storage Box honour `command=` in a
               sub-account's `authorized_keys` (docs: "Storage Box: SSH
@@ -1729,8 +1735,9 @@ workflows) are updated in the same step.
               with Borg's cache reset); `docs/services/hetzner.md` step 7
               and no more "no API"; the Tier 2 kDrive sync marked not
               implemented (it said ✅, but no rclone job exists).
-        Check: the first automatic snapshot is listed in the Console the
-        next morning.
+        - [x] Check: the first automatic snapshot is listed in the
+              Console the next morning. 2027-01-02: 2 automatic snapshots
+              on `haven-backup`.
 24. [x] **Forge kubeconfig `600`** (Phase 6.2, branch `kubeconfig-mode`):
         k3s ran with `--write-kubeconfig-mode=644`, so every local process
         could read `/etc/rancher/k3s/k3s.yaml` (cluster-admin). Only root
@@ -1937,13 +1944,21 @@ workflows) are updated in the same step.
               ghcr.io `429` on the Immich chart, on the runner; the rerun
               passed).
 
-31. [ ] **Snapshots on `haven-data`** (Phase 6.1, T2, decision 1): in the
-        Hetzner Console, the same automatic plan as `haven-backup` (daily
-        06:00 UTC, keep 14). Docs: `backup.md` "Storage Box snapshots"
-        covers both boxes, with restoring one file or folder from
-        `/home/.zfs/snapshot` (no Borg); `hetzner.md` step 7.
-        Check: the first snapshot in the Console; one photo read back
-        from a snapshot.
+31. [ ] **Snapshots on `haven-data`** (Phase 6.1, T2, decision 1, branch
+        `backups`):
+        - [ ] In the Hetzner Console (you): on `haven-data`, an automatic
+              plan, daily 06:00 UTC, keep 10; the snapshot directory (ZFS)
+              left hidden. On `haven-backup`, keep 14 changed to 10 if the
+              Console took 14.
+        - [x] Docs: `backup.md` "Storage Box snapshots" covers both boxes
+              (keep 10, the 10-snapshot limit, the hidden directory,
+              restoring photos or documents through the main account);
+              the "Tier 2 kDrive sync" claims for `haven-data` corrected;
+              `hetzner.md` step 7 for both boxes.
+        Check: the first `haven-data` snapshot in the Console; `35`
+        `check` (both shares mounted); no `.zfs` in
+        `/mnt/haven-data-media` or `/mnt/haven-data-docs`; one photo read
+        back from a snapshot with the main account.
 32. [ ] **Monthly `borg check --verify-data`** (Phase 6.1, T4, decision 6):
         a cron on Hearth and Forge (first Sunday), a Healthchecks.io check
         each (`HEALTHCHECK_PING_BORG_CHECK_HEARTH` / `_FORGE` in
