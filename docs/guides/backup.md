@@ -132,6 +132,43 @@ repository's own `config` file, which the same key can change over SFTP.
   account itself, or damage older than the last snapshot. That needs a second
   copy outside Hetzner (Tier 2, not implemented yet; Plan B steps 34–37).
 
+### Repository check (monthly)
+
+A repository can be damaged without any backup failing: a bad segment on the
+Storage Box is only found when something reads it, which is normally a
+restore. Once a month each server reads its whole repository back.
+
+- **What:** `/opt/haven/scripts/borg-check.sh` (from
+  `templates/borg-check.sh.j2`, installed by `22` / `32` config with
+  `configure_borg`) runs `borg check --verify-data`: the repository's
+  segments, every archive's metadata, and every data chunk fetched, decrypted
+  and its hash checked. With the server's own passphrase file and repository,
+  as the nightly backup. It waits up to 10 minutes for the repository lock
+  (`--lock-wait 600`) if a backup still holds it.
+- **When:** root's cron, on the first Sunday of the month: Hearth at 04:00,
+  Forge at 04:30 Europe/Brussels (after the nightly backups, before the
+  06:00 UTC box snapshot). The cron line runs on days 1–7
+  (`borg-check.sh --if-sunday`) and the script does nothing unless it is
+  Sunday: cron would run a line with both a day of the month and a day of
+  the week on either. Log: `/var/log/haven-borg-check.log` (Hearth),
+  `/var/log/haven-borg-check-forge.log` (Forge).
+- **Now:** `25` / `35` `check-repo` shows root's cron entry and the last
+  check, runs the script and fails when the check fails. It refuses while a
+  backup or a check runs. `backup-log` and `backup` show the last check's
+  result as a summary line.
+- **Monitoring:** its own Healthchecks.io check per server
+  (`HEALTHCHECK_PING_BORG_CHECK_HEARTH`, `HEALTHCHECK_PING_BORG_CHECK_FORGE`):
+  `/start`, then success or `/fail`. Simple schedule, period 30 days, grace
+  7 days (a first Sunday is 28 or 35 days after the last one).
+- **A failed check:** never repaired automatically. Read the server's log,
+  then:
+  1. Run `check-repo` again: a network error while reading also fails it.
+  2. If Borg names damaged segments or archives: the nightly backups keep
+     writing new archives, but the history may be damaged. Copy the
+     repository out of the last box snapshot before the damage (see above)
+     and check that copy; `borg check --repair` only on a copy first, and
+     only after reading Borg's docs on it (it can drop damaged archives).
+
 ---
 
 ## Tier 2 — Offsite Sync to kDrive
@@ -320,6 +357,8 @@ Each job below pings a **distinct** Healthchecks.io check (`HEALTHCHECK_PING_KSU
 | kSuite backup (Hearth) | On-VPS cron | `30 1 * * *` | 25 min                 | Must finish before Hearth's Borg run at 02:00 so Borg archives a complete mirror, not one mid-sync — a grace period longer than the 30-minute gap to the next job would defeat that ordering guarantee                              |
 | Borg backup (Hearth)   | On-VPS cron | `0 2 * * *`  | 60 min                 | Small dataset (Authentik/Vaultwarden/config/kSuite mirror) — generous headroom for `borg compact` as the repo grows, while still catching a genuinely stuck run same-morning                                                            |
 | Borg backup (Forge)    | On-VPS cron | `30 2 * * *` | 90 min                 | Does the most work of the three: SQLite datastore backup, three `pg_dumpall`s (Immich, Nextcloud, Firefly III), dynamic PVC discovery + tar, then `borg create`/`prune`/`compact` — budget more time, especially as Postgres data grows |
+| Borg check (Hearth)    | On-VPS cron | `0 4 1-7 * *`, Sundays only | Simple schedule: period 30 days, grace 7 days | Monthly `borg check --verify-data` ([Repository check](#repository-check-monthly)); the cron line also runs on the other six days 1–7 and exits without pinging, so a Cron-mode check would alert on them |
+| Borg check (Forge)     | On-VPS cron | `30 4 1-7 * *`, Sundays only | Simple schedule: period 30 days, grace 7 days | As Hearth's                                                                                                                                                                                                                   |
 
 | Manual/periodic check | Tool          | Frequency | Alert             | Escalation                    |
 | --------------------- | ------------- | --------- | ----------------- | ----------------------------- |
@@ -383,6 +422,7 @@ Backup-related secrets stored in **Infisical Cloud:**
 | `BORG_PASSPHRASE_FORGE`   | Forge backup                        | Annually                                               |
 | `KSUITE_BACKUP_<MAILBOX>` | kSuite backup (mbsync + vdirsyncer) | Whenever the app password is regenerated in Infomaniak |
 | `HEALTHCHECK_PING_KSUITE` | kSuite backup monitoring            | N/A (URL, not a secret rotation concern)               |
+| `HEALTHCHECK_PING_BORG_CHECK_HEARTH`, `HEALTHCHECK_PING_BORG_CHECK_FORGE` | Monthly repository check monitoring | N/A (URL, not a secret rotation concern) |
 | `KDRIVE_RCLONE_CONFIG`    | rclone sync                         | Quarterly or on Infomaniak password change             |
 
 **Backup encryption key (Borg repokey):**

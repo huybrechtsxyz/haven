@@ -1959,12 +1959,33 @@ workflows) are updated in the same step.
         `check` (both shares mounted); no `.zfs` in
         `/mnt/haven-data-media` or `/mnt/haven-data-docs`; one photo read
         back from a snapshot with the main account.
-32. [ ] **Monthly `borg check --verify-data`** (Phase 6.1, T4, decision 6):
-        a cron on Hearth and Forge (first Sunday), a Healthchecks.io check
-        each (`HEALTHCHECK_PING_BORG_CHECK_HEARTH` / `_FORGE` in
-        Infisical), and a `check-repo` action in `25` and `35`.
-        Check: `25` and `35` `check-repo` (both repositories OK); the cron
-        line on both servers; the two checks in Healthchecks.io.
+32. [ ] **Monthly `borg check --verify-data`** (Phase 6.1, T4, decision 6,
+        branch `backups`):
+        - [x] Healthchecks.io (you): two checks, simple schedule, period 30
+              days, grace 7 days; their ping URLs in Infisical as
+              `HEALTHCHECK_PING_BORG_CHECK_HEARTH` / `_FORGE` (2027-01-02).
+        - [x] `templates/borg-check.sh.j2` on both servers: `borg check
+              --verify-data --show-rc --lock-wait 600`, never `--repair`;
+              `/start`, success or `/fail` to its own check; log
+              `/var/log/haven-borg-check.log` / `-forge.log`. Root's cron:
+              days 1–7 at 04:00 (Hearth) / 04:30 (Forge) Europe/Brussels,
+              `--if-sunday` (cron ORs day-of-month with day-of-week).
+              `22` / `32` pass `healthcheck_ping_url_borg_check` (masked);
+              `prd.yaml` declares the two secrets.
+        - [x] `check-repo` in `25` and `35`
+              (`scripts/<server>/maintenance/check-repo.sh`, `check_report`
+              and `check_run` in `scripts/lib/common.sh`): root's cron entry,
+              the last check, the check now; refuses while a backup or a
+              check runs. `backup-log` and `backup` add the last check's
+              result.
+        - [x] Tests: `check-repo` on both servers (runs, fails, refuses,
+              not installed), the last check in `backup-log`;
+              `test_borg_check_monthly_on_both_servers`.
+        - [x] Docs: `backup.md` "Repository check (monthly)", Monitoring
+              and Secrets tables; `workflows.md` `25` / `35`; `setup.md`.
+        Check: `22` and `32` config (the script and the cron line
+        installed); `25` and `35` `check-repo` (both repositories OK); both
+        checks in Healthchecks.io green.
 33. [ ] **Quarterly restore test** (Phase 6.1, T5, decision 7): a
         `restore-test` action in `24` and `34` (throwaway containers, the
         live ones untouched, everything removed afterwards), scheduled

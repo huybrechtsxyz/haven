@@ -28,6 +28,8 @@ FORGE_DATABASES=(immich nextcloud firefly)
 
 # The nightly backup's log (cron and 35 backup append to it; common.sh).
 BACKUP_LOG="$LOG_DIR/haven-backup-forge.log"
+# The monthly repository check's log (cron and 35 check-repo; common.sh).
+CHECK_LOG="$LOG_DIR/haven-borg-check-forge.log"
 
 # forge_database TARGET: sets PG_NS, PG_DEPLOY, PG_USER for a database
 # target (the same table as backup.sh's PG_TARGETS).

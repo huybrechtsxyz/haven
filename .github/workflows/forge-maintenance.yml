@@ -32,6 +32,13 @@
 #                   right before a one-way migration. Note: prune keeps the
 #                   last archive per day, so the 02:30 archive of the same
 #                   day is pruned.
+#   check-repo      The monthly repository check now
+#                   (scripts/forge/maintenance/check-repo.sh): root's cron
+#                   entry and the last check, then the installed
+#                   /opt/haven/scripts/borg-check.sh (borg check
+#                   --verify-data: every chunk read back from the Storage
+#                   Box and checked; never repairs). Cron runs it on the
+#                   first Sunday of the month (Plan B step 32).
 #
 # Why: unattended-upgrades installs security updates daily but never
 # reboots, so kernel/libc/systemd fixes wait for a manual reboot.
@@ -64,7 +71,7 @@ on:
         type: string
         required: true
       action:
-        description: "check = report only; upgrade = install updates; upgrade-reboot = install and reboot if needed; k3s-upgrade = move k3s to the pinned release; backup-log = show what runs the backup and its last runs; backup = run the Borg backup now"
+        description: "check = report only; upgrade = install updates; upgrade-reboot = install and reboot if needed; k3s-upgrade = move k3s to the pinned release; backup-log = show what runs the backup and its last runs; backup = run the Borg backup now; check-repo = borg check --verify-data of the repository now"
         type: choice
         default: check
         options:
@@ -74,6 +81,7 @@ on:
           - k3s-upgrade
           - backup-log
           - backup
+          - check-repo
   schedule:
     # Monday 05:00 UTC (06:00 Brussels in winter): check only, report only.
     - cron: "0 5 * * 1"
@@ -113,7 +121,7 @@ jobs:
 
       # Ansible only for the playbook actions; strata only for k3s-upgrade.
       - name: Setup tools (VERSIONS.env)
-        if: ${{ env.ACTION != 'backup' && env.ACTION != 'backup-log' }}
+        if: ${{ env.ACTION != 'backup' && env.ACTION != 'backup-log' && env.ACTION != 'check-repo' }}
         uses: ./.github/actions/setup-tools
         with:
           strata: ${{ env.ACTION == 'k3s-upgrade' }}
@@ -137,7 +145,7 @@ jobs:
           ssh_private_key: ${{ secrets.HETZNER_PRIVATE_KEY }}
 
       - name: Run forge-maintenance playbook (${{ env.ACTION }})
-        if: ${{ env.ACTION != 'backup' && env.ACTION != 'backup-log' }}
+        if: ${{ env.ACTION != 'backup' && env.ACTION != 'backup-log' && env.ACTION != 'check-repo' }}
         working-directory: deploy/ansible-forge
         env:
           SERVER_IP: ${{ steps.ssh.outputs.server_ip }}
@@ -163,7 +171,7 @@ jobs:
           exit "$rc"
 
       - name: Run ${{ env.ACTION }}
-        if: ${{ env.ACTION == 'backup' || env.ACTION == 'backup-log' }}
+        if: ${{ env.ACTION == 'backup' || env.ACTION == 'backup-log' || env.ACTION == 'check-repo' }}
         uses: ./.github/actions/run-remote
         with:
           host: ${{ steps.ssh.outputs.server_ip }}

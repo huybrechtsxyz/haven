@@ -130,6 +130,14 @@ spec:
       store: infisical
       value: HEALTHCHECK_PING_FORGE
       description: Healthchecks.io ping URL for Forge backup monitoring
+    - key: HEALTHCHECK_PING_BORG_CHECK_HEARTH
+      store: infisical
+      value: HEALTHCHECK_PING_BORG_CHECK_HEARTH
+      description: Healthchecks.io ping URL for Hearth's monthly Borg repository check
+    - key: HEALTHCHECK_PING_BORG_CHECK_FORGE
+      store: infisical
+      value: HEALTHCHECK_PING_BORG_CHECK_FORGE
+      description: Healthchecks.io ping URL for Forge's monthly Borg repository check
     
     # kSuite backup (mbsync + vdirsyncer) disabled for now — commented out
     # rather than deployed with placeholder/nonexistent Infisical secrets.
