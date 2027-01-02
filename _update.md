@@ -804,9 +804,11 @@ ransomware on Hearth or Forge can wipe its own backup history.
 - [ ] A second copy outside Hetzner: today one Hetzner account or token
       reaches both the servers and their backups.
       Steps 34–37.
-- [ ] Monthly `borg check --verify-data`; a test restore of Authentik to a
+- [x] Monthly `borg check --verify-data`; a test restore of Authentik to a
       scratch server once a quarter.
-      Steps 32–33.
+      Steps 32–33: the monthly check on both servers, and a quarterly
+      `restore-test` of every database into throwaway copies (the full
+      scratch-server drill stays yearly, `backup.md`).
 - [ ] Added 2027-01-01: snapshots on `haven-data` too. Step 31.
 
 #### 6.1 design (2027-01-01, branch `backups`)
@@ -1991,7 +1993,7 @@ workflows) are updated in the same step.
               13 s, rc 0) and `35` `check-repo` (`30 4 1-7 * *`, passed in
               81 s, rc 0); both checks in Healthchecks.io green. No ping URL
               or Storage Box name in the logs.
-33. [ ] **Quarterly restore test** (Phase 6.1, T5, decision 7, branch
+33. [x] **Quarterly restore test** (Phase 6.1, T5, decision 7, branch
         `backups`):
         - [x] `restore-test` in `24` and `34`
               (`scripts/<server>/restore/restore-test.sh`; `rt_*` in
@@ -2034,11 +2036,12 @@ workflows) are updated in the same step.
               tables and 0 transactions and failed; live Firefly is empty
               too (no import yet, step 20). Key rows may be 0 only when live
               is 0 ("empty, as live"); a FAILED line shows the live count.
-        - [ ] Check: `34` `restore-test` again (every check ok; the first
-              run's other checks: Immich 1808 assets, Nextcloud 5309
-              file-cache rows, state.db ok, 13 PVC tars, all ok).
-        Check: `24` and `34` `restore-test` from the branch (every check
-        ok, nothing left behind, no app restarted).
+        - [x] Check: `34` `restore-test` again (908aa9f, archive
+              `forge-2027-01-02T01:30`): Immich 89 tables, 1808 assets;
+              Nextcloud 147 tables, 5309 file-cache rows; Firefly 81
+              tables, 0 transactions (live 0: empty, as live); state.db
+              integrity ok, 2207 rows; 13 PVC tars ok; all as live.
+              Passed, nothing live changed.
 34. [ ] **Off-site provider and bucket** (Phase 6.1, T3, decisions 2, 3, 8):
         by you: read both boxes' used space; in the existing Infomaniak
         account (MFA already on), a Public Cloud project with Object
