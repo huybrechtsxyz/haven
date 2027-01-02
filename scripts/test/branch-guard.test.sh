@@ -58,11 +58,15 @@ test_workflows_schedule_only_the_maintenance_check() {
     case "$(basename "$file")" in
       hearth-maintenance.yml | forge-maintenance.yml)
         grep -qF 'scheduled_action: check' "$file" || fail "$file runs on a schedule without scheduled_action: check" ;;
+      hearth-restore.yml | forge-restore.yml)
+        grep -qF 'scheduled_action: restore-test' "$file" || fail "$file runs on a schedule without scheduled_action: restore-test"
+        grep -qF "ACTION: \${{ github.event_name == 'schedule' && 'restore-test' || inputs.action }}" "$file" ||
+          fail "$file: a scheduled run must be restore-test" ;;
       versions-check.yml)
         if grep -nE 'secrets\.|hetzner-ssh|run-remote|environment:' "$file" > "$T/found"; then
           fail "$file runs on a schedule from main and must touch no server: $(cat "$T/found")"
         fi ;;
-      *) fail "$file runs on a schedule: only 25 and 35 (check) and 05 may" ;;
+      *) fail "$file runs on a schedule: only 25 and 35 (check), 24 and 34 (restore-test) and 05 may" ;;
     esac
   done < <(grep -lE '^\s+schedule:' "$(dirname "$SCRIPTS")"/.github/workflows/*.yml)
 }

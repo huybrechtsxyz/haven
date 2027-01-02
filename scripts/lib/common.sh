@@ -161,6 +161,51 @@ restore_dir() {
   on_exit 'rm -rf "${EXTRACT:?}"; [[ -f "$WORK/moved" ]] || rm -rf "${WORK:?}"'
 }
 
+# ---------------------------------------------------------------------------
+# Restore test (x4 restore-test, Plan B step 33): the newest archive restored
+# into throwaway copies and checked; nothing live changes. Each check reports
+# ok or FAILED; rt_result fails the run when one failed.
+# ---------------------------------------------------------------------------
+
+RT_FAILED=0
+rt_ok() { summary "ok: $*"; }
+rt_fail() {
+  warn "restore test: $*"
+  summary "FAILED: $*"
+  RT_FAILED=$((RT_FAILED + 1))
+}
+# rt_count VALUE: is VALUE a number above 0?
+rt_count() { [[ "$1" =~ ^[0-9]+$ && "$1" -gt 0 ]]; }
+rt_result() {
+  [[ $RT_FAILED -eq 0 ]] || die "$RT_FAILED restore test check(s) failed: see the FAILED lines"
+  summary "restore test of $ARCHIVE passed; nothing live was changed"
+}
+
+# rt_tars DIR: every tar under DIR (relative to $H) in the archive, streamed
+# from Borg through tar t: each must read to the end and list something.
+rt_tars() {
+  local dir="${H#/}/$1" path n tz found=0
+  while IFS= read -r path; do
+    found=1
+    tz=""
+    [[ "$path" == *.gz ]] && tz=z
+    set +e
+    borg_stream "/$path" | tar "t${tz}f" - > "$WORK/tar-list" 2>/dev/null
+    local pipe_rc=("${PIPESTATUS[@]}")
+    set -e
+    n="$(wc -l < "$WORK/tar-list" | tr -d ' ')"
+    rm -f "$WORK/tar-list"
+    if [[ "${pipe_rc[0]}" -ne 0 || "${pipe_rc[1]}" -ne 0 ]]; then
+      rt_fail "$(basename "$path"): the tar does not read (borg exit ${pipe_rc[0]}, tar exit ${pipe_rc[1]})"
+    elif [[ "$n" -eq 0 ]]; then
+      rt_fail "$(basename "$path"): the tar is empty"
+    else
+      rt_ok "$(basename "$path"): $n entries"
+    fi
+  done < <(grep -E "^$dir/[^/]+\.tar(\.gz)?\$" "$WORK/contents" || true)
+  [[ $found -eq 1 ]] || rt_fail "no tar under $1 in $ARCHIVE"
+}
+
 # restore_latest: prints the newest restore folder that moved something
 # aside and was not rolled back yet, or nothing.
 restore_latest() {
@@ -393,12 +438,14 @@ backup_archives() {
                     print "[summary] last " total " archives by user: " s } }' <<< "$info"
 }
 
-# backup_report: backup_starters, backup_last_runs and backup_archives.
+# backup_report: backup_starters, backup_last_runs, backup_archives and the
+# last repository check.
 backup_report() {
   section "server time: $(date) / $(date --utc)"
   backup_starters
   backup_last_runs
   backup_archives
+  check_last_result
 }
 
 # backup_run: runs the installed backup.sh now, as cron does (its whole
@@ -418,6 +465,82 @@ backup_run() {
   "$BACKUP_SCRIPT" 2>&1 | tee -a "$BACKUP_LOG" | _backup_filter || rc=${PIPESTATUS[0]}
   backup_last_result
   [[ $rc -eq 0 ]] || die "$BACKUP_SCRIPT failed (exit $rc)"
+}
+
+# ---------------------------------------------------------------------------
+# The monthly repository check (x5 check-repo, Plan B step 32): the
+# borg-check.sh that x2 config installs (borg check --verify-data, with the
+# server's own passphrase file and repository, as cron runs it) and its log;
+# the server's lib sets CHECK_LOG.
+# ---------------------------------------------------------------------------
+
+CHECK_SCRIPT="$H/scripts/borg-check.sh"
+
+# Both servers' borg-check.sh log "haven-borg-check — starting borg check
+# of the <server> repository" and "haven-borg-check — borg check passed".
+_CHECK_START='— starting borg check'
+_CHECK_DONE='— borg check passed'
+
+# _check_filter: borg-check.sh output without the lines that name the
+# Storage Box (the run logs are public). The log on the server keeps them.
+_check_filter() { grep -av -e 'your-storagebox' -e '^Repository: ' || true; }
+
+# check_last_result: a summary line for the last check in $CHECK_LOG.
+check_last_result() {
+  local n line started
+  n="$(grep -anF -- "$_CHECK_START" "$CHECK_LOG" 2>/dev/null | tail -n 1 | cut -d: -f1 || true)"
+  if [[ -z "$n" ]]; then
+    summary "no repository check in $CHECK_LOG"
+    return 0
+  fi
+  line="$(sed -n "${n}p" "$CHECK_LOG")"
+  started="$(sed -n 's/^\[\([^]]*\)\].*/\1/p' <<< "$line")"
+  if tail -n +"$n" "$CHECK_LOG" | grep -aqF -- "$_CHECK_DONE"; then
+    summary "last repository check: started ${started:-?}, passed"
+  else
+    summary "last repository check: started ${started:-?}, did not pass: see the log"
+  fi
+}
+
+# check_report: root's cron entry for borg-check.sh and the last check in
+# $CHECK_LOG.
+check_report() {
+  local line n found=0
+  section "server time: $(date) / $(date --utc)"
+  section "root's crontab: borg-check"
+  while IFS= read -r line; do
+    echo "$line"
+    [[ "$line" =~ ^[[:space:]]*# ]] && continue
+    summary "repository check started by crontab root: $line"
+    found=1
+  done < <(crontab -u root -l 2>/dev/null | grep -a 'borg-check' || true)
+  if [[ $found -eq 0 ]]; then
+    warn "nothing starts borg-check.sh: x2 config installs it with configure_borg"
+    summary "nothing starts borg-check.sh"
+  fi
+  section "$CHECK_LOG: the last check"
+  n="$(grep -anF -- "$_CHECK_START" "$CHECK_LOG" 2>/dev/null | tail -n 1 | cut -d: -f1 || true)"
+  if [[ -n "$n" ]]; then
+    tail -n +"$n" "$CHECK_LOG" | _check_filter
+  else
+    echo "(no check yet)"
+  fi
+  check_last_result
+}
+
+# check_run: runs the installed borg-check.sh now (its whole output appended
+# to $CHECK_LOG; shown here through _check_filter), and fails when it fails.
+# Refuses while a backup or a check runs.
+check_run() {
+  local rc=0
+  [[ -x "$CHECK_SCRIPT" ]] || die "$CHECK_SCRIPT is not installed: x2 config installs it with configure_borg"
+  if pgrep -f "$BACKUP_SCRIPT|$CHECK_SCRIPT" >/dev/null 2>&1; then
+    die "a backup or a repository check is running already: try again later"
+  fi
+  section "running $CHECK_SCRIPT (its output also goes to $CHECK_LOG)"
+  "$CHECK_SCRIPT" 2>&1 | tee -a "$CHECK_LOG" | _check_filter || rc=${PIPESTATUS[0]}
+  check_last_result
+  [[ $rc -eq 0 ]] || die "$CHECK_SCRIPT failed (exit $rc)"
 }
 
 # ---------------------------------------------------------------------------

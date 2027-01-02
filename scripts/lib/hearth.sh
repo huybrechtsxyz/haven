@@ -23,6 +23,8 @@ HEARTH_DUMP_DIR="var/backup/hearth"
 
 # The nightly backup's log (cron and 25 backup append to it; common.sh).
 BACKUP_LOG="$LOG_DIR/haven-backup.log"
+# The monthly repository check's log (cron and 25 check-repo; common.sh).
+CHECK_LOG="$LOG_DIR/haven-borg-check.log"
 
 HEARTH_DATABASES=(authentik vaultwarden)
 HEARTH_VOLUMES=(etc authentik-media vaultwarden-data ksuite)
@@ -254,4 +256,108 @@ hearth_start() {
 hearth_failed_hint() {
   [[ "${HAVEN_RC:-0}" -eq 0 ]] && return 0
   echo "::error::the restore stopped halfway: services may be stopped and the moved-aside data is in ${WORK:-the restore folder}. Run restore-rollback to put it back."
+}
+
+# ---------------------------------------------------------------------------
+# Restore test (24 restore-test, Plan B step 33): after restore_dir and
+# archive_contents. Throwaway copies only: the live containers and files are
+# read, never stopped or changed.
+# ---------------------------------------------------------------------------
+
+RT_AUTHENTIK_CONTAINER="haven-restore-test-authentik"
+
+# hearth_test_files: the configuration and key files every Hearth archive
+# needs for a rebuild.
+hearth_test_files() {
+  local path
+  for path in "$H/etc/docker-compose.yml" "$H/etc/.env" "$H/var/data/authentik/media"; do
+    if in_archive "$path"; then rt_ok "in the archive: ${path#"$H"/}"
+    else rt_fail "not in $ARCHIVE: ${path#"$H"/}"; fi
+  done
+  if grep -qE "^${H#/}/var/data/vaultwarden/rsa_key" "$WORK/contents"; then
+    rt_ok "in the archive: Vaultwarden's rsa_key"
+  else
+    rt_fail "not in $ARCHIVE: Vaultwarden's rsa_key (logins fail without it)"
+  fi
+  if in_archive "$H/var/backup/ksuite"; then rt_ok "in the archive: the kSuite mirror"
+  else summary "not in the archive: the kSuite mirror (kSuite backup off)"; fi
+}
+
+# hearth_test_vaultwarden: the archive's Vaultwarden database, extracted to
+# the restore folder (0700, removed on exit): integrity_check, users and
+# items against the live database (read-only).
+hearth_test_vaultwarden() {
+  local source file live integrity users items live_users live_items
+  source="$(hearth_database_source vaultwarden)"
+  live="$(hearth_target_path vaultwarden)"
+  case "$source" in
+    dump) file="$H/$(hearth_target_dump vaultwarden)" ;;
+    raw) file="$live" ;;
+    *) rt_fail "vaultwarden: no database in $ARCHIVE"; return 0 ;;
+  esac
+  extract "$file"
+  integrity="$(sqlite3 "$EXTRACT$file" 'PRAGMA integrity_check' 2>&1 | head -n 5 || true)"
+  users="$(sqlite3 "$EXTRACT$file" 'select count(*) from users' 2>/dev/null || echo '?')"
+  items="$(sqlite3 "$EXTRACT$file" 'select count(*) from ciphers' 2>/dev/null || echo '?')"
+  live_users="$(sqlite3 -readonly "$live" 'select count(*) from users' 2>/dev/null || echo '?')"
+  live_items="$(sqlite3 -readonly "$live" 'select count(*) from ciphers' 2>/dev/null || echo '?')"
+  rm -f "$EXTRACT$file"
+  if [[ "$integrity" != "ok" ]]; then
+    rt_fail "vaultwarden: integrity_check says: $integrity"
+  elif ! rt_count "$users" || ! rt_count "$items"; then
+    rt_fail "vaultwarden: $users users, $items items in the restored copy"
+  else
+    rt_ok "vaultwarden ($source): integrity ok, $users users (live $live_users), $items items (live $live_items)"
+  fi
+}
+
+# hearth_test_authentik: the archive's Authentik dump loaded into a
+# throwaway Postgres (the live authentik-db's image, no network, no volume,
+# removed on exit): the two expected ERROR lines, and the users against the
+# live database.
+hearth_test_authentik() {
+  local dump image since errors users live_users _
+  case "$(hearth_database_source authentik)" in
+    dump) ;;
+    raw) summary "authentik: $ARCHIVE holds the raw data folder (before 2026-12-27): not tested"; return 0 ;;
+    *) rt_fail "authentik: no database in $ARCHIVE"; return 0 ;;
+  esac
+  dump="$H/$(hearth_target_dump authentik)"
+  image="$(docker inspect --format '{{.Config.Image}}' "$AUTHENTIK_DB_CONTAINER")"
+  docker rm -f "$RT_AUTHENTIK_CONTAINER" >/dev/null 2>&1 || true
+  on_exit "docker rm -f $RT_AUTHENTIK_CONTAINER >/dev/null 2>&1"
+  since="$(date --utc +%Y-%m-%dT%H:%M:%SZ)"
+  log "authentik: a throwaway Postgres ($image)"
+  docker run -d --rm --name "$RT_AUTHENTIK_CONTAINER" --network none \
+    -e POSTGRES_USER=authentik -e POSTGRES_DB=authentik -e POSTGRES_HOST_AUTH_METHOD=trust \
+    "$image" >/dev/null
+  for _ in $(seq 1 60); do
+    if docker logs --since "$since" "$RT_AUTHENTIK_CONTAINER" 2>&1 | grep -q 'PostgreSQL init process complete' &&
+       docker exec "$RT_AUTHENTIK_CONTAINER" pg_isready -U authentik -d authentik >/dev/null 2>&1; then
+      break
+    fi
+    sleep "${HAVEN_WAIT_SECONDS:-3}"
+  done
+  log "authentik: loading the dump, streamed from Borg"
+  set +e
+  borg_stream "$dump" |
+    docker exec -i "$RT_AUTHENTIK_CONTAINER" psql -U authentik -d postgres -q > "$WORK/authentik-test.log" 2>&1
+  local rc=("${PIPESTATUS[@]}")
+  set -e
+  errors="$(grep -c 'ERROR' "$WORK/authentik-test.log" || true)"
+  users="$(docker exec "$RT_AUTHENTIK_CONTAINER" psql -U authentik -d authentik -tAc \
+    'select count(*) from authentik_core_user' </dev/null 2>/dev/null || echo '?')"
+  live_users="$(docker exec "$AUTHENTIK_DB_CONTAINER" psql -U authentik -d authentik -tAc \
+    'select count(*) from authentik_core_user' </dev/null 2>/dev/null || echo '?')"
+  docker rm -f "$RT_AUTHENTIK_CONTAINER" >/dev/null 2>&1 || true
+  if [[ "${rc[0]}" -ne 0 ]]; then
+    rt_fail "authentik: could not read the dump from $ARCHIVE (borg exit ${rc[0]})"
+  elif [[ "$errors" != "2" ]]; then
+    grep 'ERROR' "$WORK/authentik-test.log" | head -n 20 || true
+    rt_fail "authentik: $errors ERROR lines while loading (2 expected)"
+  elif ! rt_count "$users"; then
+    rt_fail "authentik: $users users in the restored database"
+  else
+    rt_ok "authentik: dump loaded, 2 ERROR lines (expected), $users users (live $live_users)"
+  fi
 }

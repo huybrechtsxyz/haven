@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# =============================================================================
+# Haven Forge — monthly Borg repository check (Plan B step 32)
+# Managed by Ansible (forge-config.yml) — do not edit manually.
+#
+#   borg-check.sh              check now ("35 - Forge - Maintenance" check-repo)
+#   borg-check.sh --if-sunday  what cron runs on days 1-7 of the month: checks
+#                              only on the Sunday among them (cron ORs a
+#                              day-of-month with a day-of-week, so the Sunday
+#                              test is here)
+#
+# borg check --verify-data: the repository's segments, every archive's
+# metadata, and every data chunk read back from the Storage Box, decrypted and
+# its hash checked. Reads the whole repository. Never repairs: after a failed
+# check a person reads the log first (borg check --repair is a decision, not a
+# cron job). Waits up to 10 minutes for a backup that still holds the
+# repository lock.
+# =============================================================================
+set -euo pipefail
+
+if [[ "${1:-}" == "--if-sunday" && "$(date +%u)" != 7 ]]; then
+  exit 0
+fi
+
+# cron runs with a minimal PATH (see backup.sh).
+export PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+
+HEALTHCHECK_URL="{{ healthcheck_ping_url_borg_check | default('') }}"
+ping_hc() {
+  [[ -z "$HEALTHCHECK_URL" ]] || curl -fsS -m 10 --retry 3 "$HEALTHCHECK_URL$1" >/dev/null 2>&1 || true
+}
+log() { echo "[$(date --utc +%Y-%m-%dT%H:%M:%SZ)] haven-borg-check — $*"; }
+
+ping_hc /start
+on_exit() {
+  local rc=$?
+  if [[ $rc -ne 0 ]]; then
+    log "borg check failed (exit $rc)"
+    ping_hc /fail
+  fi
+}
+trap on_exit EXIT
+
+PASSPHRASE_FILE="{{ haven_install_path }}/.borg_passphrase"
+if [[ ! -f "$PASSPHRASE_FILE" ]]; then
+  echo "ERROR: passphrase file $PASSPHRASE_FILE not found" >&2
+  exit 1
+fi
+
+export BORG_PASSPHRASE
+BORG_PASSPHRASE="$(cat "$PASSPHRASE_FILE")"
+export BORG_RSH="ssh -i {{ haven_install_path }}/.ssh/borg_ed25519 -p 23 -o StrictHostKeyChecking=yes"
+export BORG_REPO="{{ storagebox_backup_subaccount }}@{{ storagebox_backup_host }}:./forge"
+
+log "starting borg check of the forge repository"
+borg check --verify-data --show-rc --lock-wait 600 "$BORG_REPO"
+log "borg check passed"
+ping_hc ""

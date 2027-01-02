@@ -197,3 +197,98 @@ test_forge_restore_failure_before_a_change_scales_up() {
   assert_contains "$TEST_LOG" "kubectl scale deployment/gatus -n system --replicas=2"
   assert_content "$T/storage/gatus/data.db" "live gatus"
 }
+
+# restore-test (Plan B step 33): the latest archive into throwaway pods.
+_forge_rt() {
+  _forge
+  local a="${HAVEN_ROOT#/}" d=forge-2026-12-28T01:00
+  archive "$d" "$a/var/backup/forge/postgres/nextcloud-postgres.sql" "nextcloud dump"
+  archive "$d" "$a/var/backup/forge/datastore/state.db" "datastore"
+  cat > "$T/answers" <<'ANSWERS'
+* get deployment/immich-postgres -n immich -o json *	{"spec":{"template":{"spec":{"containers":[{"name":"postgres","image":"vectorchord:pg19","args":["-c","shared_preload_libraries=vchord.so"]}],"volumes":[{"name":"data","persistentVolumeClaim":{"claimName":"immich-postgres"}},{"name":"shm","emptyDir":{"medium":"Memory"}}]}}}}
+ANSWERS
+  export FAKE_KUBE_ANSWERS="$T/answers" \
+    FAKE_PSQL_OUT=$'ERROR:  role "x" already exists\nERROR:  database "x" already exists'
+  : > "$T/psql-in"
+}
+
+_forge_nothing_live_changed() {
+  assert_not_contains "$TEST_LOG" "kubectl scale"
+  assert_content "$T/storage/firefly-postgres/PG_VERSION" "live pg"
+  assert_content "$T/storage/gatus/data.db" "live gatus"
+  [[ -z "$(find "$HAVEN_ROOT/var/restore" -mindepth 1 2>/dev/null)" ]] || fail "restore folder left behind"
+}
+
+test_forge_restore_test_passes() {
+  _forge_rt
+  forge_run restore-test > "$T/out1"
+  assert_contains "$T/out1" "[summary] ok: immich: dump loaded, 2 ERROR lines (expected), 5 tables, 5 assets (live 5)"
+  assert_contains "$T/out1" "[summary] ok: nextcloud: dump loaded, 2 ERROR lines (expected), 5 tables, 5 file-cache rows (live 5)"
+  assert_contains "$T/out1" "[summary] ok: firefly: dump loaded, 2 ERROR lines (expected), 5 tables, 5 transactions (live 5)"
+  assert_contains "$T/out1" "[summary] ok: k3s datastore: integrity ok, 3 rows"
+  assert_contains "$T/out1" "[summary] ok: system_gatus.tar: "
+  assert_contains "$T/out1" "[summary] ok: media_jellyfin-config.tar.gz: "
+  assert_contains "$T/out1" "[summary] restore test of forge-2026-12-28T01:00 passed; nothing live was changed"
+  # Each dump streamed into its throwaway pod, one after the other.
+  assert_content "$T/psql-in" "immich dumpnextcloud dumpfirefly dump"
+  assert_contains "$TEST_LOG" "kubectl exec -i -n immich restore-test-immich -- psql -U immich -d postgres -q"
+  assert_contains "$TEST_LOG" "kubectl delete pod restore-test-firefly -n finance --ignore-not-found --wait=true"
+  _order "kubectl delete pod restore-test-immich -n immich --ignore-not-found --wait=true" "kubectl apply"
+  _forge_nothing_live_changed
+  assert_not_contains "$T/out1" "pass phrase"
+}
+
+test_forge_restore_test_pod_is_a_copy_without_the_live_volume() {
+  _forge_rt
+  need jq
+  # forge_rt_pod_spec, as the script builds it (kept in the restore folder
+  # only while the script runs): rebuild it here from the same stand-in.
+  load forge
+  forge_database immich
+  forge_rt_pod_spec restore-test-immich > "$T/pod.json"
+  assert_eq "$(jq -r '.metadata.labels["haven.restore-test"]' "$T/pod.json")" "restore-test-immich"
+  assert_eq "$(jq -r '.metadata.namespace' "$T/pod.json")" "immich"
+  assert_eq "$(jq -r '.spec.restartPolicy' "$T/pod.json")" "Never"
+  assert_eq "$(jq -r '.spec.containers[0].image' "$T/pod.json")" "vectorchord:pg19"
+  assert_eq "$(jq -c '.spec.containers[0].args' "$T/pod.json")" '["-c","shared_preload_libraries=vchord.so"]'
+  assert_eq "$(jq -c '.spec.volumes' "$T/pod.json")" '[{"name":"data","emptyDir":{}},{"name":"shm","emptyDir":{"medium":"Memory"}}]'
+  assert_eq "$(jq -r '[.. | .persistentVolumeClaim? // empty] | length' "$T/pod.json")" "0"
+}
+
+test_forge_restore_test_fails_and_still_cleans_up() {
+  _forge_rt
+  rm "$FAKE_BORG_ARCHIVES/forge-2026-12-28T01:00/${HAVEN_ROOT#/}/var/backup/forge/postgres/nextcloud-postgres.sql"
+  export FAKE_SQLITE_INTEGRITY="wrong # of entries in index"
+  printf 'not a tar' > "$FAKE_BORG_ARCHIVES/forge-2026-12-28T01:00/${HAVEN_ROOT#/}/var/backup/forge/pvc/system_gatus.tar"
+  assert_fails forge_run restore-test
+  assert_contains "$T/failed" "[summary] FAILED: nextcloud: no dump in forge-2026-12-28T01:00"
+  assert_contains "$T/failed" "[summary] FAILED: k3s datastore: integrity_check says: wrong # of entries in index"
+  assert_contains "$T/failed" "[summary] FAILED: system_gatus.tar: the tar does not read"
+  assert_contains "$T/failed" "3 restore test check(s) failed"
+  # The pods it made are deleted on exit too.
+  assert_contains "$TEST_LOG" "kubectl delete pod restore-test-immich -n immich --ignore-not-found --wait=false"
+  assert_contains "$TEST_LOG" "kubectl delete pod restore-test-firefly -n finance --ignore-not-found --wait=false"
+  _forge_nothing_live_changed
+}
+
+# An empty database (Firefly before its first import) restores empty: ok
+# when live is empty too, FAILED when live has rows.
+test_forge_restore_test_empty_database_as_live() {
+  _forge_rt
+  cat >> "$T/answers" <<'ANSWERS'
+* exec -n finance restore-test-firefly -- psql -U firefly -d firefly -tAc select count(*) from transaction_journals *	0
+* exec -n finance deploy/firefly-postgres -- psql -U firefly -d firefly -tAc select count(*) from transaction_journals *	0
+ANSWERS
+  forge_run restore-test > "$T/out1"
+  assert_contains "$T/out1" "[summary] ok: firefly: dump loaded, 2 ERROR lines (expected), 5 tables, 0 transactions (live 0: empty, as live)"
+  assert_contains "$T/out1" "passed; nothing live was changed"
+}
+
+test_forge_restore_test_empty_copy_of_a_full_database_fails() {
+  _forge_rt
+  cat >> "$T/answers" <<'ANSWERS'
+* exec -n finance restore-test-firefly -- psql -U firefly -d firefly -tAc select count(*) from transaction_journals *	0
+ANSWERS
+  assert_fails forge_run restore-test
+  assert_contains "$T/failed" "[summary] FAILED: firefly: 5 tables, 0 transactions in the restored database (live 5)"
+}

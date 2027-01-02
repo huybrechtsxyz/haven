@@ -78,3 +78,71 @@ test_forge_backup_runs_the_installed_script() {
   assert_contains "$T/out1" "[summary] last run: forge-2026-12-28T20:00 (started 2026-12-28T20:00:00Z), completed successfully, 1 WARNING lines: see the log"
   assert_missing "$T/log/haven-backup.log"
 }
+
+# The installed borg-check.sh (a stand-in that logs as the real one does) and
+# root's first-Sunday cron entry for it.
+_check_forge() {
+  _backup_forge
+  local h="$HAVEN_ROOT" suffix="-forge"
+  printf '#Ansible: haven-borg-check%s\n0 4 1-7 * * %s --if-sunday >> /var/log/haven-borg-check%s.log 2>&1\n' \
+    "$suffix" "$h/scripts/borg-check.sh" "$suffix" >> "$FAKE_CRONTABS/root"
+  cat > "$h/scripts/borg-check.sh" <<'SCRIPT'
+#!/usr/bin/env bash
+echo "[2027-01-03T03:00:00Z] haven-borg-check — starting borg check of the forge repository"
+if [[ -n "${FAKE_CHECK_FAIL:-}" ]]; then
+  echo "Remote: u1@box.your-storagebox.de: segment 12 is damaged"
+  echo "[2027-01-03T03:00:00Z] haven-borg-check — borg check failed (exit 1)"
+  exit 1
+fi
+echo "terminating with success status, rc 0"
+echo "[2027-01-03T03:00:00Z] haven-borg-check — borg check passed"
+SCRIPT
+  chmod +x "$h/scripts/borg-check.sh"
+}
+
+test_forge_check_repo_runs_the_installed_script() {
+  _check_forge
+  forge_maint_run check-repo > "$T/out1" 2>&1
+  assert_contains "$T/out1" "[summary] repository check started by crontab root: 0 4 1-7 * * $HAVEN_ROOT/scripts/borg-check.sh --if-sunday"
+  assert_not_contains "$T/out1" "[summary] repository check started by crontab root: #Ansible"
+  # Before the run: no check yet; after it: passed, appended to the log.
+  assert_contains "$T/out1" "[summary] no repository check in $HAVEN_LOG_DIR/haven-borg-check-forge.log"
+  assert_contains "$HAVEN_LOG_DIR/haven-borg-check-forge.log" "starting borg check of the forge repository"
+  assert_contains "$T/out1" "[summary] last repository check: started 2027-01-03T03:00:00Z, passed"
+  # Not the nightly backup.
+  assert_not_contains "$T/out1" "starting archive"
+}
+
+test_forge_check_repo_fails_when_the_check_fails() {
+  _check_forge
+  export FAKE_CHECK_FAIL=1
+  assert_fails forge_maint_run check-repo
+  assert_contains "$T/failed" "[summary] last repository check: started 2027-01-03T03:00:00Z, did not pass: see the log"
+  assert_contains "$T/failed" "borg check failed (exit 1)"
+  # The Storage Box's name stays in the server's log, not in the run's.
+  assert_contains "$HAVEN_LOG_DIR/haven-borg-check-forge.log" "your-storagebox.de"
+  assert_not_contains "$T/failed" "your-storagebox.de"
+}
+
+test_forge_check_repo_refuses_while_a_backup_runs() {
+  _check_forge
+  export FAKE_PGREP="1234 /bin/sh -c $HAVEN_ROOT/scripts/backup.sh"
+  assert_fails forge_maint_run check-repo
+  assert_contains "$T/failed" "a backup or a repository check is running already"
+  assert_missing "$HAVEN_LOG_DIR/haven-borg-check-forge.log"
+}
+
+test_forge_check_repo_refuses_without_the_script() {
+  _check_forge
+  rm "$HAVEN_ROOT/scripts/borg-check.sh"
+  assert_fails forge_maint_run check-repo
+  assert_contains "$T/failed" "borg-check.sh is not installed"
+}
+
+test_forge_backup_log_shows_the_last_check() {
+  _check_forge
+  printf '[2027-01-03T03:00:00Z] haven-borg-check — starting borg check of the forge repository\n[2027-01-03T03:04:00Z] haven-borg-check — borg check passed\n' \
+    > "$HAVEN_LOG_DIR/haven-borg-check-forge.log"
+  forge_maint_run backup-log > "$T/out1" 2>&1
+  assert_contains "$T/out1" "[summary] last repository check: started 2027-01-03T03:00:00Z, passed"
+}

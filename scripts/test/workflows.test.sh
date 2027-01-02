@@ -115,3 +115,27 @@ test_hearth_deploy_prints_no_access_logs() {
   assert_not_contains "$playbook" "docker logs haven-caddy-1"
   assert_not_contains "$playbook" "docker logs haven-authentik-server-1"
 }
+
+# The monthly repository check (Plan B step 32): borg check --verify-data,
+# never --repair, on the first Sunday (cron days 1-7, the script tests for
+# Sunday), its own Healthchecks.io check, and check-repo in 25 and 35.
+test_borg_check_monthly_on_both_servers() {
+  local root server suffix
+  root="$(dirname "$SCRIPTS")"
+  for server in hearth forge; do
+    suffix=""; [[ $server == forge ]] && suffix="-forge"
+    assert_contains "$root/deploy/ansible-$server/templates/borg-check.sh.j2" 'borg check --verify-data --show-rc --lock-wait 600 "$BORG_REPO"'
+    if grep -E '^[[:space:]]*borg ' "$root/deploy/ansible-$server/templates/borg-check.sh.j2" | grep -q -- '--repair'; then
+      fail "borg-check.sh must never run borg check --repair ($server)"
+    fi
+    assert_contains "$root/deploy/ansible-$server/templates/borg-check.sh.j2" '"$(date +%u)" != 7'
+    assert_contains "$root/deploy/ansible-$server/templates/borg-check.sh.j2" "healthcheck_ping_url_borg_check"
+    assert_contains "$root/deploy/ansible-$server/$server-config.yml" 'day: "1-7"'
+    assert_contains "$root/deploy/ansible-$server/$server-config.yml" "scripts/borg-check.sh --if-sunday"
+    assert_contains "$root/deploy/ansible-$server/$server-config.yml" ">> /var/log/haven-borg-check$suffix.log 2>&1"
+    assert_contains "$root/scripts/lib/$server.sh" "CHECK_LOG=\"\$LOG_DIR/haven-borg-check$suffix.log\""
+    assert_contains "$WORKFLOWS/workflows/$server-maintenance.yml" "          - check-repo"
+    assert_contains "$WORKFLOWS/workflows/$server-config.yml" "HEALTHCHECK_PING_BORG_CHECK_${server^^}"
+    assert_file "$root/scripts/$server/maintenance/check-repo.sh"
+  done
+}

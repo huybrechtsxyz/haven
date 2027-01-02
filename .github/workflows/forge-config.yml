@@ -122,7 +122,7 @@ jobs:
           INFISICAL_PROJECT_ID: ${{ vars.INFISICAL_PROJECT_ID }}
         run: |
           set +e
-          VALUES=$(strata values get "$DEPLOYMENT" BORG_PASSPHRASE_FORGE HEALTHCHECK_PING_FORGE STORAGEBOX_BACKUP_HOST STORAGEBOX_BACKUP_FORGE_SUB --output json)
+          VALUES=$(strata values get "$DEPLOYMENT" BORG_PASSPHRASE_FORGE HEALTHCHECK_PING_FORGE HEALTHCHECK_PING_BORG_CHECK_FORGE STORAGEBOX_BACKUP_HOST STORAGEBOX_BACKUP_FORGE_SUB --output json)
           STATUS=$?
           set -e
           if [ $STATUS -ne 0 ]; then
@@ -151,6 +151,8 @@ jobs:
           done
           BORG_PASSPHRASE=$(echo "$VALUES" | jq -r '.data.results.BORG_PASSPHRASE_FORGE')
           HEALTHCHECK_URL=$(echo "$VALUES" | jq -r '.data.results.HEALTHCHECK_PING_FORGE // empty')
+          BORG_CHECK_HEALTHCHECK_URL=$(echo "$VALUES" | jq -r '.data.results.HEALTHCHECK_PING_BORG_CHECK_FORGE // empty')
+          [ -z "$BORG_CHECK_HEALTHCHECK_URL" ] || echo "::add-mask::$BORG_CHECK_HEALTHCHECK_URL"
           # Written as JSON by jq (Ansible reads it with -e @file) so a quote
           # or backslash in a value is escaped instead of breaking the file.
           umask 077
@@ -159,6 +161,7 @@ jobs:
             --arg storagebox_backup_host "$(echo "$VALUES" | jq -r '.data.results.STORAGEBOX_BACKUP_HOST')" \
             --arg storagebox_backup_subaccount "$(echo "$VALUES" | jq -r '.data.results.STORAGEBOX_BACKUP_FORGE_SUB')" \
             --arg healthcheck_ping_url "$HEALTHCHECK_URL" \
+            --arg healthcheck_ping_url_borg_check "$BORG_CHECK_HEALTHCHECK_URL" \
             '$ARGS.named' > "$RUNNER_TEMP/forge_config_vars.json"
 
       - name: Run forge-config playbook${{ inputs.dry_run && ' (--check --diff)' || '' }}

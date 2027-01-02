@@ -17,10 +17,18 @@
 #                     (after a total loss: run 31, 32 and 33 first)
 #   restore-rollback  puts back what the newest restore replaced
 #   restore-cleanup   deletes the kept copies once a restore is checked
+#   restore-test      restores the archive into throwaway copies and checks
+#                     them; changes nothing live (Plan B step 33)
 #
 # A restore moves the live data to /opt/haven/var/restore/<time>/before,
 # never deletes it; restore-rollback puts it back, restore-cleanup removes
-# it. Every action but list-archives needs confirm = the action name.
+# it. Every action but list-archives and restore-test needs confirm = the
+# action name.
+#
+# Once a quarter GitHub also runs restore-test on its own (schedule, from
+# main: branch-guard lets only that through), 06:30 UTC on the 2nd of
+# January, April, July and October. A failed test is a failed run, and
+# GitHub emails whoever last changed the cron line.
 #
 # The k3s datastore is not restored: see docs/guides/backup.md.
 # ==============================================================================
@@ -44,6 +52,7 @@ on:
           - restore-all
           - restore-rollback
           - restore-cleanup
+          - restore-test
         default: list-archives
       target:
         description: "restore-database: immich, nextcloud, firefly; restore-volume: <namespace>/<pvc>, e.g. system/gatus (list-archives shows them); else -"
@@ -55,9 +64,14 @@ on:
         type: string
         required: false
       confirm:
-        description: "Type the action name (e.g. restore-database) to confirm; not needed for list-archives"
+        description: "Type the action name (e.g. restore-database) to confirm; not needed for list-archives and restore-test"
         type: string
         required: false
+  schedule:
+    # Quarterly restore test (Plan B step 33): after the nightly backups and
+    # the 06:00 UTC Storage Box snapshot; the 2nd, never a first-Sunday
+    # repository check's day 1.
+    - cron: "30 6 2 1,4,7,10 *"
 
 permissions:
   contents: read
@@ -78,6 +92,9 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 60
+    env:
+      # A scheduled run has no inputs: it is always restore-test.
+      ACTION: ${{ github.event_name == 'schedule' && 'restore-test' || inputs.action }}
 
     steps:
       - name: Checkout repository
@@ -87,12 +104,13 @@ jobs:
         uses: ./.github/actions/branch-guard
         with:
           branch: ${{ inputs.branch }}
+          action: ${{ env.ACTION }}
+          scheduled_action: restore-test
 
       - name: Check the inputs
         id: check
         env:
-          ACTION: ${{ inputs.action }}
-          TARGET: ${{ inputs.target }}
+          TARGET: ${{ inputs.target || '-' }}
           ARCHIVE: ${{ inputs.archive }}
           CONFIRM: ${{ inputs.confirm }}
         run: |
@@ -111,7 +129,7 @@ jobs:
             echo "::error::archive '$ARCHIVE' is not a Forge archive name (forge-YYYY-MM-DDTHH:MM); run list-archives"
             exit 1
           fi
-          if [ "$ACTION" != "list-archives" ] && [ "$CONFIRM" != "$ACTION" ]; then
+          if [ "$ACTION" != "list-archives" ] && [ "$ACTION" != "restore-test" ] && [ "$CONFIRM" != "$ACTION" ]; then
             echo "::error::$ACTION changes Forge: type $ACTION in confirm"
             exit 1
           fi
@@ -181,7 +199,7 @@ jobs:
           firewall_name: haven-platform-fw-forge
           ssh_private_key: ${{ secrets.HETZNER_PRIVATE_KEY }}
 
-      - name: Run ${{ inputs.action }}
+      - name: Run ${{ env.ACTION }}
         uses: ./.github/actions/run-remote
         env:
           BORG_PASSPHRASE: ${{ steps.secrets.outputs.borg_passphrase }}
@@ -189,7 +207,7 @@ jobs:
         with:
           host: ${{ steps.ssh.outputs.server_ip }}
           server: forge
-          script: scripts/forge/restore/${{ inputs.action }}.sh
+          script: scripts/forge/restore/${{ env.ACTION }}.sh
           args: |
             ${{ inputs.target || '-' }}
             ${{ inputs.archive || 'latest' }}

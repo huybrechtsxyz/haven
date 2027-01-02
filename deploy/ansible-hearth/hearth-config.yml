@@ -341,6 +341,49 @@
         access_time: preserve
       when: configure_borg | bool
 
+    # =========================================================================
+    # Monthly Borg repository check (Plan B step 32)
+    # =========================================================================
+    # borg check --verify-data on the first Sunday of the month, after the
+    # nightly backups (Hearth 02:00, Forge 02:30) and before the Storage
+    # Box's 06:00 UTC snapshot. cron ORs a day-of-month with a day-of-week,
+    # so the job runs on days 1-7 and borg-check.sh --if-sunday does
+    # nothing unless it is Sunday. Its own Healthchecks.io check
+    # (healthcheck_ping_url_borg_check); "25 - Hearth - Maintenance" check-repo runs it now.
+    - name: Deploy Borg repository check script from template
+      ansible.builtin.template:
+        src: templates/borg-check.sh.j2
+        dest: "{{ haven_install_path }}/scripts/borg-check.sh"
+        owner: "{{ haven_user }}"
+        group: "{{ haven_group }}"
+        mode: "0750"
+      when: configure_borg | bool
+      diff: false # holds the healthcheck URL and the Storage Box address
+
+    - name: Install Borg repository check cron job (first Sunday, 04:00 Europe/Brussels)
+      ansible.builtin.cron:
+        name: "haven-borg-check"
+        user: "root"
+        minute: "0"
+        hour: "4"
+        day: "1-7"
+        job: >-
+          {{ haven_install_path }}/scripts/borg-check.sh --if-sunday
+          >> /var/log/haven-borg-check.log 2>&1
+        state: present
+      when: configure_borg | bool
+
+    - name: Ensure Borg repository check log file exists and is owned by haven user
+      ansible.builtin.file:
+        path: /var/log/haven-borg-check.log
+        state: touch
+        owner: "{{ haven_user }}"
+        group: "{{ haven_group }}"
+        mode: "0640"
+        modification_time: preserve
+        access_time: preserve
+      when: configure_borg | bool
+
     # The Borg repository key is NOT exported or printed here: this
     # repository is public and so are its Actions logs (until 2026-12-26 the
     # key was printed on every run with configure_borg). The key lives inside

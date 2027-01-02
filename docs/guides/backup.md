@@ -58,13 +58,18 @@ This strategy ensures:
 
 > The Hearth and Forge staging directories are recreated at 0700 on each run and deleted again once the borg archive is written, so plaintext database dumps and cluster CA material never persist on the node between runs.
 
-> **Note:** Immich's photo library and Nextcloud/Kavita/Jellyfin's shared documents tree live on the `haven-data` Storage Box (SMB-mounted `hostPath`, not a `local-path` PV) — those are protected by their own Storage Box redundancy + Tier 2 kDrive sync, not by this Borg archive. Only genuinely node-local state (databases, app config/settings) needs the PVC tar/dump step above.
+> **Note:** Immich's photo library and Nextcloud/Kavita/Jellyfin's shared documents tree live on the `haven-data` Storage Box (SMB-mounted `hostPath`, not a `local-path` PV) — that box's history is its own [snapshots](#storage-box-snapshots-the-history-a-server-cannot-delete) (a copy outside Hetzner is not built yet: Tier 2), not this Borg archive. Only genuinely node-local state (databases, app config/settings) needs the PVC tar/dump step above.
 
 **Status:** ✅ Implemented — runs daily, monitored via Healthchecks.io ping
 
 **Restore procedure:** See [Backup Recovery](#backup-recovery) below.
 
 ### Storage Box snapshots (the history a server cannot delete)
+
+Both boxes have an automatic snapshot plan: `haven-backup` (the Borg
+repositories) and `haven-data` (the photos and documents Forge mounts
+read-write, where an app, an intruder on Forge or a FileBrowser click can
+delete or overwrite files).
 
 Each server's Borg key has full access to its own repository: the nightly
 script runs `borg prune` and `borg compact` itself, so whoever controls Hearth
@@ -85,9 +90,28 @@ document that it honours `command="borg serve --append-only"` in
 `authorized_keys`. Borg's repository-level `append_only` setting lives in the
 repository's own `config` file, which the same key can change over SFTP.
 
-- **Plan:** Hetzner Console → Storage Boxes → `haven-backup` → Snapshots →
-  automatic snapshot plan: daily at 06:00 UTC (after Hearth's 01:00 and Forge's
-  01:30 UTC runs), keep 14. Snapshots count towards the box's space.
+- **Plan, on each box:** Hetzner Console → Storage Boxes → the box →
+  Snapshots → automatic snapshot plan: daily at 06:00 UTC (after Hearth's 01:00
+  and Forge's 01:30 UTC runs), keep 10. A box holds at most 10 automatic
+  snapshots (and 10 manual ones), so about a week and a half of history; the
+  Borg archives keep the longer history of the servers' state. Snapshots count
+  towards the box's space.
+- **Keep `haven-data`'s snapshot directory hidden** (the box's "show snapshot
+  directory" / ZFS setting off). Forge mounts each sub-account's folder; a
+  visible `.zfs` in those mounts would show in FileBrowser and could be indexed
+  by Immich or Nextcloud as extra copies of the library.
+- **Restore photos or documents from a `haven-data` snapshot** (files deleted
+  or overwritten):
+  1. Pick the last snapshot from before the damage (Console → `haven-data` →
+     Snapshots).
+  2. Turn on SSH for the box's main account for the restore only, and copy the
+     files or folder out of `/home/.zfs/snapshot/<snapshot>/<sub-account
+     folder>/` back into the live folder (`sftp` or `rsync` over port 23).
+     Turn SSH off again.
+  3. Let the app see them: Immich rescans its library, Nextcloud
+     `occ files:scan`, Kavita and Jellyfin scan on their schedule.
+  Rolling back the whole box in the Console also throws away everything newer
+  than the snapshot: only when the whole library is lost.
 - **Restore a repository from a snapshot** (a server was compromised and its
   repository damaged or deleted):
   1. Stop the nightly cron on that server (or keep the server off) so it cannot
@@ -105,8 +129,45 @@ repository's own `config` file, which the same key can change over SFTP.
   4. `borg check` the repository, then restore as in
      [Backup Recovery](#backup-recovery).
 - **What snapshots do not cover:** the loss of the Storage Box or of the Hetzner
-  account itself. That needs a second copy outside Hetzner (Tier 2, not
-  implemented yet).
+  account itself, or damage older than the last snapshot. That needs a second
+  copy outside Hetzner (Tier 2, not implemented yet; Plan B steps 34–37).
+
+### Repository check (monthly)
+
+A repository can be damaged without any backup failing: a bad segment on the
+Storage Box is only found when something reads it, which is normally a
+restore. Once a month each server reads its whole repository back.
+
+- **What:** `/opt/haven/scripts/borg-check.sh` (from
+  `templates/borg-check.sh.j2`, installed by `22` / `32` config with
+  `configure_borg`) runs `borg check --verify-data`: the repository's
+  segments, every archive's metadata, and every data chunk fetched, decrypted
+  and its hash checked. With the server's own passphrase file and repository,
+  as the nightly backup. It waits up to 10 minutes for the repository lock
+  (`--lock-wait 600`) if a backup still holds it.
+- **When:** root's cron, on the first Sunday of the month: Hearth at 04:00,
+  Forge at 04:30 Europe/Brussels (after the nightly backups, before the
+  06:00 UTC box snapshot). The cron line runs on days 1–7
+  (`borg-check.sh --if-sunday`) and the script does nothing unless it is
+  Sunday: cron would run a line with both a day of the month and a day of
+  the week on either. Log: `/var/log/haven-borg-check.log` (Hearth),
+  `/var/log/haven-borg-check-forge.log` (Forge).
+- **Now:** `25` / `35` `check-repo` shows root's cron entry and the last
+  check, runs the script and fails when the check fails. It refuses while a
+  backup or a check runs. `backup-log` and `backup` show the last check's
+  result as a summary line.
+- **Monitoring:** its own Healthchecks.io check per server
+  (`HEALTHCHECK_PING_BORG_CHECK_HEARTH`, `HEALTHCHECK_PING_BORG_CHECK_FORGE`):
+  `/start`, then success or `/fail`. Simple schedule, period 30 days, grace
+  7 days (a first Sunday is 28 or 35 days after the last one).
+- **A failed check:** never repaired automatically. Read the server's log,
+  then:
+  1. Run `check-repo` again: a network error while reading also fails it.
+  2. If Borg names damaged segments or archives: the nightly backups keep
+     writing new archives, but the history may be damaged. Copy the
+     repository out of the last box snapshot before the damage (see above)
+     and check that copy; `borg check --repair` only on a copy first, and
+     only after reading Borg's docs on it (it can drop damaged archives).
 
 ---
 
@@ -142,8 +203,8 @@ rclone sync --verbose \
 **Status:** ❌ Not implemented: the design above was never built (no rclone
 job exists in the playbooks or scripts; see [Monitoring & Alerts](#monitoring--alerts)
 and [Limits & Known Issues](#limits--known-issues)). Until it is, the only copy
-is on Hetzner; Storage Box snapshots protect it against a compromised server,
-not against losing the box or the account.
+is on Hetzner; Storage Box snapshots (on both boxes) protect it against a
+compromised server or deleted files, not against losing the box or the account.
 
 ---
 
@@ -281,7 +342,7 @@ not against losing the box or the account.
    ```
    This recreates every namespace, Helm release, Postgres pod, and PVC **fresh from this repo's own committed config** — the actual source of truth for Forge's desired state, not the k3s datastore snapshot. Only *after* this succeeds, run `34 - Forge - Restore` `restore-all` (confirm `restore-all`, archive empty = the latest) to restore the Postgres dumps and PVC tars into the now-existing (but empty) resources; by hand, [Option 1b](#option-1b-restore-forge-postgres-databases--app-config-immich-nextcloud-firefly-iii-jellyfin-kavita-gatus).
 
-5. **Immich's photos and the Nextcloud/Kavita/Jellyfin documents tree need no restore action at all** — that data was never inside a Borg archive. It lives directly on the `haven-data` Storage Box (SMB `hostPath` mount), independent of both VPS's lifecycle; Forge simply re-mounts the same paths once it's back up.
+5. **Immich's photos and the Nextcloud/Kavita/Jellyfin documents tree need no restore action at all** — that data was never inside a Borg archive. It lives directly on the `haven-data` Storage Box (SMB `hostPath` mount), independent of both VPS's lifecycle; Forge simply re-mounts the same paths once it's back up. (Files deleted on the box itself: [restore from a `haven-data` snapshot](#storage-box-snapshots-the-history-a-server-cannot-delete).)
 
 6. **Test:** Verify Authentik login, Vaultwarden unlock, Immich photos visible, Jellyfin library scan, and (if applicable) that the kSuite mirror directory is present under `/opt/haven/var/backup/ksuite/`.
 
@@ -296,6 +357,8 @@ Each job below pings a **distinct** Healthchecks.io check (`HEALTHCHECK_PING_KSU
 | kSuite backup (Hearth) | On-VPS cron | `30 1 * * *` | 25 min                 | Must finish before Hearth's Borg run at 02:00 so Borg archives a complete mirror, not one mid-sync — a grace period longer than the 30-minute gap to the next job would defeat that ordering guarantee                              |
 | Borg backup (Hearth)   | On-VPS cron | `0 2 * * *`  | 60 min                 | Small dataset (Authentik/Vaultwarden/config/kSuite mirror) — generous headroom for `borg compact` as the repo grows, while still catching a genuinely stuck run same-morning                                                            |
 | Borg backup (Forge)    | On-VPS cron | `30 2 * * *` | 90 min                 | Does the most work of the three: SQLite datastore backup, three `pg_dumpall`s (Immich, Nextcloud, Firefly III), dynamic PVC discovery + tar, then `borg create`/`prune`/`compact` — budget more time, especially as Postgres data grows |
+| Borg check (Hearth)    | On-VPS cron | `0 4 1-7 * *`, Sundays only | Simple schedule: period 30 days, grace 7 days | Monthly `borg check --verify-data` ([Repository check](#repository-check-monthly)); the cron line also runs on the other six days 1–7 and exits without pinging, so a Cron-mode check would alert on them |
+| Borg check (Forge)     | On-VPS cron | `30 4 1-7 * *`, Sundays only | Simple schedule: period 30 days, grace 7 days | As Hearth's                                                                                                                                                                                                                   |
 
 | Manual/periodic check | Tool          | Frequency | Alert             | Escalation                    |
 | --------------------- | ------------- | --------- | ----------------- | ----------------------------- |
@@ -309,8 +372,33 @@ Each job below pings a **distinct** Healthchecks.io check (`HEALTHCHECK_PING_KSU
 
 ## Restore Testing Schedule
 
-- **Monthly:** Restore a Borg archive to a temporary VM; verify Authentik/Vaultwarden start and data is present
-- **Annually:** Full disaster recovery drill (provision new VPS, restore all tiers, verify all services)
+- **Quarterly, automatic: `restore-test`** in `24` (Hearth) and `34` (Forge),
+  scheduled from `main` at 06:00 / 06:30 UTC on the 2nd of January, April,
+  July and October (and by hand from a branch at any time; no `confirm`). It
+  restores the newest archive into throwaway copies and checks them; nothing
+  live is stopped or changed, and everything it creates is removed when it
+  ends, also after a failure:
+  - Hearth: the configuration and key files are in the archive
+    (`etc/docker-compose.yml`, `etc/.env`, Authentik's `media/`,
+    Vaultwarden's `rsa_key`); Vaultwarden's database copy passes
+    `PRAGMA integrity_check` and has users and items; Authentik's dump,
+    streamed from Borg into a throwaway Postgres container
+    (`haven-restore-test-authentik`: the live `authentik-db` image, no
+    network, no volume), loads with the two expected `ERROR` lines and has
+    users.
+  - Forge: each database's dump (Immich, Nextcloud, Firefly, one after the
+    other), streamed from Borg into a throwaway pod `restore-test-<database>`
+    in its namespace (a copy of the live Postgres pod template: same image,
+    arguments and credentials secret; new labels, so no Service selects it;
+    an `emptyDir` instead of its volume), loads with the two expected
+    `ERROR` lines and has tables and rows (assets, file-cache rows,
+    transactions); the k3s `state.db` passes `PRAGMA integrity_check`; every
+    PVC tar reads through `tar t` and is not empty.
+  - The summary shows the restored counts next to the live ones (a day's
+    difference is normal). A failed check fails the run, and GitHub emails
+    whoever last changed the cron line.
+- **Annually, by hand:** full disaster recovery drill (provision a scratch
+  server with `10`, restore all tiers, verify all services): [Option 3](#option-3-full-disaster-recovery-all-tiers).
 
 ---
 
@@ -359,6 +447,7 @@ Backup-related secrets stored in **Infisical Cloud:**
 | `BORG_PASSPHRASE_FORGE`   | Forge backup                        | Annually                                               |
 | `KSUITE_BACKUP_<MAILBOX>` | kSuite backup (mbsync + vdirsyncer) | Whenever the app password is regenerated in Infomaniak |
 | `HEALTHCHECK_PING_KSUITE` | kSuite backup monitoring            | N/A (URL, not a secret rotation concern)               |
+| `HEALTHCHECK_PING_BORG_CHECK_HEARTH`, `HEALTHCHECK_PING_BORG_CHECK_FORGE` | Monthly repository check monitoring | N/A (URL, not a secret rotation concern) |
 | `KDRIVE_RCLONE_CONFIG`    | rclone sync                         | Quarterly or on Infomaniak password change             |
 
 **Backup encryption key (Borg repokey):**

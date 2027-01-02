@@ -799,12 +799,124 @@ ransomware on Hearth or Forge can wipe its own backup history.
       first.
       Dropped with the item above (step 23): without append-only, a
       second key adds nothing.
-- [ ] Turn on Storage Box snapshots; the Borg key cannot delete them.
+- [x] Turn on Storage Box snapshots; the Borg key cannot delete them.
       Step 23.
 - [ ] A second copy outside Hetzner: today one Hetzner account or token
       reaches both the servers and their backups.
-- [ ] Monthly `borg check --verify-data`; a test restore of Authentik to a
+      Steps 34–37.
+- [x] Monthly `borg check --verify-data`; a test restore of Authentik to a
       scratch server once a quarter.
+      Steps 32–33: the monthly check on both servers, and a quarterly
+      `restore-test` of every database into throwaway copies (the full
+      scratch-server drill stays yearly, `backup.md`).
+- [ ] Added 2027-01-01: snapshots on `haven-data` too. Step 31.
+
+#### 6.1 design (2027-01-01, branch `backups`)
+
+**Where things stand.**
+
+| Data | Where | History | Outside Hetzner |
+|---|---|---|---|
+| Hearth and Forge state (databases, config, volumes, kSuite mirror) | Borg on `haven-backup` (6.64 GB used of 1 TB), one sub-account per server | Borg 7 daily / 4 weekly / 6 monthly; box snapshots daily (step 23) | none |
+| Photos (Immich) and documents (Nextcloud, Kavita, Jellyfin) | `haven-data` (55.64 GB used of 1 TB), SMB-mounted read-write on Forge (Immich, Nextcloud, Kavita, Jellyfin, FileBrowser) | **none** | none |
+
+Sizes from the Console on 2027-01-02. A box holds at most 10 automatic
+snapshots (and 10 manual ones): "keep 14" (step 23) is not possible, so
+keep 10 on both boxes.
+
+`backup.md`'s Tier 2 (rclone to kDrive) was never built and cannot be:
+kDrive WebDAV is not in the plan (Phase 8).
+
+**What can go wrong, and what covers it.**
+
+| # | Threat | Today | After 6.1 |
+|---|---|---|---|
+| T1 | A compromised server deletes its own Borg repository | box snapshots (step 23) | the same, plus the off-site copy |
+| T2 | Photos or documents deleted or encrypted through the SMB mount: an intruder on Forge, an app bug, a FileBrowser click (every member may delete) | **nothing** | `haven-data` snapshots (step 31), off-site versions (step 36) |
+| T3 | The Hetzner account lost, locked or taken over (console, or the API token in GitHub), or a Storage Box lost | **nothing** | a copy at another provider, with keys the servers cannot use to delete (steps 34–36) |
+| T4 | A Borg repository silently damaged | found at restore time | monthly `borg check --verify-data` (step 32) |
+| T5 | A backup that does not restore | found at restore time | a restore test every quarter (step 33), from off-site once (step 37) |
+
+**Decisions** (numbered, to answer before the step that needs it):
+
+1. **Snapshots on `haven-data`** (step 31): yes, same as `haven-backup`:
+   daily 06:00 UTC, keep 10 (the box's maximum). Photos change little, so
+   the extra space is mostly what was deleted. Longer history for
+   `haven-data` comes from the off-site versions (decision 3).
+2. **Where the off-site copy goes** (step 34). **Decided 2027-01-02:
+   Infomaniak**, in the account that already holds kSuite (one provider,
+   one bill, outside Hetzner). The storage for the backups is paid on
+   that account.
+   - The product: **Infomaniak Object Storage** (Public Cloud, S3 API),
+     not extra kDrive space. kDrive cannot be reached from the servers
+     (WebDAV is not in the plan, Phase 8) and has no Object Lock: a key
+     that can write there can also delete. Object Storage is billed per
+     GB-hour (about CHF 11.70/TB/month), no request fees, 10 TB egress a
+     month included.
+   - Infomaniak's docs (2027-01-02): Object Lock COMPLIANCE with a default
+     retention (GOVERNANCE not offered), versioning (automatic with Object
+     Lock), endpoint `s3.gva2.infomaniak.cloud`. Not possible: limiting a
+     key (every S3 key of a project has full rights on all its buckets);
+     `NoncurrentVersionExpiration` is not documented. Decision 3 adapted.
+     `docs/services/infomaniak.md`, "Object Storage (backups)".
+   - If Infomaniak Object Storage turns out not to enforce Object Lock:
+     back to this decision (Backblaze B2 EU, or BorgBase for the Borg
+     repositories).
+   - Not chosen: a second Storage Box at Hetzner under another account
+     (a Hetzner-wide problem still takes both).
+   - Keep in mind: the off-site copy and kSuite then share one Infomaniak
+     account. Losing it takes kSuite and the off-site copy together; the
+     kSuite mirror in Borg on `haven-backup` still covers that (T3 the
+     other way round).
+3. **How the servers write without being able to delete** (steps 35–36):
+   the bucket has versioning and a default Object Lock retention
+   (COMPLIANCE, 30 days). The servers' key may write and delete the
+   current object (a sync must), but every version stays locked for 30
+   days, whatever the key does. A restore picks the state of a given day
+   (`rclone --s3-version-at`).
+   - Adapted 2027-01-02 (Infomaniak cannot limit a key): the server's key
+     is a full key of its own project, so Object Lock alone protects the
+     history; **one project per server** (`haven-hearth`:
+     `haven-hearth-borg`; `haven-forge`: `haven-forge-borg`,
+     `haven-forge-data`), so one server's key cannot reach the other's
+     buckets; the project quota (1 TB) caps what a stolen key can upload
+     and lock.
+   - Old versions: the Manager's per-bucket version setting (35 days) if
+     it exists; otherwise the nightly job deletes versions older than 35
+     days (step 35; locked ones are refused).
+4. **What goes off-site and how** (steps 35–36):
+   - Borg repositories: each server copies its own repository folder
+     with `rclone sync` after its nightly Borg run (Hearth about 01:30 UTC,
+     Forge about 02:00 UTC). Already encrypted by Borg; no second key.
+   - `haven-data`: Forge syncs both shares (`/mnt/haven-data-media`,
+     `/mnt/haven-data-docs`) through an rclone `crypt` remote, so the
+     provider only sees encrypted names and contents. The crypt password
+     and salt in Infisical (and Vaultwarden, like the Borg keys).
+   - Each job its own Healthchecks.io check, like the Borg runs.
+5. **The first upload** of `haven-data` is about 56 GB: hours, not days.
+   The first nightly run does it, with `--bwlimit` so the apps stay
+   usable, watched once through `35` `backup-log`. Hetzner traffic out of
+   Forge counts towards its monthly included traffic (far below it).
+6. **`borg check --verify-data`** (step 32): a monthly cron on each server
+   (first Sunday, after the nightly run), its own Healthchecks.io check,
+   and a `check-repo` action in `25` / `35` for a run on demand. It reads
+   the whole repository from the Storage Box.
+7. **The restore test** (step 33): a `restore-test` action in `24` and
+   `34` that restores the newest archive's databases into throwaway
+   containers next to the live ones (never touching them) and checks
+   them: Authentik (dump loads, users present), Vaultwarden
+   (`PRAGMA integrity_check`, items present), Immich, Nextcloud and
+   Firefly (each dump loads into a scratch Postgres, tables present). It
+   changes nothing live, so a quarterly schedule from `main` is safe
+   (like the Monday `check`). The full drill on a scratch server stays
+   yearly (`backup.md`, Restore Testing Schedule): it needs a second
+   server from `10`.
+8. **Sizes** (answered 2027-01-02): `haven-backup` 6.64 GB,
+   `haven-data` 55.64 GB, about 62 GB together: well under €1/month at
+   about €11.70/TB/month, plus the 30 days of old versions.
+
+**Not in 6.1:** kDrive file backup (Phase 8, blocked); Hetzner Object
+Storage for backups (same account, so no help against T3).
 
 ### 6.2 Forge: kubeconfig readable by every user
 
@@ -1613,11 +1725,13 @@ workflows) are updated in the same step.
               or `/usr/bin/python3` to fix it).
         - [ ] Optional: check the HCP workspace `haven_deploy_prd`'s
               Terraform version (latest or 1.17.3).
-23. [ ] **Storage Box snapshots** (Phase 6.1, branch
+23. [x] **Storage Box snapshots** (Phase 6.1, branch
         `append-only-backups`): the protection that holds whatever the
         Borg keys can do.
         - [x] In the Hetzner Console: an automatic snapshot plan on
               `haven-backup`, daily 06:00 UTC, keep 14. On 2026-12-31.
+              (A box keeps at most 10 automatic snapshots: keep 10, step
+              31.)
         - [x] Find out: can a snapshot be deleted with sub-account SSH or
               SFTP access? Does the Storage Box honour `command=` in a
               sub-account's `authorized_keys` (docs: "Storage Box: SSH
@@ -1636,8 +1750,9 @@ workflows) are updated in the same step.
               with Borg's cache reset); `docs/services/hetzner.md` step 7
               and no more "no API"; the Tier 2 kDrive sync marked not
               implemented (it said ✅, but no rclone job exists).
-        Check: the first automatic snapshot is listed in the Console the
-        next morning.
+        - [x] Check: the first automatic snapshot is listed in the
+              Console the next morning. 2027-01-02: 2 automatic snapshots
+              on `haven-backup`.
 24. [x] **Forge kubeconfig `600`** (Phase 6.2, branch `kubeconfig-mode`):
         k3s ran with `--write-kubeconfig-mode=644`, so every local process
         could read `/etc/rancher/k3s/k3s.yaml` (cluster-admin). Only root
@@ -1843,6 +1958,155 @@ workflows) are updated in the same step.
         - [x] `33` dry run: validate and build OK (the first try hit a
               ghcr.io `429` on the Immich chart, on the runner; the rerun
               passed).
+
+31. [ ] **Snapshots on `haven-data`** (Phase 6.1, T2, decision 1, branch
+        `backups`):
+        - [x] In the Hetzner Console (you): on `haven-data`, an automatic
+              plan, daily 06:00 UTC, keep 10; the snapshot directory (ZFS)
+              left hidden. On `haven-backup`, keep 14 changed to 10 if the
+              Console took 14. Both set 2027-01-02.
+        - [x] Docs: `backup.md` "Storage Box snapshots" covers both boxes
+              (keep 10, the 10-snapshot limit, the hidden directory,
+              restoring photos or documents through the main account);
+              the "Tier 2 kDrive sync" claims for `haven-data` corrected;
+              `hetzner.md` step 7 for both boxes.
+        Check: the first `haven-data` snapshot in the Console; `35`
+        `check` (both shares mounted); no `.zfs` in
+        `/mnt/haven-data-media` or `/mnt/haven-data-docs`; one photo read
+        back from a snapshot with the main account.
+32. [x] **Monthly `borg check --verify-data`** (Phase 6.1, T4, decision 6,
+        branch `backups`):
+        - [x] Healthchecks.io (you): two checks, simple schedule, period 30
+              days, grace 7 days; their ping URLs in Infisical as
+              `HEALTHCHECK_PING_BORG_CHECK_HEARTH` / `_FORGE` (2027-01-02).
+        - [x] `templates/borg-check.sh.j2` on both servers: `borg check
+              --verify-data --show-rc --lock-wait 600`, never `--repair`;
+              `/start`, success or `/fail` to its own check; log
+              `/var/log/haven-borg-check.log` / `-forge.log`. Root's cron:
+              days 1–7 at 04:00 (Hearth) / 04:30 (Forge) Europe/Brussels,
+              `--if-sunday` (cron ORs day-of-month with day-of-week).
+              `22` / `32` pass `healthcheck_ping_url_borg_check` (masked);
+              `prd.yaml` declares the two secrets.
+        - [x] `check-repo` in `25` and `35`
+              (`scripts/<server>/maintenance/check-repo.sh`, `check_report`
+              and `check_run` in `scripts/lib/common.sh`): root's cron entry,
+              the last check, the check now; refuses while a backup or a
+              check runs. `backup-log` and `backup` add the last check's
+              result.
+        - [x] Tests: `check-repo` on both servers (runs, fails, refuses,
+              not installed), the last check in `backup-log`;
+              `test_borg_check_monthly_on_both_servers`.
+        - [x] Docs: `backup.md` "Repository check (monthly)", Monitoring
+              and Secrets tables; `workflows.md` `25` / `35`; `setup.md`.
+        - [x] Check: `22` config (ok=47 changed=6 failed=0; the three
+              check tasks changed; the Authentik blueprint also changed and
+              restarted `authentik-worker`, not from this change) and `32`
+              config (ok=45 changed=4 failed=0), 2027-01-02.
+        - [x] Check: `25` `check-repo` (cron line `0 4 1-7 * *`, passed in
+              13 s, rc 0) and `35` `check-repo` (`30 4 1-7 * *`, passed in
+              81 s, rc 0); both checks in Healthchecks.io green. No ping URL
+              or Storage Box name in the logs.
+33. [x] **Quarterly restore test** (Phase 6.1, T5, decision 7, branch
+        `backups`):
+        - [x] `restore-test` in `24` and `34`
+              (`scripts/<server>/restore/restore-test.sh`; `rt_*` in
+              `common.sh`, `hearth_test_*` in `hearth.sh`,
+              `forge_test_*` / `forge_rt_pod_spec` in `forge.sh`): the
+              newest archive into throwaway copies, checked; nothing live
+              stopped or changed; every container, pod and extracted file
+              removed on exit, also after a failure. No `confirm`.
+              - Hearth: config and key files in the archive; Vaultwarden
+                `integrity_check`, users, items; Authentik's dump streamed
+                into `haven-restore-test-authentik` (live image, no
+                network, no volume): 2 ERROR lines, users.
+              - Forge: per database a pod `restore-test-<db>` (the live
+                Postgres pod template, new labels, `emptyDir` for the
+                volume), the dump streamed in: 2 ERROR lines, tables, key
+                rows; `state.db` `integrity_check`; every PVC tar through
+                `tar t`.
+              - Restored counts next to the live ones; a failed check
+                fails the run.
+        - [x] Schedule from `main`: `24` `0 6 2 1,4,7,10 *`, `34`
+              `30 6 2 1,4,7,10 *` (after the backups and the 06:00 UTC
+              snapshot; the 2nd, never a first-Sunday check's day 1);
+              `scheduled_action: restore-test`; `ACTION` falls back to
+              `restore-test` on a schedule.
+        - [x] Tests: Hearth and Forge `restore-test` (passes; fails on a
+              damaged copy, an unexpected load, a missing file or dump, a
+              broken tar; cleans up; changes nothing live), the Forge pod
+              copy (no PVC left, image and args kept); the schedule test
+              allows `24` / `34` with `restore-test`. Stand-ins: `docker`
+              `psql -tAc` (`FAKE_PSQL_COUNT`) and `FAKE_PSQL_IN`, `sqlite3`
+              `integrity_check` (`FAKE_SQLITE_INTEGRITY`).
+        - [x] Docs: `backup.md` "Restore Testing Schedule" (quarterly
+              `restore-test`; the yearly full drill), `workflows.md` `24` /
+              `34` and the branch guard.
+        - [x] Check: `24` `restore-test` (2027-01-02, archive
+              `hearth-2027-01-02T01:00`): files present; Vaultwarden
+              integrity ok, 3 users, 354 items; Authentik 2 ERROR lines, 8
+              users; all as live. Passed.
+        - [x] Fix after the first `34` run: Firefly restored with 81
+              tables and 0 transactions and failed; live Firefly is empty
+              too (no import yet, step 20). Key rows may be 0 only when live
+              is 0 ("empty, as live"); a FAILED line shows the live count.
+        - [x] Check: `34` `restore-test` again (908aa9f, archive
+              `forge-2027-01-02T01:30`): Immich 89 tables, 1808 assets;
+              Nextcloud 147 tables, 5309 file-cache rows; Firefly 81
+              tables, 0 transactions (live 0: empty, as live); state.db
+              integrity ok, 2207 rows; 13 PVC tars ok; all as live.
+              Passed, nothing live changed.
+34. [ ] **Off-site provider and buckets** (Phase 6.1, T3, decisions 2, 3, 8,
+        branch `backups`):
+        - [x] Sizes (2027-01-02): `haven-backup` 6.64 GB, `haven-data`
+              55.64 GB.
+        - [x] Infomaniak's docs read (2027-01-02): Object Lock COMPLIANCE
+              with default retention, no key limits, no documented
+              non-current-version rule; decision 3 adapted (one project
+              per server).
+        - [x] Repo: `prd.yaml` declares `INFOMANIAK_S3_HEARTH_ACCESS_KEY` /
+              `_SECRET_KEY`, `INFOMANIAK_S3_FORGE_ACCESS_KEY` /
+              `_SECRET_KEY`, `RCLONE_CRYPT_PASSWORD` and `RCLONE_CRYPT_SALT`
+              (both `generate`); `docs/services/infomaniak.md` "Object
+              Storage (backups)": the setup, why, the bucket commands, the
+              lock check.
+        - [ ] You, in the Manager: Public Cloud projects `haven-hearth` and
+              `haven-forge` (default quota); an S3 key per project into
+              Infisical (and Bitwarden).
+        - [ ] You: `strata values set --generate` for the crypt password
+              and salt; both copied into Vaultwarden.
+        - [ ] You, with the AWS CLI: the three buckets with Object Lock and
+              the COMPLIANCE 30-day default (`infomaniak.md`, step 4); each
+              shows COMPLIANCE, 30 days, versioning Enabled.
+        - [ ] You: the Manager's per-bucket version setting, if any: 35
+              days (otherwise step 35 cleans up).
+        Check: the lock test in `infomaniak.md` (an overwritten version
+        cannot be deleted: `AccessDenied`; its retention COMPLIANCE, 30
+        days ahead).
+35. [ ] **Borg repositories off-site** (Phase 6.1, T1/T3, decision 4): after
+        `borg compact`, each server `rclone sync`s its repository folder
+        (read from the Storage Box over SFTP, port 23, with its Borg key)
+        to its bucket (`haven-hearth-borg`, `haven-forge-borg`; a
+        `backup-offsite` part of the nightly script, its own
+        Healthchecks.io ping, WARNING in the backup log on failure), then
+        deletes versions older than 35 days unless the Manager does
+        (decision 3).
+        `25` / `35` `backup-log` show its last runs.
+        Check: `25` and `35` `backup` (the sync runs, the bucket holds the
+        repository); `borg list` of a copy fetched back from the bucket.
+36. [ ] **`haven-data` off-site** (Phase 6.1, T2/T3, decisions 4, 5): Forge
+        syncs both shares through an rclone `crypt` remote into
+        `haven-forge-data`, nightly after
+        its Borg run; the first upload as its own run with `--bwlimit`.
+        Check: the first upload finished (sizes match); a night's sync
+        small; one photo and one document fetched back and decrypted.
+37. [ ] **Restore drill from off-site** (Phase 6.1, T3): on a scratch
+        machine, with only Infisical and the provider: fetch the Hearth
+        repository as of a given day, `borg list`, extract Vaultwarden's
+        database and check it; fetch a folder of photos and decrypt it.
+        Docs: `backup.md` Tier 2 rewritten (provider, Object Lock, the
+        restore), the kDrive text removed; Option 3 (full disaster
+        recovery) from off-site.
+        Check: the drill's notes in `backup.md`.
 
 ---
 

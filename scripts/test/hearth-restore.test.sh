@@ -220,3 +220,64 @@ test_hearth_rollback_stops_what_the_restore_stopped() {
   printf 'vaultwarden\nall\n' > "$T/stopped"
   assert_eq "$(hearth_stopped "$T")" all
 }
+
+# restore-test (Plan B step 33): the latest archive into throwaway copies.
+_hearth_rt() {
+  _hearth
+  archive hearth-2026-12-27T01:00 "${HAVEN_ROOT#/}/var/data/vaultwarden/rsa_key.pem" "old key"
+  export FAKE_PSQL_IN="$T/psql-in" FAKE_PSQL_COUNT=4 \
+    FAKE_PSQL_OUT=$'ERROR:  role "authentik" already exists\nERROR:  database "authentik" already exists'
+}
+
+_hearth_nothing_live_changed() {
+  local h="$HAVEN_ROOT"
+  assert_content "$h/var/data/vaultwarden/db.sqlite3" "live db"
+  assert_content "$h/var/data/authentik/postgresql/PG_VERSION" "live pg"
+  assert_content "$h/etc/.env" "live env"
+  assert_not_contains "$TEST_LOG" "docker compose"
+  assert_not_contains "$TEST_LOG" " stop "
+  # The restore folder is gone (nothing was moved aside).
+  [[ -z "$(find "$h/var/restore" -mindepth 1 2>/dev/null)" ]] || fail "restore folder left behind: $(find "$h/var/restore" -mindepth 1)"
+}
+
+test_hearth_restore_test_passes() {
+  _hearth_rt
+  hearth_run restore-test > "$T/out1"
+  assert_contains "$T/out1" "[summary] restore test of hearth-2026-12-27T01:00 into throwaway copies"
+  assert_contains "$T/out1" "[summary] ok: in the archive: etc/docker-compose.yml"
+  assert_contains "$T/out1" "[summary] ok: in the archive: Vaultwarden's rsa_key"
+  assert_contains "$T/out1" "[summary] ok: vaultwarden (dump): integrity ok, 3 users (live 3), 3 items (live 3)"
+  assert_contains "$T/out1" "[summary] ok: authentik: dump loaded, 2 ERROR lines (expected), 4 users (live 4)"
+  assert_contains "$T/out1" "[summary] restore test of hearth-2026-12-27T01:00 passed; nothing live was changed"
+  # The dump went from Borg straight into the throwaway container.
+  assert_content "$T/psql-in" "old dump"
+  assert_contains "$TEST_LOG" "borg extract --stdout u1@box:./hearth::hearth-2026-12-27T01:00 ${HAVEN_ROOT#/}/var/backup/hearth/authentik-postgres.sql"
+  assert_contains "$TEST_LOG" "docker run -d --rm --name haven-restore-test-authentik --network none"
+  assert_contains "$TEST_LOG" "docker exec -i haven-restore-test-authentik psql -U authentik -d postgres -q"
+  assert_contains "$TEST_LOG" "sqlite3 -readonly $HAVEN_ROOT/var/data/vaultwarden/db.sqlite3 select count(*) from users"
+  # Removed afterwards, and again on exit.
+  [[ "$(grep -c 'docker rm -f haven-restore-test-authentik' "$TEST_LOG")" -ge 3 ]] || fail "the throwaway container is not removed"
+  _hearth_nothing_live_changed
+  assert_not_contains "$T/out1" "pass phrase"
+}
+
+test_hearth_restore_test_fails_on_a_damaged_copy() {
+  _hearth_rt
+  export FAKE_SQLITE_INTEGRITY="*** in database main ***"
+  assert_fails hearth_run restore-test
+  assert_contains "$T/failed" "[summary] FAILED: vaultwarden: integrity_check says: *** in database main ***"
+  assert_contains "$T/failed" "1 restore test check(s) failed"
+  assert_contains "$TEST_LOG" "docker rm -f haven-restore-test-authentik"
+  _hearth_nothing_live_changed
+}
+
+test_hearth_restore_test_fails_on_an_empty_or_unexpected_load() {
+  _hearth_rt
+  export FAKE_PSQL_COUNT=0 FAKE_PSQL_OUT="ERROR:  syntax error"
+  rm "$FAKE_BORG_ARCHIVES/hearth-2026-12-27T01:00/${HAVEN_ROOT#/}/etc/.env"
+  assert_fails hearth_run restore-test
+  assert_contains "$T/failed" "[summary] FAILED: authentik: 1 ERROR lines while loading (2 expected)"
+  assert_contains "$T/failed" "[summary] FAILED: not in hearth-2026-12-27T01:00: etc/.env"
+  assert_contains "$T/failed" "2 restore test check(s) failed"
+  _hearth_nothing_live_changed
+}
