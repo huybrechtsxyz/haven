@@ -2107,6 +2107,40 @@ workflows) are updated in the same step.
         restore), the kDrive text removed; Option 3 (full disaster
         recovery) from off-site.
         Check: the drill's notes in `backup.md`.
+38. [ ] **Firefly import you can run and check** (branch
+        `firefly-import`; closes step 20's open item): the 04:00 CronJob
+        `firefly-importer-auto-import` imported whatever was in
+        `import/firefly`, with no way to run it by hand or to see that it
+        ran, and read the same statements again every night.
+        - The CronJob runs `files/auto-import.sh` (chart ConfigMap): the
+          importer, then, when it exits 0, each imported statement and its
+          `.json` moved to `import/firefly-done/<time>/` with the output
+          as `import.log` (a second hostPath, beside the import folder);
+          on a failure nothing moves and the output goes to
+          `failed-<time>/`. `backoffLimit: 0`, `restartPolicy: Never`: a
+          retry after a partial import only adds duplicates.
+        - Healthchecks "Firefly import" (`HEALTHCHECK_PING_FIREFLY_IMPORT`,
+          simple, period 1 day, grace 6 hours): `/start`, then the exit
+          code, through `php` (no curl in the image). The URL in a Secret
+          for the CronJob only.
+        - `36` `firefly-import`: counts the statements with and without a
+          `.json`, starts a job from the CronJob without the ping, waits
+          up to 15 minutes, deletes it. Counts only in the summary (file
+          names can hold account numbers, the output amounts; the logs
+          are public); the full output to
+          `/var/log/haven-firefly-import.log` on Forge (0600).
+        - Tests: the operation (done, failed, not finished, no folder; no
+          file name or importer line in the output; the job without the
+          ping) and the wrapper (moves what it imported, nothing on a
+          failure, pings, no ping without a URL).
+        - Docs: `firefly.md` "Bank imports", `setup.md`, `workflows.md`,
+          the chart's description (no more `latest`/`latest-cli`).
+        Check: the Healthchecks check and the secret in Infisical; `33`
+        deploy from the branch; `36` `firefly-import` on the empty folder
+        (0 statements, exit 0, the job deleted); one bank's `.json` from the
+        web UI and a statement: `36` `firefly-import` imports it and moves
+        both to `firefly-done/`; a second run: nothing to import; the next
+        04:00 run turns the check green.
 
 ---
 

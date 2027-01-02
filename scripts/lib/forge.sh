@@ -520,3 +520,16 @@ nextcloud_occ() {
   rm -f "$occ_out"
   [[ $occ_rc -eq 0 ]] || die "occ $* failed (exit $occ_rc)"
 }
+
+# ---------------------------------------------------------------------------
+# Operations (x6): the Firefly import
+# ---------------------------------------------------------------------------
+
+FIREFLY_NS="finance"
+# The nightly import (services/forge/firefly-importer, files/auto-import.sh).
+FIREFLY_CRONJOB="firefly-importer-auto-import"
+# The haven-data folder it imports from (HAVEN_MNT moves /mnt for the tests).
+FIREFLY_IMPORT_DIR="${HAVEN_MNT:-/mnt}/haven-data-docs/import/firefly"
+# The importer's full output of every 36 run: it can hold descriptions and
+# amounts, so it stays on Forge (root only) and out of the public log.
+FIREFLY_IMPORT_LOG="$LOG_DIR/haven-firefly-import.log"

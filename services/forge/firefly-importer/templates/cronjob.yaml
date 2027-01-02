@@ -9,21 +9,23 @@ spec:
   concurrencyPolicy: Forbid
   jobTemplate:
     spec:
-      backoffLimit: 1
+      # No retry: a second run after a partial import only adds duplicates.
+      # The failure shows in Healthchecks and in firefly-done/failed-<time>/.
+      backoffLimit: 0
       template:
         metadata:
           labels:
             app: "{{ .Release.Name }}-auto-import"
         spec:
-          restartPolicy: OnFailure
+          restartPolicy: Never
           containers:
             - name: auto-import
               image: "{{ .Values.cli.image.repository }}:{{ .Values.cli.image.tag }}"
-              # CONFIRMED official command (see Chart.yaml's description /
-              # user-provided docs excerpt): scans the whole /import
-              # directory — every CSV/camt.053 file there needs a matching
-              # same-basename .json config file, or it's skipped.
-              command: ["php", "artisan", "importer:auto-import", "/import"]
+              # files/auto-import.sh: `php artisan importer:auto-import
+              # /import` (every CSV/camt.053 file needs a .json of the same
+              # base name, or it is skipped), then the imported files moved
+              # to /import-done and the Healthchecks pings.
+              command: ["sh", "/haven/auto-import.sh"]
               env:
                 {{- range $key, $value := .Values.env }}
                 - name: "{{ $key }}"
@@ -31,11 +33,30 @@ spec:
                 {{- end }}
                 - name: WEB_SERVER
                   value: "false"
+                {{- if .Values.cron.pingUrl }}
+                - name: HC_PING_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: "{{ .Release.Name }}-auto-import"
+                      key: ping-url
+                {{- end }}
               volumeMounts:
                 - name: import
                   mountPath: /import
+                - name: import-done
+                  mountPath: /import-done
+                - name: auto-import
+                  mountPath: /haven
+                  readOnly: true
           volumes:
             - name: import
               hostPath:
                 path: "{{ .Values.importFolder.hostPath }}"
                 type: DirectoryOrCreate
+            - name: import-done
+              hostPath:
+                path: "{{ .Values.importFolder.doneHostPath }}"
+                type: DirectoryOrCreate
+            - name: auto-import
+              configMap:
+                name: "{{ .Release.Name }}-auto-import"

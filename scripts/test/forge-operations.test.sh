@@ -249,3 +249,139 @@ test_forge_helm_uninstall_check() {
   assert_fails bash "$h" --check games/Bad_Name
   assert_contains "$T/failed" "is not a valid Helm release name"
 }
+
+# --- firefly-import ---------------------------------------------------------
+
+# The haven-data import folder under $T/mnt with two statements that have
+# their .json, one without, and a lone .json; the job's JSON as kubectl
+# create --dry-run prints it (with the ping URL's variable).
+_firefly() {
+  _ops
+  export HAVEN_MNT="$T/mnt" HAVEN_LOG_DIR="$T/log" FAKE_KUBE_APPLIED="$T/applied"
+  local d="$HAVEN_MNT/haven-data-docs/import/firefly"
+  mkdir -p "$d" "$HAVEN_LOG_DIR"
+  live "$d/BE00 0000 0000 0000 2027-01.csv" "a"
+  live "$d/BE00 0000 0000 0000 2027-01.json" "{}"
+  live "$d/camt.xml" "b"
+  live "$d/camt.json" "{}"
+  live "$d/other.csv" "c"
+  live "$d/config-only.json" "{}"
+  answer "* create job firefly-import-* --from=cronjob/firefly-importer-auto-import -n finance --dry-run=client -o json *" \
+    '{"spec":{"template":{"spec":{"containers":[{"env":[{"name":"WEB_SERVER","value":"false"},{"name":"HC_PING_URL","valueFrom":{"secretKeyRef":{"name":"x","key":"ping-url"}}}]}]}}}}'
+}
+
+# The importer output as kubectl logs shows it: the wrapper's lines and the
+# importer's (with an amount, which must stay out of the summary).
+_firefly_logs() {
+  answer "* logs job/firefly-import-* -n finance *" \
+    "haven-firefly-import: 2 statements with a .json\nImported transaction \"Groceries\" EUR 12.34\nhaven-firefly-import: the importer exited $1\nhaven-firefly-import: $2"
+}
+
+test_forge_firefly_import() {
+  _firefly
+  answer "* get job firefly-import-* -n finance *" "SuccessCriteriaMet Complete"
+  _firefly_logs 0 "2 statements moved to firefly-done/2027-01-03T040000"
+  fops firefly-import > "$T/out1" 2>&1
+  assert_contains "$T/out1" "[summary] firefly-import: 2 statements with a .json, 1 without one (the importer skips those)"
+  assert_contains "$T/out1" "[summary] firefly-import: the importer exited 0"
+  assert_contains "$T/out1" "[summary] firefly-import: 2 statements moved to firefly-done/2027-01-03T040000"
+  assert_contains "$T/out1" "[summary] firefly-import: 1 lines of importer output, in $T/log/haven-firefly-import.log on Forge"
+  assert_contains "$T/out1" "completed"
+  # No file name (account numbers) and no importer line in the output.
+  assert_not_contains "$T/out1" "BE00"
+  assert_not_contains "$T/out1" "Groceries"
+  assert_contains "$T/log/haven-firefly-import.log" "Imported transaction \"Groceries\" EUR 12.34"
+  assert_mode "$T/log/haven-firefly-import.log" 600
+  # The job runs without the ping, and is deleted again.
+  assert_eq "$(jq -c '.spec.template.spec.containers[0].env' "$T/applied")" '[{"name":"WEB_SERVER","value":"false"}]'
+  _called_before "kubectl apply -f -" "kubectl delete job -n finance firefly-import-"
+}
+
+test_forge_firefly_import_fails_and_still_deletes_the_job() {
+  _firefly
+  answer "* get job firefly-import-* -n finance *" "FailureTarget Failed"
+  _firefly_logs 1 "nothing moved: the importer's output is in firefly-done/failed-2027-01-03T040000/import.log"
+  assert_fails fops firefly-import
+  assert_contains "$T/failed" "[summary] firefly-import: the importer exited 1"
+  assert_contains "$T/failed" "firefly-import: job firefly-import-"
+  assert_contains "$T/failed" "failed: see the lines above"
+  assert_not_contains "$T/failed" "Groceries"
+  assert_contains "$T/calls" "kubectl delete job -n finance firefly-import-"
+}
+
+test_forge_firefly_import_never_finishes() {
+  _firefly
+  answer "* get job firefly-import-* -n finance *"
+  _firefly_logs 0 "x"
+  assert_fails fops firefly-import
+  assert_contains "$T/failed" "did not finish within 15 minutes"
+  assert_contains "$T/calls" "kubectl delete job -n finance firefly-import-"
+}
+
+test_forge_firefly_import_without_the_folder() {
+  _ops
+  export HAVEN_MNT="$T/mnt"
+  assert_fails fops firefly-import
+  assert_contains "$T/failed" "is haven-data mounted? (35 check)"
+  assert_not_contains "$T/calls" "create job"
+}
+
+# --- the CronJob's wrapper (services/forge/firefly-importer/files) ----------
+
+# Runs auto-import.sh with a php stand-in: the importer prints a line and
+# exits $1; php -r (the ping) logs its URL to $T/pings.
+_wrapper() {
+  local bin="$T/bin"
+  mkdir -p "$bin" "$T/in" "$T/done"
+  cat > "$bin/php" <<'PHP'
+#!/usr/bin/env bash
+if [[ "$1" == "-r" ]]; then echo "$3" >> "$T/pings"; exit 0; fi
+echo "Imported transaction \"Groceries\" EUR 12.34"
+exit "${FAKE_IMPORT_RC:-0}"
+PHP
+  chmod +x "$bin/php"
+  FAKE_IMPORT_RC="$1" PATH="$bin:$PATH" IMPORT_DIR="$T/in" DONE_DIR="$T/done" IMPORT_OUTPUT="$T/import.out" \
+    sh "$(dirname "$SCRIPTS")/services/forge/firefly-importer/files/auto-import.sh"
+}
+
+test_firefly_wrapper_moves_what_it_imported() {
+  live "$T/in/bank 2027-01.csv" "a"
+  live "$T/in/bank 2027-01.json" "{}"
+  live "$T/in/other.csv" "c"
+  live "$T/in/config-only.json" "{}"
+  HC_PING_URL="https://hc.example/p" _wrapper 0 > "$T/out1" 2>&1
+  assert_contains "$T/out1" "haven-firefly-import: 1 statements with a .json"
+  assert_contains "$T/out1" "haven-firefly-import: the importer exited 0"
+  assert_contains "$T/out1" "haven-firefly-import: 1 statements moved to firefly-done/"
+  local run
+  run="$(ls "$T/done")"
+  assert_file "$T/done/$run/bank 2027-01.csv"
+  assert_file "$T/done/$run/bank 2027-01.json"
+  assert_contains "$T/done/$run/import.log" "Groceries"
+  # What was not imported stays.
+  assert_file "$T/in/other.csv"
+  assert_file "$T/in/config-only.json"
+  assert_missing "$T/in/bank 2027-01.csv"
+  assert_content "$T/pings" "$(printf 'https://hc.example/p/start\nhttps://hc.example/p/0')"
+}
+
+test_firefly_wrapper_moves_nothing_when_the_import_fails() {
+  live "$T/in/bank.csv" "a"
+  live "$T/in/bank.json" "{}"
+  HC_PING_URL="https://hc.example/p" assert_fails _wrapper 1
+  assert_contains "$T/failed" "haven-firefly-import: nothing moved"
+  assert_file "$T/in/bank.csv"
+  assert_file "$T/in/bank.json"
+  local run
+  run="$(ls "$T/done")"
+  assert_eq "${run%%-2*}" "failed" "the folder name"
+  assert_contains "$T/done/$run/import.log" "Groceries"
+  assert_content "$T/pings" "$(printf 'https://hc.example/p/start\nhttps://hc.example/p/1')"
+}
+
+test_firefly_wrapper_without_ping_and_nothing_to_import() {
+  _wrapper 0 > "$T/out1" 2>&1
+  assert_contains "$T/out1" "haven-firefly-import: 0 statements with a .json"
+  assert_missing "$T/pings"
+  assert_eq "$(ls "$T/done" | wc -l | tr -d ' ')" "0" "folders in done"
+}

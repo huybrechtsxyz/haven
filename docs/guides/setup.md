@@ -79,6 +79,7 @@ Complete list of what goes in GitHub Secrets vs Infisical Cloud.
 | **Healthcheck**                                                      |                   |                                                                                                                                                                                                                                                |
 | `HEALTHCHECK_PING_HEARTH`                                            | URL               | Hearth backup ping URL for Healthcheck                                                                                                                                                                                                         |
 | `HEALTHCHECK_PING_BORG_CHECK_HEARTH`, `HEALTHCHECK_PING_BORG_CHECK_FORGE` | URL          | Ping URLs of the monthly Borg repository check, one Healthchecks.io check per server (simple schedule, period 30 days, grace 7 days): see [backup.md, Repository check](backup.md#repository-check-monthly) |
+| `HEALTHCHECK_PING_FIREFLY_IMPORT`                                    | URL               | Ping URL of the nightly Firefly import (simple schedule, period 1 day, grace 6 hours): see [firefly.md, Bank imports](../services/firefly.md#bank-imports-data-importer) |
 
 ### Generating Secrets
 

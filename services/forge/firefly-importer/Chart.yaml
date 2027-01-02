@@ -6,17 +6,18 @@ description: >
   and camt.053 bank statement files into Firefly III.
 
   Two pieces:
-  1. An always-on web UI (image tag "latest") used occasionally to do the
-     one-time, per-bank setup: upload a sample export, map its columns, and
-     download a reusable JSON configuration file.
-  2. A CronJob (image tag "latest-cli" — a distinct, purpose-built one-shot
-     image; the plain "latest" tag starts a web server that never exits)
-     that runs `php artisan importer:auto-import /import` on a schedule
-     against a shared directory. Drop a bank's CSV/camt.053 export plus its
-     matching same-basename .json config into that directory (e.g. via
-     FileBrowser, since it's the same haven-data Storage Box mount) and it
-     gets auto-imported on the next run — no manual browser interaction
-     needed after the first-time-per-bank config step.
+  1. An always-on web UI used occasionally to do the one-time, per-bank
+     setup: upload a sample export, map its columns, and download a
+     reusable JSON configuration file.
+  2. A CronJob on the same pinned image (WEB_SERVER=false) that runs
+     files/auto-import.sh: `php artisan importer:auto-import /import`
+     against a shared directory, then moves each imported statement and its
+     .json to import/firefly-done/<time>/, and pings Healthchecks. Drop a
+     bank's CSV/camt.053 export plus its matching same-basename .json config
+     into import/firefly (e.g. via FileBrowser, since it's the same
+     haven-data Storage Box mount) and it gets auto-imported on the next
+     run, or with "36 - Forge - Operations" firefly-import. See
+     docs/services/firefly.md, "Bank imports".
 
   Verified directly against the official docs/README (this dev machine
   cannot reach docs.firefly-iii.org, but a user-provided doc excerpt and

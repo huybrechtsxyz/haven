@@ -99,12 +99,54 @@ First real deploy hit `production.ERROR: No user in header "X-Authentik-Email"`.
 
 ---
 
+## Bank imports (Data Importer)
+
+The Data Importer (`firefly-importer`, also in `finance`) reads bank
+statements (CSV or camt.053) and adds their transactions to Firefly. Its web
+UI is at `import.finance.{domain}` (behind Authentik).
+
+**Once per bank:** in the web UI, upload a sample statement, map its
+columns, and download the configuration (`.json`). Keep that file: every
+statement needs its own copy.
+
+**Each statement:** give the `.json` the statement's base name
+(`2027-01.csv` with `2027-01.json`) and drop both into `import/firefly` on
+haven-data (FileBrowser, folder `import/firefly`). A statement without its
+`.json` is skipped and stays.
+
+**When it is imported:** every night at 04:00 (the CronJob
+`firefly-importer-auto-import`), or now with `36` `firefly-import`. After a
+good import (the importer exits 0) the statement and its `.json` move to
+`import/firefly-done/<time>/`, with the importer's output as `import.log`,
+so they are not read again. When the import fails nothing moves, and the
+output goes to `import/firefly-done/failed-<time>/import.log`. The job is
+not retried: a second run after a partial import only adds duplicates. The
+duplicate setting in each `.json` decides what happens to transactions
+Firefly already has.
+
+**`36` `firefly-import`:** runs the same job now, without the Healthchecks
+ping. The step summary shows counts only (statements with and without a
+`.json`, the importer's exit code, what moved): file names can hold account
+numbers and the importer's output descriptions and amounts, and the Actions
+logs are public. The full output goes to `/var/log/haven-firefly-import.log`
+on Forge (root only).
+
+**Monitoring:** Healthchecks.io check "Firefly import"
+(`HEALTHCHECK_PING_FIREFLY_IMPORT`): `/start`, then the importer's exit
+code. Simple schedule, period 1 day, grace 6 hours.
+
+The wrapper the CronJob runs is `services/forge/firefly-importer/files/auto-import.sh`.
+
+---
+
 ## Secrets
 
 | Secret                | Store     | Used by                                                                                 |
 | --------------------- | --------- | --------------------------------------------------------------------------------------- |
 | `FIREFLY_APP_KEY`     | Infisical | Firefly's Laravel `APP_KEY` (session/cookie encryption) — exactly 32 alphanumeric chars |
 | `FIREFLY_DB_PASSWORD` | Infisical | `firefly-postgres` + Firefly's `DB_PASSWORD`                                            |
+| `FIREFLY_IMPORTER_ACCESS_TOKEN` | Infisical | The Data Importer's Personal Access Token for Firefly's API              |
+| `HEALTHCHECK_PING_FIREFLY_IMPORT` | Infisical | The nightly import's Healthchecks ping URL (a Secret for the CronJob only) |
 
 No SSO client secret is needed — forward auth has no app-side OAuth client (see the SSO section above).
 

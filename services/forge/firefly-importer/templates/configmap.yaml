@@ -1,0 +1,10 @@
+# The import wrapper the CronJob runs (files/auto-import.sh): the importer,
+# then the imported statements moved to the done folder, and the
+# Healthchecks pings.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: "{{ .Release.Name }}-auto-import"
+data:
+  auto-import.sh: |
+{{ .Files.Get "files/auto-import.sh" | indent 4 }}

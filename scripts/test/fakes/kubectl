@@ -13,6 +13,8 @@
 #   kubectl exec -i ... psql ...                appends stdin to
 #                                               $FAKE_PSQL_IN, prints
 #                                               $FAKE_PSQL_OUT
+#   kubectl apply -f -                          appends stdin to
+#                                               $FAKE_KUBE_APPLIED
 #   anything else (scale, pg_isready)           succeeds without output
 # Before all of that, $FAKE_KUBE_ANSWERS (a file, when set) can answer any
 # call: one line per answer, PATTERN<TAB>OUTPUT[<TAB>EXIT CODE]. PATTERN is
@@ -40,6 +42,7 @@ case "$1" in
     esac
     exit 0
     ;;
+  apply) [[ " $* " == *" -f - "* ]] && cat >> "${FAKE_KUBE_APPLIED:-/dev/null}"; exit 0 ;;
   get) ;;
   *) exit 0 ;;
 esac

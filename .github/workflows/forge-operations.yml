@@ -26,6 +26,8 @@
 #   immich-check         Immich after a Postgres upgrade (read-only)
 #   immich-restart       restart the Immich server, wait for its vector
 #                        indexes, then immich-check
+#   firefly-import       the nightly Firefly import, now (counts only in the
+#                        log; the importer's output stays on Forge)
 #   helm-uninstall       remove a retired app's Helm release, volumes and TLS
 #                        secrets (destructive; target <namespace>/<release>)
 #
@@ -56,6 +58,7 @@ on:
           - jellyfin-db-replaced-cleanup
           - immich-check
           - immich-restart
+          - firefly-import
           - helm-uninstall
       target:
         description: "helm-uninstall only: <namespace>/<release>, e.g. games/rpgkeeper (the retired strata module's name); otherwise -"

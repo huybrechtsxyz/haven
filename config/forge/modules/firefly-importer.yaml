@@ -23,9 +23,10 @@ spec:
     image:
       repository: fireflyiii/data-importer
       tag: version-2.3.12
-    # The CronJob sets its own command (`php artisan importer:auto-import
-    # /import`, WEB_SERVER=false), so it runs on the same release image; no
-    # pinned "-cli" tag is published.
+    # The CronJob sets its own command (files/auto-import.sh: `php artisan
+    # importer:auto-import /import`, then the imported files moved to
+    # import/firefly-done; WEB_SERVER=false), so it runs on the same release
+    # image; no pinned "-cli" tag is published.
     cli:
       image:
         repository: fireflyiii/data-importer
@@ -65,5 +66,9 @@ spec:
       authentikHost: auth.huybrechts.xyz
     importFolder:
       hostPath: /mnt/haven-data-docs/import/firefly
+      doneHostPath: /mnt/haven-data-docs/import/firefly-done
     cron:
       schedule: "0 4 * * *"
+      # Healthchecks "Firefly import": the wrapper pings /start and the
+      # importer's exit code. In a Secret for the CronJob only.
+      pingUrl: "${secret:HEALTHCHECK_PING_FIREFLY_IMPORT}"

@@ -4,16 +4,16 @@
 
 image:
   repository: fireflyiii/data-importer
-  # Web UI image — CONFIRMED official tag (github.com/firefly-iii/data-importer).
+  # The module pins the tag (version-x.y.z, config/forge/modules).
   tag: latest
 
 cli:
   image:
     repository: fireflyiii/data-importer
-    # Dedicated one-shot/cron image, CONFIRMED from official docs: the plain
-    # "latest" tag starts a web server that never exits — using it here
-    # instead would make the CronJob hang forever.
-    tag: latest-cli
+    # The CronJob's image: the same release as the web UI. It runs its own
+    # command (files/auto-import.sh, WEB_SERVER=false), so the web server
+    # never starts and the job ends.
+    tag: latest
 
 env:
   APP_ENV: production
@@ -88,9 +88,17 @@ importFolder:
   # here via FileBrowser (or SMB/rclone directly) are visible to both the
   # web UI and the CronJob below.
   hostPath: /mnt/haven-data-docs/import/firefly
+  # Where the CronJob moves each imported statement and its .json, in a
+  # folder per run (<time>/, or failed-<time>/ with the importer's output
+  # when it failed). Beside import/firefly, not inside it: the importer
+  # never reads it.
+  doneHostPath: /mnt/haven-data-docs/import/firefly-done
 
 cron:
-  # CLI-only auto-import run: execs the "latest-cli" image as its own
-  # one-shot container (not an HTTP POST to the always-running web pod), so
-  # no AUTO_IMPORT_SECRET/CAN_POST_AUTOIMPORT wiring is needed at all.
+  # The CronJob runs the importer's CLI command in its own one-shot
+  # container (not an HTTP POST to the always-running web pod), so no
+  # AUTO_IMPORT_SECRET/CAN_POST_AUTOIMPORT wiring is needed at all.
   schedule: "0 4 * * *"
+  # The Healthchecks ping URL (the module sets it from a secret). Empty: no
+  # ping, no Secret.
+  pingUrl: ""

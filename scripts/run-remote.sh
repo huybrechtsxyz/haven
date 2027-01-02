@@ -23,7 +23,7 @@
 #   REMOTE_EXPORT   names of the variables to send, separated by spaces
 #
 # --local runs the bundle here in a clean environment (PATH, HOME, the
-# HAVEN_ROOT, HAVEN_ETC, HAVEN_LOG_DIR and HAVEN_WAIT_SECONDS paths and
+# HAVEN_ROOT, HAVEN_ETC, HAVEN_LOG_DIR, HAVEN_MNT and HAVEN_WAIT_SECONDS paths and
 # settings, and the TEST_*/FAKE_* variables of the tests only), so a test
 # shows that a secret arrives through the bundle and nowhere else.
 # =============================================================================
@@ -67,7 +67,7 @@ if [[ "$LOCAL" == "true" ]]; then
   KEEP=(PATH="$PATH" HOME="$HOME")
   for name in $(compgen -e); do
     case "$name" in
-      HAVEN_ROOT|HAVEN_ETC|HAVEN_LOG_DIR|HAVEN_WAIT_SECONDS|TEST_*|FAKE_*) KEEP+=("$name=${!name}") ;;
+      HAVEN_ROOT|HAVEN_ETC|HAVEN_LOG_DIR|HAVEN_MNT|HAVEN_WAIT_SECONDS|TEST_*|FAKE_*) KEEP+=("$name=${!name}") ;;
     esac
   done
   printf '%s\n' "$BUNDLE" | env -i "${KEEP[@]}" bash -c 'eval "$(cat)"' "haven-$ACTION" "$@"
