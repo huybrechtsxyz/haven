@@ -1959,7 +1959,7 @@ workflows) are updated in the same step.
         `check` (both shares mounted); no `.zfs` in
         `/mnt/haven-data-media` or `/mnt/haven-data-docs`; one photo read
         back from a snapshot with the main account.
-32. [ ] **Monthly `borg check --verify-data`** (Phase 6.1, T4, decision 6,
+32. [x] **Monthly `borg check --verify-data`** (Phase 6.1, T4, decision 6,
         branch `backups`):
         - [x] Healthchecks.io (you): two checks, simple schedule, period 30
               days, grace 7 days; their ping URLs in Infisical as
@@ -1983,9 +1983,14 @@ workflows) are updated in the same step.
               `test_borg_check_monthly_on_both_servers`.
         - [x] Docs: `backup.md` "Repository check (monthly)", Monitoring
               and Secrets tables; `workflows.md` `25` / `35`; `setup.md`.
-        Check: `22` and `32` config (the script and the cron line
-        installed); `25` and `35` `check-repo` (both repositories OK); both
-        checks in Healthchecks.io green.
+        - [x] Check: `22` config (ok=47 changed=6 failed=0; the three
+              check tasks changed; the Authentik blueprint also changed and
+              restarted `authentik-worker`, not from this change) and `32`
+              config (ok=45 changed=4 failed=0), 2027-01-02.
+        - [x] Check: `25` `check-repo` (cron line `0 4 1-7 * *`, passed in
+              13 s, rc 0) and `35` `check-repo` (`30 4 1-7 * *`, passed in
+              81 s, rc 0); both checks in Healthchecks.io green. No ping URL
+              or Storage Box name in the logs.
 33. [ ] **Quarterly restore test** (Phase 6.1, T5, decision 7): a
         `restore-test` action in `24` and `34` (throwaway containers, the
         live ones untouched, everything removed afterwards), scheduled
