@@ -358,8 +358,13 @@ forge_test_database() {
   elif [[ "$errors" != "2" ]]; then
     grep 'ERROR' "$WORK/$target-test.log" | head -n 20 || true
     rt_fail "$target: $errors ERROR lines while loading (2 expected)"
-  elif ! rt_count "$tables" || ! rt_count "$count"; then
-    rt_fail "$target: $tables tables, $count $(_rt_key_name "$target") in the restored database"
+  elif ! rt_count "$tables"; then
+    rt_fail "$target: $tables tables in the restored database"
+  elif [[ "$count" == "0" && "$live_count" == "0" ]]; then
+    # An empty database restores empty (Firefly before its first import).
+    rt_ok "$target: dump loaded, 2 ERROR lines (expected), $tables tables, 0 $(_rt_key_name "$target") (live 0: empty, as live)"
+  elif ! rt_count "$count"; then
+    rt_fail "$target: $tables tables, $count $(_rt_key_name "$target") in the restored database (live $live_count)"
   else
     rt_ok "$target: dump loaded, 2 ERROR lines (expected), $tables tables, $count $(_rt_key_name "$target") (live $live_count)"
   fi

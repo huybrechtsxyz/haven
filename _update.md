@@ -2026,6 +2026,17 @@ workflows) are updated in the same step.
         - [x] Docs: `backup.md` "Restore Testing Schedule" (quarterly
               `restore-test`; the yearly full drill), `workflows.md` `24` /
               `34` and the branch guard.
+        - [x] Check: `24` `restore-test` (2027-01-02, archive
+              `hearth-2027-01-02T01:00`): files present; Vaultwarden
+              integrity ok, 3 users, 354 items; Authentik 2 ERROR lines, 8
+              users; all as live. Passed.
+        - [x] Fix after the first `34` run: Firefly restored with 81
+              tables and 0 transactions and failed; live Firefly is empty
+              too (no import yet, step 20). Key rows may be 0 only when live
+              is 0 ("empty, as live"); a FAILED line shows the live count.
+        - [ ] Check: `34` `restore-test` again (every check ok; the first
+              run's other checks: Immich 1808 assets, Nextcloud 5309
+              file-cache rows, state.db ok, 13 PVC tars, all ok).
         Check: `24` and `34` `restore-test` from the branch (every check
         ok, nothing left behind, no app restarted).
 34. [ ] **Off-site provider and bucket** (Phase 6.1, T3, decisions 2, 3, 8):

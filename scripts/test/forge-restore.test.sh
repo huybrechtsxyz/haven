@@ -270,3 +270,25 @@ test_forge_restore_test_fails_and_still_cleans_up() {
   assert_contains "$TEST_LOG" "kubectl delete pod restore-test-firefly -n finance --ignore-not-found --wait=false"
   _forge_nothing_live_changed
 }
+
+# An empty database (Firefly before its first import) restores empty: ok
+# when live is empty too, FAILED when live has rows.
+test_forge_restore_test_empty_database_as_live() {
+  _forge_rt
+  cat >> "$T/answers" <<'ANSWERS'
+* exec -n finance restore-test-firefly -- psql -U firefly -d firefly -tAc select count(*) from transaction_journals *	0
+* exec -n finance deploy/firefly-postgres -- psql -U firefly -d firefly -tAc select count(*) from transaction_journals *	0
+ANSWERS
+  forge_run restore-test > "$T/out1"
+  assert_contains "$T/out1" "[summary] ok: firefly: dump loaded, 2 ERROR lines (expected), 5 tables, 0 transactions (live 0: empty, as live)"
+  assert_contains "$T/out1" "passed; nothing live was changed"
+}
+
+test_forge_restore_test_empty_copy_of_a_full_database_fails() {
+  _forge_rt
+  cat >> "$T/answers" <<'ANSWERS'
+* exec -n finance restore-test-firefly -- psql -U firefly -d firefly -tAc select count(*) from transaction_journals *	0
+ANSWERS
+  assert_fails forge_run restore-test
+  assert_contains "$T/failed" "[summary] FAILED: firefly: 5 tables, 0 transactions in the restored database (live 5)"
+}
