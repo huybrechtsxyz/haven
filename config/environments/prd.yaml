@@ -121,6 +121,42 @@ spec:
         type: urlsafe
         length: 48
 
+    # Off-site copy — Infomaniak Object Storage (Plan B steps 34-36). One
+    # Public Cloud project per server: a project's S3 key reaches every
+    # bucket of that project and nothing else (docs/services/infomaniak.md).
+    - key: INFOMANIAK_S3_HEARTH_ACCESS_KEY
+      store: infisical
+      value: INFOMANIAK_S3_HEARTH_ACCESS_KEY
+      description: S3 (EC2) access key of the Infomaniak Public Cloud project haven-hearth
+    - key: INFOMANIAK_S3_HEARTH_SECRET_KEY
+      store: infisical
+      value: INFOMANIAK_S3_HEARTH_SECRET_KEY
+      description: S3 (EC2) secret key of the Infomaniak Public Cloud project haven-hearth
+    - key: INFOMANIAK_S3_FORGE_ACCESS_KEY
+      store: infisical
+      value: INFOMANIAK_S3_FORGE_ACCESS_KEY
+      description: S3 (EC2) access key of the Infomaniak Public Cloud project haven-forge
+    - key: INFOMANIAK_S3_FORGE_SECRET_KEY
+      store: infisical
+      value: INFOMANIAK_S3_FORGE_SECRET_KEY
+      description: S3 (EC2) secret key of the Infomaniak Public Cloud project haven-forge
+    # rclone crypt for the haven-data copy: without both, that copy cannot be
+    # read. Also in Vaultwarden, like the Borg keys.
+    - key: RCLONE_CRYPT_PASSWORD
+      store: infisical
+      value: RCLONE_CRYPT_PASSWORD
+      description: rclone crypt password for the off-site haven-data copy
+      generate:
+        type: urlsafe
+        length: 48
+    - key: RCLONE_CRYPT_SALT
+      store: infisical
+      value: RCLONE_CRYPT_SALT
+      description: rclone crypt salt (password2) for the off-site haven-data copy
+      generate:
+        type: urlsafe
+        length: 48
+
     # Infrastructure — Healthchecks.io
     - key: HEALTHCHECK_PING_HEARTH
       store: infisical

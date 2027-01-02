@@ -270,3 +270,103 @@ To enable Authentik to send password reset and notification emails via kSuite SM
 | Password | App password (from step 1) | Stored as GitHub Secret        |
 | From     | Primary kSuite email       | e.g., `parent1@huybrechts.xyz` |
 | Use TLS  | Yes (STARTTLS)             | Required by Infomaniak         |
+
+## Object Storage (backups)
+
+The off-site copy of the backups (Plan B steps 34–37, `_update.md` 6.1):
+Infomaniak Public Cloud Object Storage, S3-compatible, in the same Infomaniak
+account as kSuite (MFA on), outside Hetzner.
+
+| | |
+|---|---|
+| Endpoint | `https://s3.gva2.infomaniak.cloud`, region `gva2` (Geneva) |
+| Projects | `haven-hearth`, `haven-forge` (one per server) |
+| Buckets | `haven-hearth-borg` (project `haven-hearth`); `haven-forge-borg`, `haven-forge-data` (project `haven-forge`) |
+| Protection | Versioning, Object Lock COMPLIANCE, default retention 30 days |
+| Keys | One S3 (EC2) key per project, in Infisical (`prod`): `INFOMANIAK_S3_HEARTH_ACCESS_KEY` / `_SECRET_KEY`, `INFOMANIAK_S3_FORGE_ACCESS_KEY` / `_SECRET_KEY` |
+| Encryption | Borg repositories: already encrypted by Borg. `haven-forge-data`: rclone `crypt` (`RCLONE_CRYPT_PASSWORD`, `RCLONE_CRYPT_SALT` in Infisical and Vaultwarden) |
+| Cost | Per GB stored per hour (about CHF 11.70 per TB per month); no request fees; 10 TB egress per month included; no minimum; credit card |
+
+### Why it is set up this way
+
+- **A key cannot be limited.** Every S3 key of a project has full rights on
+  every bucket of that project: Infomaniak does not expose per-user or
+  per-key policies, and bucket policies cannot restrict users of the same
+  project ([ACLs](https://docs.infomaniak.cloud/s3aas/acls/)). So a server's
+  key can overwrite and delete objects and change bucket settings.
+- **Object Lock is the protection.** In COMPLIANCE mode nobody can delete a
+  locked version before its retention date, not even the account owner,
+  and retention can only be extended
+  ([Object Lock](https://docs.infomaniak.cloud/s3aas/object_lock/)). With a
+  default retention of 30 days every upload is locked: a compromised server
+  can add versions and delete markers, but every version younger than 30
+  days stays. GOVERNANCE mode is not offered.
+- **One project per server.** A project is its own tenant: Hearth's key
+  cannot reach Forge's buckets, and the other way round.
+- **The project quota caps the damage** a stolen key can do by uploading
+  (and locking) data: 1 TB per project by default
+  ([Quotas](https://docs.infomaniak.cloud/quotas)). Keep the default.
+- **Old versions:** a lifecycle rule for non-current versions
+  (`NoncurrentVersionExpiration`) is not documented
+  ([Features](https://docs.infomaniak.cloud/s3aas/features/)). If the
+  Manager has a per-bucket setting for how long versions are kept, set it to
+  35 days; otherwise the nightly job removes versions older than 35 days
+  (Plan B step 35; locked ones are refused anyway).
+- **What this does not cover:** the Infomaniak account itself. It holds
+  kSuite and this copy; losing it loses both (the kSuite mirror is also in
+  Borg on Hetzner). Keep MFA on the admin account.
+
+### Create the projects, keys and buckets (once, by hand)
+
+1. [Infomaniak Manager](https://manager.infomaniak.com) → Public Cloud: create
+   the projects `haven-hearth` and `haven-forge` (quota: default).
+2. In each project, create S3 (EC2) credentials and store them in Infisical
+   (`prod`) under the names in the table above (and in Bitwarden with the
+   Infomaniak entry). Never paste them anywhere else.
+3. Generate the rclone crypt password and salt into Infisical, then copy both
+   into Vaultwarden next to the Borg keys:
+
+   ```bash
+   strata values set haven_deploy_prd --key RCLONE_CRYPT_PASSWORD --generate
+   strata values set haven_deploy_prd --key RCLONE_CRYPT_SALT --generate
+   ```
+
+4. On your own machine, with the AWS CLI and one profile per project
+   (`aws configure --profile haven-hearth`, then `haven-forge`; region `gva2`;
+   the keys from step 2), create the buckets with Object Lock and set the
+   default retention:
+
+   ```bash
+   EP=https://s3.gva2.infomaniak.cloud
+   for pb in haven-hearth:haven-hearth-borg haven-forge:haven-forge-borg haven-forge:haven-forge-data; do
+     p=${pb%%:*} b=${pb#*:}
+     aws --profile "$p" --endpoint-url "$EP" s3api create-bucket --bucket "$b" --object-lock-enabled-for-bucket
+     aws --profile "$p" --endpoint-url "$EP" s3api put-object-lock-configuration --bucket "$b" \
+       --object-lock-configuration '{"ObjectLockEnabled":"Enabled","Rule":{"DefaultRetention":{"Mode":"COMPLIANCE","Days":30}}}'
+     aws --profile "$p" --endpoint-url "$EP" s3api get-object-lock-configuration --bucket "$b"
+     aws --profile "$p" --endpoint-url "$EP" s3api get-bucket-versioning --bucket "$b"
+   done
+   ```
+
+   Each bucket must show `"Mode": "COMPLIANCE"`, `"Days": 30` and
+   `"Status": "Enabled"`.
+5. In the Manager, open a bucket and look for a setting for how many versions
+   to keep, or for how long. If there is one: 35 days on all three buckets.
+
+### Check that a version cannot be deleted
+
+With the `haven-forge` profile, in `haven-forge-borg` (the test object stays
+30 days; a few bytes):
+
+```bash
+EP=https://s3.gva2.infomaniak.cloud
+echo one > lock-test.txt && aws --profile haven-forge --endpoint-url "$EP" s3 cp lock-test.txt s3://haven-forge-borg/lock-test.txt
+echo two > lock-test.txt && aws --profile haven-forge --endpoint-url "$EP" s3 cp lock-test.txt s3://haven-forge-borg/lock-test.txt
+aws --profile haven-forge --endpoint-url "$EP" s3api list-object-versions --bucket haven-forge-borg --prefix lock-test.txt
+# The older VersionId from the list: this must fail with AccessDenied.
+aws --profile haven-forge --endpoint-url "$EP" s3api delete-object --bucket haven-forge-borg --key lock-test.txt --version-id <older VersionId>
+aws --profile haven-forge --endpoint-url "$EP" s3api get-object-retention --bucket haven-forge-borg --key lock-test.txt --version-id <older VersionId>
+```
+
+The retention must show `COMPLIANCE` and a date 30 days ahead. A plain
+`aws s3 rm` (no version) only adds a delete marker: the versions stay.

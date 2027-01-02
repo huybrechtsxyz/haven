@@ -851,9 +851,14 @@ kDrive WebDAV is not in the plan (Phase 8).
      not extra kDrive space. kDrive cannot be reached from the servers
      (WebDAV is not in the plan, Phase 8) and has no Object Lock: a key
      that can write there can also delete. Object Storage is billed per
-     TB used (about €11.70/TB/month, from a third-party page) and Object
-     Lock (COMPLIANCE) is reported; step 34 checks both before anything
-     depends on them.
+     GB-hour (about CHF 11.70/TB/month), no request fees, 10 TB egress a
+     month included.
+   - Infomaniak's docs (2027-01-02): Object Lock COMPLIANCE with a default
+     retention (GOVERNANCE not offered), versioning (automatic with Object
+     Lock), endpoint `s3.gva2.infomaniak.cloud`. Not possible: limiting a
+     key (every S3 key of a project has full rights on all its buckets);
+     `NoncurrentVersionExpiration` is not documented. Decision 3 adapted.
+     `docs/services/infomaniak.md`, "Object Storage (backups)".
    - If Infomaniak Object Storage turns out not to enforce Object Lock:
      back to this decision (Backblaze B2 EU, or BorgBase for the Borg
      repositories).
@@ -866,11 +871,19 @@ kDrive WebDAV is not in the plan (Phase 8).
 3. **How the servers write without being able to delete** (steps 35–36):
    the bucket has versioning and a default Object Lock retention
    (COMPLIANCE, 30 days). The servers' key may write and delete the
-   current object (a sync must), but every older version stays locked
-   for 30 days; a lifecycle rule removes non-current versions after that.
-   A restore picks the state of a given day (`rclone --s3-version-at`).
-   The key that can change the bucket's settings never leaves Infisical
-   and the provider's console.
+   current object (a sync must), but every version stays locked for 30
+   days, whatever the key does. A restore picks the state of a given day
+   (`rclone --s3-version-at`).
+   - Adapted 2027-01-02 (Infomaniak cannot limit a key): the server's key
+     is a full key of its own project, so Object Lock alone protects the
+     history; **one project per server** (`haven-hearth`:
+     `haven-hearth-borg`; `haven-forge`: `haven-forge-borg`,
+     `haven-forge-data`), so one server's key cannot reach the other's
+     buckets; the project quota (1 TB) caps what a stolen key can upload
+     and lock.
+   - Old versions: the Manager's per-bucket version setting (35 days) if
+     it exists; otherwise the nightly job deletes versions older than 35
+     days (step 35; locked ones are refused).
 4. **What goes off-site and how** (steps 35–36):
    - Borg repositories: each server copies its own repository folder
      with `rclone sync` after its nightly Borg run (Hearth about 01:30 UTC,
@@ -2042,27 +2055,47 @@ workflows) are updated in the same step.
               tables, 0 transactions (live 0: empty, as live); state.db
               integrity ok, 2207 rows; 13 PVC tars ok; all as live.
               Passed, nothing live changed.
-34. [ ] **Off-site provider and bucket** (Phase 6.1, T3, decisions 2, 3, 8):
-        by you: read both boxes' used space; in the existing Infomaniak
-        account (MFA already on), a Public Cloud project with Object
-        Storage; confirm Object Lock COMPLIANCE works there first; two buckets
-        (`haven-backup`, `haven-data`) with versioning, Object Lock
-        (COMPLIANCE, 30 days) and a lifecycle rule for non-current
-        versions; a write key per server. In Infisical: the keys, the
-        endpoint, the bucket names, the rclone crypt password and salt.
-        Docs: an "Object Storage (backups)" section in
-        `docs/services/infomaniak.md` (no values).
-        Check: with the server key, a test object can be written and
-        overwritten, and its older version cannot be deleted.
+34. [ ] **Off-site provider and buckets** (Phase 6.1, T3, decisions 2, 3, 8,
+        branch `backups`):
+        - [x] Sizes (2027-01-02): `haven-backup` 6.64 GB, `haven-data`
+              55.64 GB.
+        - [x] Infomaniak's docs read (2027-01-02): Object Lock COMPLIANCE
+              with default retention, no key limits, no documented
+              non-current-version rule; decision 3 adapted (one project
+              per server).
+        - [x] Repo: `prd.yaml` declares `INFOMANIAK_S3_HEARTH_ACCESS_KEY` /
+              `_SECRET_KEY`, `INFOMANIAK_S3_FORGE_ACCESS_KEY` /
+              `_SECRET_KEY`, `RCLONE_CRYPT_PASSWORD` and `RCLONE_CRYPT_SALT`
+              (both `generate`); `docs/services/infomaniak.md` "Object
+              Storage (backups)": the setup, why, the bucket commands, the
+              lock check.
+        - [ ] You, in the Manager: Public Cloud projects `haven-hearth` and
+              `haven-forge` (default quota); an S3 key per project into
+              Infisical (and Bitwarden).
+        - [ ] You: `strata values set --generate` for the crypt password
+              and salt; both copied into Vaultwarden.
+        - [ ] You, with the AWS CLI: the three buckets with Object Lock and
+              the COMPLIANCE 30-day default (`infomaniak.md`, step 4); each
+              shows COMPLIANCE, 30 days, versioning Enabled.
+        - [ ] You: the Manager's per-bucket version setting, if any: 35
+              days (otherwise step 35 cleans up).
+        Check: the lock test in `infomaniak.md` (an overwritten version
+        cannot be deleted: `AccessDenied`; its retention COMPLIANCE, 30
+        days ahead).
 35. [ ] **Borg repositories off-site** (Phase 6.1, T1/T3, decision 4): after
         `borg compact`, each server `rclone sync`s its repository folder
-        to the bucket (a `backup-offsite` part of the nightly script, its
-        own Healthchecks.io ping, WARNING in the backup log on failure).
+        (read from the Storage Box over SFTP, port 23, with its Borg key)
+        to its bucket (`haven-hearth-borg`, `haven-forge-borg`; a
+        `backup-offsite` part of the nightly script, its own
+        Healthchecks.io ping, WARNING in the backup log on failure), then
+        deletes versions older than 35 days unless the Manager does
+        (decision 3).
         `25` / `35` `backup-log` show its last runs.
         Check: `25` and `35` `backup` (the sync runs, the bucket holds the
         repository); `borg list` of a copy fetched back from the bucket.
 36. [ ] **`haven-data` off-site** (Phase 6.1, T2/T3, decisions 4, 5): Forge
-        syncs both shares through an rclone `crypt` remote, nightly after
+        syncs both shares through an rclone `crypt` remote into
+        `haven-forge-data`, nightly after
         its Borg run; the first upload as its own run with `--bwlimit`.
         Check: the first upload finished (sizes match); a night's sync
         small; one photo and one document fetched back and decrypted.
