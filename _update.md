@@ -803,8 +803,101 @@ ransomware on Hearth or Forge can wipe its own backup history.
       Step 23.
 - [ ] A second copy outside Hetzner: today one Hetzner account or token
       reaches both the servers and their backups.
+      Steps 34–37.
 - [ ] Monthly `borg check --verify-data`; a test restore of Authentik to a
       scratch server once a quarter.
+      Steps 32–33.
+- [ ] Added 2027-01-01: snapshots on `haven-data` too. Step 31.
+
+#### 6.1 design (2027-01-01, branch `backups`)
+
+**Where things stand.**
+
+| Data | Where | History | Outside Hetzner |
+|---|---|---|---|
+| Hearth and Forge state (databases, config, volumes, kSuite mirror) | Borg on `haven-backup`, one sub-account per server | Borg 7 daily / 4 weekly / 6 monthly; box snapshots daily, keep 14 (step 23) | none |
+| Photos (Immich) and documents (Nextcloud, Kavita, Jellyfin) | `haven-data`, SMB-mounted read-write on Forge (Immich, Nextcloud, Kavita, Jellyfin, FileBrowser) | **none** | none |
+
+`backup.md`'s Tier 2 (rclone to kDrive) was never built and cannot be:
+kDrive WebDAV is not in the plan (Phase 8).
+
+**What can go wrong, and what covers it.**
+
+| # | Threat | Today | After 6.1 |
+|---|---|---|---|
+| T1 | A compromised server deletes its own Borg repository | box snapshots (step 23) | the same, plus the off-site copy |
+| T2 | Photos or documents deleted or encrypted through the SMB mount: an intruder on Forge, an app bug, a FileBrowser click (every member may delete) | **nothing** | `haven-data` snapshots (step 31), off-site versions (step 36) |
+| T3 | The Hetzner account lost, locked or taken over (console, or the API token in GitHub), or a Storage Box lost | **nothing** | a copy at another provider, with keys the servers cannot use to delete (steps 34–36) |
+| T4 | A Borg repository silently damaged | found at restore time | monthly `borg check --verify-data` (step 32) |
+| T5 | A backup that does not restore | found at restore time | a restore test every quarter (step 33), from off-site once (step 37) |
+
+**Decisions** (numbered, to answer before the step that needs it):
+
+1. **Snapshots on `haven-data`** (step 31): yes, same as `haven-backup`:
+   daily 06:00 UTC, keep 14. Photos change little, so the extra space is
+   mostly what was deleted. Proposed: also keep a few weekly ones if the
+   Console allows more than one plan; otherwise 14 daily.
+2. **Where the off-site copy goes** (step 34). **Decided 2027-01-02:
+   Infomaniak**, in the account that already holds kSuite (one provider,
+   one bill, outside Hetzner). The storage for the backups is paid on
+   that account.
+   - The product: **Infomaniak Object Storage** (Public Cloud, S3 API),
+     not extra kDrive space. kDrive cannot be reached from the servers
+     (WebDAV is not in the plan, Phase 8) and has no Object Lock: a key
+     that can write there can also delete. Object Storage is billed per
+     TB used (about €11.70/TB/month, from a third-party page) and Object
+     Lock (COMPLIANCE) is reported; step 34 checks both before anything
+     depends on them.
+   - If Infomaniak Object Storage turns out not to enforce Object Lock:
+     back to this decision (Backblaze B2 EU, or BorgBase for the Borg
+     repositories).
+   - Not chosen: a second Storage Box at Hetzner under another account
+     (a Hetzner-wide problem still takes both).
+   - Keep in mind: the off-site copy and kSuite then share one Infomaniak
+     account. Losing it takes kSuite and the off-site copy together; the
+     kSuite mirror in Borg on `haven-backup` still covers that (T3 the
+     other way round).
+3. **How the servers write without being able to delete** (steps 35–36):
+   the bucket has versioning and a default Object Lock retention
+   (COMPLIANCE, 30 days). The servers' key may write and delete the
+   current object (a sync must), but every older version stays locked
+   for 30 days; a lifecycle rule removes non-current versions after that.
+   A restore picks the state of a given day (`rclone --s3-version-at`).
+   The key that can change the bucket's settings never leaves Infisical
+   and the provider's console.
+4. **What goes off-site and how** (steps 35–36):
+   - Borg repositories: each server copies its own repository folder
+     with `rclone sync` after its nightly Borg run (Hearth about 01:30 UTC,
+     Forge about 02:00 UTC). Already encrypted by Borg; no second key.
+   - `haven-data`: Forge syncs both shares (`/mnt/haven-data-media`,
+     `/mnt/haven-data-docs`) through an rclone `crypt` remote, so the
+     provider only sees encrypted names and contents. The crypt password
+     and salt in Infisical (and Vaultwarden, like the Borg keys).
+   - Each job its own Healthchecks.io check, like the Borg runs.
+5. **The first upload** of `haven-data` may take days: it needs its
+   own run (a `36` action, or a `nohup` run watched by `35`
+   `backup-log`), with `--bwlimit` so the apps stay usable. Hetzner traffic
+   out of Forge counts towards its monthly included traffic.
+6. **`borg check --verify-data`** (step 32): a monthly cron on each server
+   (first Sunday, after the nightly run), its own Healthchecks.io check,
+   and a `check-repo` action in `25` / `35` for a run on demand. It reads
+   the whole repository from the Storage Box.
+7. **The restore test** (step 33): a `restore-test` action in `24` and
+   `34` that restores the newest archive's databases into throwaway
+   containers next to the live ones (never touching them) and checks
+   them: Authentik (dump loads, users present), Vaultwarden
+   (`PRAGMA integrity_check`, items present), Immich, Nextcloud and
+   Firefly (each dump loads into a scratch Postgres, tables present). It
+   changes nothing live, so a quarterly schedule from `main` is safe
+   (like the Monday `check`). The full drill on a scratch server stays
+   yearly (`backup.md`, Restore Testing Schedule): it needs a second
+   server from `10`.
+8. **Sizes first** (step 34): the used space of `haven-backup` and
+   `haven-data` (Console) decides the cost and the first upload. Not in
+   this repository: you read them in the Console.
+
+**Not in 6.1:** kDrive file backup (Phase 8, blocked); Hetzner Object
+Storage for backups (same account, so no help against T3).
 
 ### 6.2 Forge: kubeconfig readable by every user
 
@@ -1843,6 +1936,60 @@ workflows) are updated in the same step.
         - [x] `33` dry run: validate and build OK (the first try hit a
               ghcr.io `429` on the Immich chart, on the runner; the rerun
               passed).
+
+31. [ ] **Snapshots on `haven-data`** (Phase 6.1, T2, decision 1): in the
+        Hetzner Console, the same automatic plan as `haven-backup` (daily
+        06:00 UTC, keep 14). Docs: `backup.md` "Storage Box snapshots"
+        covers both boxes, with restoring one file or folder from
+        `/home/.zfs/snapshot` (no Borg); `hetzner.md` step 7.
+        Check: the first snapshot in the Console; one photo read back
+        from a snapshot.
+32. [ ] **Monthly `borg check --verify-data`** (Phase 6.1, T4, decision 6):
+        a cron on Hearth and Forge (first Sunday), a Healthchecks.io check
+        each (`HEALTHCHECK_PING_BORG_CHECK_HEARTH` / `_FORGE` in
+        Infisical), and a `check-repo` action in `25` and `35`.
+        Check: `25` and `35` `check-repo` (both repositories OK); the cron
+        line on both servers; the two checks in Healthchecks.io.
+33. [ ] **Quarterly restore test** (Phase 6.1, T5, decision 7): a
+        `restore-test` action in `24` and `34` (throwaway containers, the
+        live ones untouched, everything removed afterwards), scheduled
+        quarterly from `main` (the branch guard allows only that action
+        on a schedule).
+        Check: `24` and `34` `restore-test` from the branch (each database
+        restored and checked, nothing left behind, the apps not
+        restarted).
+34. [ ] **Off-site provider and bucket** (Phase 6.1, T3, decisions 2, 3, 8):
+        by you: read both boxes' used space; in the existing Infomaniak
+        account (MFA already on), a Public Cloud project with Object
+        Storage; confirm Object Lock COMPLIANCE works there first; two buckets
+        (`haven-backup`, `haven-data`) with versioning, Object Lock
+        (COMPLIANCE, 30 days) and a lifecycle rule for non-current
+        versions; a write key per server. In Infisical: the keys, the
+        endpoint, the bucket names, the rclone crypt password and salt.
+        Docs: an "Object Storage (backups)" section in
+        `docs/services/infomaniak.md` (no values).
+        Check: with the server key, a test object can be written and
+        overwritten, and its older version cannot be deleted.
+35. [ ] **Borg repositories off-site** (Phase 6.1, T1/T3, decision 4): after
+        `borg compact`, each server `rclone sync`s its repository folder
+        to the bucket (a `backup-offsite` part of the nightly script, its
+        own Healthchecks.io ping, WARNING in the backup log on failure).
+        `25` / `35` `backup-log` show its last runs.
+        Check: `25` and `35` `backup` (the sync runs, the bucket holds the
+        repository); `borg list` of a copy fetched back from the bucket.
+36. [ ] **`haven-data` off-site** (Phase 6.1, T2/T3, decisions 4, 5): Forge
+        syncs both shares through an rclone `crypt` remote, nightly after
+        its Borg run; the first upload as its own run with `--bwlimit`.
+        Check: the first upload finished (sizes match); a night's sync
+        small; one photo and one document fetched back and decrypted.
+37. [ ] **Restore drill from off-site** (Phase 6.1, T3): on a scratch
+        machine, with only Infisical and the provider: fetch the Hearth
+        repository as of a given day, `borg list`, extract Vaultwarden's
+        database and check it; fetch a folder of photos and decrypt it.
+        Docs: `backup.md` Tier 2 rewritten (provider, Object Lock, the
+        restore), the kDrive text removed; Option 3 (full disaster
+        recovery) from off-site.
+        Check: the drill's notes in `backup.md`.
 
 ---
 
