@@ -191,12 +191,12 @@ rt_tars() {
     [[ "$path" == *.gz ]] && tz=z
     set +e
     borg_stream "/$path" | tar "t${tz}f" - > "$WORK/tar-list" 2>/dev/null
-    local rc=("${PIPESTATUS[@]}")
+    local pipe_rc=("${PIPESTATUS[@]}")
     set -e
     n="$(wc -l < "$WORK/tar-list" | tr -d ' ')"
     rm -f "$WORK/tar-list"
-    if [[ "${rc[0]}" -ne 0 || "${rc[1]}" -ne 0 ]]; then
-      rt_fail "$(basename "$path"): the tar does not read (borg exit ${rc[0]}, tar exit ${rc[1]})"
+    if [[ "${pipe_rc[0]}" -ne 0 || "${pipe_rc[1]}" -ne 0 ]]; then
+      rt_fail "$(basename "$path"): the tar does not read (borg exit ${pipe_rc[0]}, tar exit ${pipe_rc[1]})"
     elif [[ "$n" -eq 0 ]]; then
       rt_fail "$(basename "$path"): the tar is empty"
     else

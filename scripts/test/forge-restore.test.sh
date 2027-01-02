@@ -244,7 +244,7 @@ test_forge_restore_test_pod_is_a_copy_without_the_live_volume() {
   # forge_rt_pod_spec, as the script builds it (kept in the restore folder
   # only while the script runs): rebuild it here from the same stand-in.
   load forge
-  PG_NS=immich PG_DEPLOY=immich-postgres
+  forge_database immich
   forge_rt_pod_spec restore-test-immich > "$T/pod.json"
   assert_eq "$(jq -r '.metadata.labels["haven.restore-test"]' "$T/pod.json")" "restore-test-immich"
   assert_eq "$(jq -r '.metadata.namespace' "$T/pod.json")" "immich"

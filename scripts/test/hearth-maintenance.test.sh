@@ -147,7 +147,6 @@ test_hearth_backup_refusals() {
 _check_hearth() {
   _backup_hearth
   local h="$HAVEN_ROOT" suffix=""
-  [[ hearth == forge ]] && suffix="-forge"
   printf '#Ansible: haven-borg-check%s\n0 4 1-7 * * %s --if-sunday >> /var/log/haven-borg-check%s.log 2>&1\n' \
     "$suffix" "$h/scripts/borg-check.sh" "$suffix" >> "$FAKE_CRONTABS/root"
   cat > "$h/scripts/borg-check.sh" <<'SCRIPT'

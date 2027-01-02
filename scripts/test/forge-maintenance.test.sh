@@ -83,8 +83,7 @@ test_forge_backup_runs_the_installed_script() {
 # root's first-Sunday cron entry for it.
 _check_forge() {
   _backup_forge
-  local h="$HAVEN_ROOT" suffix=""
-  [[ forge == forge ]] && suffix="-forge"
+  local h="$HAVEN_ROOT" suffix="-forge"
   printf '#Ansible: haven-borg-check%s\n0 4 1-7 * * %s --if-sunday >> /var/log/haven-borg-check%s.log 2>&1\n' \
     "$suffix" "$h/scripts/borg-check.sh" "$suffix" >> "$FAKE_CRONTABS/root"
   cat > "$h/scripts/borg-check.sh" <<'SCRIPT'
