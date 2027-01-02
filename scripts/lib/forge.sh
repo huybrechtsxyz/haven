@@ -269,6 +269,125 @@ forge_failed_hint() {
 }
 
 # ---------------------------------------------------------------------------
+# Restore test (34 restore-test, Plan B step 33): after restore_dir and
+# archive_contents. Throwaway copies only: the live pods and folders are
+# read, never scaled down or changed.
+# ---------------------------------------------------------------------------
+
+# _rt_key_query TARGET: the rows that show a database holds its data.
+_rt_key_query() {
+  case "$1" in
+    immich) echo 'select count(*) from asset' ;;
+    nextcloud) echo 'select count(*) from oc_filecache' ;;
+    firefly) echo 'select count(*) from transaction_journals' ;;
+  esac
+}
+_rt_key_name() {
+  case "$1" in
+    immich) echo assets ;;
+    nextcloud) echo "file-cache rows" ;;
+    firefly) echo transactions ;;
+  esac
+}
+
+# forge_rt_pod_spec POD: the live Postgres deployment's pod template as a bare
+# pod named POD: new labels (no Service selects it), restartPolicy Never, and
+# every PersistentVolumeClaim volume replaced by an emptyDir (the live data
+# folder is never mounted). Same image, arguments and credentials secret.
+forge_rt_pod_spec() {
+  kubectl get "deployment/$PG_DEPLOY" -n "$PG_NS" -o json | jq --arg name "$1" --arg ns "$PG_NS" '
+    {apiVersion: "v1", kind: "Pod",
+     metadata: {name: $name, namespace: $ns,
+                labels: {"app.kubernetes.io/name": "haven-restore-test", "haven.restore-test": $name}},
+     spec: (.spec.template.spec
+            | .restartPolicy = "Never"
+            | .volumes = [(.volumes // [])[] | if .persistentVolumeClaim then {name: .name, emptyDir: {}} else . end])}'
+}
+
+_rt_pod_sql() {
+  kubectl exec -n "$PG_NS" "$1" -- psql -U "$PG_USER" -d "$PG_USER" -tAc "$2" \
+    </dev/null 2>/dev/null || echo '?'
+}
+
+# forge_test_database TARGET: the archive's dump streamed from Borg into a
+# throwaway copy of the database's Postgres pod (restore-test-TARGET, in the
+# same namespace, deleted afterwards and on exit): the two expected ERROR
+# lines, the tables, and the key rows against the live database.
+forge_test_database() {
+  local target="$1" dump pod errors tables count live_count ready=0 _
+  forge_database "$target"
+  dump="$H/$(forge_database_dump "$target")"
+  if ! in_archive "$dump"; then
+    rt_fail "$target: no dump in $ARCHIVE"
+    return 0
+  fi
+  pod="restore-test-$target"
+  kubectl delete pod "$pod" -n "$PG_NS" --ignore-not-found --wait=true >/dev/null 2>&1 || true
+  on_exit "kubectl delete pod $pod -n $PG_NS --ignore-not-found --wait=false >/dev/null 2>&1"
+  forge_rt_pod_spec "$pod" > "$WORK/$pod.json"
+  log "$target: a throwaway Postgres pod ($PG_NS/$pod)"
+  kubectl apply -f "$WORK/$pod.json" >/dev/null
+  for _ in $(seq 1 120); do
+    if kubectl logs -n "$PG_NS" "pod/$pod" 2>/dev/null | grep -q 'PostgreSQL init process complete' &&
+       kubectl exec -n "$PG_NS" "$pod" -- pg_isready -U "$PG_USER" >/dev/null 2>&1; then
+      ready=1
+      break
+    fi
+    sleep "${HAVEN_WAIT_SECONDS:-5}"
+  done
+  if [[ $ready -eq 0 ]]; then
+    kubectl describe pod "$pod" -n "$PG_NS" 2>&1 | tail -n 20 || true
+    kubectl delete pod "$pod" -n "$PG_NS" --ignore-not-found --wait=true >/dev/null 2>&1 || true
+    rt_fail "$target: the throwaway Postgres did not start"
+    return 0
+  fi
+  log "$target: loading the dump, streamed from Borg"
+  set +e
+  borg_stream "$dump" |
+    kubectl exec -i -n "$PG_NS" "$pod" -- psql -U "$PG_USER" -d postgres -q \
+    > "$WORK/$target-test.log" 2>&1
+  local rc=("${PIPESTATUS[@]}")
+  set -e
+  errors="$(grep -c 'ERROR' "$WORK/$target-test.log" || true)"
+  tables="$(_rt_pod_sql "$pod" "select count(*) from information_schema.tables where table_schema = 'public'")"
+  count="$(_rt_pod_sql "$pod" "$(_rt_key_query "$target")")"
+  live_count="$(_forge_sql "$(_rt_key_query "$target")")"
+  kubectl delete pod "$pod" -n "$PG_NS" --ignore-not-found --wait=true >/dev/null 2>&1 || true
+  if [[ "${rc[0]}" -ne 0 ]]; then
+    rt_fail "$target: could not read the dump from $ARCHIVE (borg exit ${rc[0]})"
+  elif [[ "$errors" != "2" ]]; then
+    grep 'ERROR' "$WORK/$target-test.log" | head -n 20 || true
+    rt_fail "$target: $errors ERROR lines while loading (2 expected)"
+  elif ! rt_count "$tables" || ! rt_count "$count"; then
+    rt_fail "$target: $tables tables, $count $(_rt_key_name "$target") in the restored database"
+  else
+    rt_ok "$target: dump loaded, 2 ERROR lines (expected), $tables tables, $count $(_rt_key_name "$target") (live $live_count)"
+  fi
+}
+
+# forge_test_datastore: the archive's k3s datastore copy (state.db),
+# extracted to the restore folder (removed on exit): integrity_check and
+# its rows.
+forge_test_datastore() {
+  local db="$H/var/backup/forge/datastore/state.db" integrity rows
+  if ! in_archive "$db"; then
+    rt_fail "k3s datastore: no state.db in $ARCHIVE"
+    return 0
+  fi
+  extract "$db"
+  integrity="$(sqlite3 "$EXTRACT$db" 'PRAGMA integrity_check' 2>&1 | head -n 5 || true)"
+  rows="$(sqlite3 "$EXTRACT$db" 'select count(*) from kine' 2>/dev/null || echo '?')"
+  rm -f "$EXTRACT$db"
+  if [[ "$integrity" != "ok" ]]; then
+    rt_fail "k3s datastore: integrity_check says: $integrity"
+  elif ! rt_count "$rows"; then
+    rt_fail "k3s datastore: $rows rows in kine"
+  else
+    rt_ok "k3s datastore: integrity ok, $rows rows"
+  fi
+}
+
+# ---------------------------------------------------------------------------
 # Operations (x6): Immich after a Postgres upgrade
 # ---------------------------------------------------------------------------
 

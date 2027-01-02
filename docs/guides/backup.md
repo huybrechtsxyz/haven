@@ -372,8 +372,33 @@ Each job below pings a **distinct** Healthchecks.io check (`HEALTHCHECK_PING_KSU
 
 ## Restore Testing Schedule
 
-- **Monthly:** Restore a Borg archive to a temporary VM; verify Authentik/Vaultwarden start and data is present
-- **Annually:** Full disaster recovery drill (provision new VPS, restore all tiers, verify all services)
+- **Quarterly, automatic: `restore-test`** in `24` (Hearth) and `34` (Forge),
+  scheduled from `main` at 06:00 / 06:30 UTC on the 2nd of January, April,
+  July and October (and by hand from a branch at any time; no `confirm`). It
+  restores the newest archive into throwaway copies and checks them; nothing
+  live is stopped or changed, and everything it creates is removed when it
+  ends, also after a failure:
+  - Hearth: the configuration and key files are in the archive
+    (`etc/docker-compose.yml`, `etc/.env`, Authentik's `media/`,
+    Vaultwarden's `rsa_key`); Vaultwarden's database copy passes
+    `PRAGMA integrity_check` and has users and items; Authentik's dump,
+    streamed from Borg into a throwaway Postgres container
+    (`haven-restore-test-authentik`: the live `authentik-db` image, no
+    network, no volume), loads with the two expected `ERROR` lines and has
+    users.
+  - Forge: each database's dump (Immich, Nextcloud, Firefly, one after the
+    other), streamed from Borg into a throwaway pod `restore-test-<database>`
+    in its namespace (a copy of the live Postgres pod template: same image,
+    arguments and credentials secret; new labels, so no Service selects it;
+    an `emptyDir` instead of its volume), loads with the two expected
+    `ERROR` lines and has tables and rows (assets, file-cache rows,
+    transactions); the k3s `state.db` passes `PRAGMA integrity_check`; every
+    PVC tar reads through `tar t` and is not empty.
+  - The summary shows the restored counts next to the live ones (a day's
+    difference is normal). A failed check fails the run, and GitHub emails
+    whoever last changed the cron line.
+- **Annually, by hand:** full disaster recovery drill (provision a scratch
+  server with `10`, restore all tiers, verify all services): [Option 3](#option-3-full-disaster-recovery-all-tiers).
 
 ---
 

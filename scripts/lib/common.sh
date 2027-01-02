@@ -161,6 +161,51 @@ restore_dir() {
   on_exit 'rm -rf "${EXTRACT:?}"; [[ -f "$WORK/moved" ]] || rm -rf "${WORK:?}"'
 }
 
+# ---------------------------------------------------------------------------
+# Restore test (x4 restore-test, Plan B step 33): the newest archive restored
+# into throwaway copies and checked; nothing live changes. Each check reports
+# ok or FAILED; rt_result fails the run when one failed.
+# ---------------------------------------------------------------------------
+
+RT_FAILED=0
+rt_ok() { summary "ok: $*"; }
+rt_fail() {
+  warn "restore test: $*"
+  summary "FAILED: $*"
+  RT_FAILED=$((RT_FAILED + 1))
+}
+# rt_count VALUE: is VALUE a number above 0?
+rt_count() { [[ "$1" =~ ^[0-9]+$ && "$1" -gt 0 ]]; }
+rt_result() {
+  [[ $RT_FAILED -eq 0 ]] || die "$RT_FAILED restore test check(s) failed: see the FAILED lines"
+  summary "restore test of $ARCHIVE passed; nothing live was changed"
+}
+
+# rt_tars DIR: every tar under DIR (relative to $H) in the archive, streamed
+# from Borg through tar t: each must read to the end and list something.
+rt_tars() {
+  local dir="${H#/}/$1" path n tz found=0
+  while IFS= read -r path; do
+    found=1
+    tz=""
+    [[ "$path" == *.gz ]] && tz=z
+    set +e
+    borg_stream "/$path" | tar "t${tz}f" - > "$WORK/tar-list" 2>/dev/null
+    local rc=("${PIPESTATUS[@]}")
+    set -e
+    n="$(wc -l < "$WORK/tar-list" | tr -d ' ')"
+    rm -f "$WORK/tar-list"
+    if [[ "${rc[0]}" -ne 0 || "${rc[1]}" -ne 0 ]]; then
+      rt_fail "$(basename "$path"): the tar does not read (borg exit ${rc[0]}, tar exit ${rc[1]})"
+    elif [[ "$n" -eq 0 ]]; then
+      rt_fail "$(basename "$path"): the tar is empty"
+    else
+      rt_ok "$(basename "$path"): $n entries"
+    fi
+  done < <(grep -E "^$dir/[^/]+\.tar(\.gz)?\$" "$WORK/contents" || true)
+  [[ $found -eq 1 ]] || rt_fail "no tar under $1 in $ARCHIVE"
+}
+
 # restore_latest: prints the newest restore folder that moved something
 # aside and was not rolled back yet, or nothing.
 restore_latest() {

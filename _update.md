@@ -1946,10 +1946,10 @@ workflows) are updated in the same step.
 
 31. [ ] **Snapshots on `haven-data`** (Phase 6.1, T2, decision 1, branch
         `backups`):
-        - [ ] In the Hetzner Console (you): on `haven-data`, an automatic
+        - [x] In the Hetzner Console (you): on `haven-data`, an automatic
               plan, daily 06:00 UTC, keep 10; the snapshot directory (ZFS)
               left hidden. On `haven-backup`, keep 14 changed to 10 if the
-              Console took 14.
+              Console took 14. Both set 2027-01-02.
         - [x] Docs: `backup.md` "Storage Box snapshots" covers both boxes
               (keep 10, the 10-snapshot limit, the hidden directory,
               restoring photos or documents through the main account);
@@ -1991,14 +1991,43 @@ workflows) are updated in the same step.
               13 s, rc 0) and `35` `check-repo` (`30 4 1-7 * *`, passed in
               81 s, rc 0); both checks in Healthchecks.io green. No ping URL
               or Storage Box name in the logs.
-33. [ ] **Quarterly restore test** (Phase 6.1, T5, decision 7): a
-        `restore-test` action in `24` and `34` (throwaway containers, the
-        live ones untouched, everything removed afterwards), scheduled
-        quarterly from `main` (the branch guard allows only that action
-        on a schedule).
-        Check: `24` and `34` `restore-test` from the branch (each database
-        restored and checked, nothing left behind, the apps not
-        restarted).
+33. [ ] **Quarterly restore test** (Phase 6.1, T5, decision 7, branch
+        `backups`):
+        - [x] `restore-test` in `24` and `34`
+              (`scripts/<server>/restore/restore-test.sh`; `rt_*` in
+              `common.sh`, `hearth_test_*` in `hearth.sh`,
+              `forge_test_*` / `forge_rt_pod_spec` in `forge.sh`): the
+              newest archive into throwaway copies, checked; nothing live
+              stopped or changed; every container, pod and extracted file
+              removed on exit, also after a failure. No `confirm`.
+              - Hearth: config and key files in the archive; Vaultwarden
+                `integrity_check`, users, items; Authentik's dump streamed
+                into `haven-restore-test-authentik` (live image, no
+                network, no volume): 2 ERROR lines, users.
+              - Forge: per database a pod `restore-test-<db>` (the live
+                Postgres pod template, new labels, `emptyDir` for the
+                volume), the dump streamed in: 2 ERROR lines, tables, key
+                rows; `state.db` `integrity_check`; every PVC tar through
+                `tar t`.
+              - Restored counts next to the live ones; a failed check
+                fails the run.
+        - [x] Schedule from `main`: `24` `0 6 2 1,4,7,10 *`, `34`
+              `30 6 2 1,4,7,10 *` (after the backups and the 06:00 UTC
+              snapshot; the 2nd, never a first-Sunday check's day 1);
+              `scheduled_action: restore-test`; `ACTION` falls back to
+              `restore-test` on a schedule.
+        - [x] Tests: Hearth and Forge `restore-test` (passes; fails on a
+              damaged copy, an unexpected load, a missing file or dump, a
+              broken tar; cleans up; changes nothing live), the Forge pod
+              copy (no PVC left, image and args kept); the schedule test
+              allows `24` / `34` with `restore-test`. Stand-ins: `docker`
+              `psql -tAc` (`FAKE_PSQL_COUNT`) and `FAKE_PSQL_IN`, `sqlite3`
+              `integrity_check` (`FAKE_SQLITE_INTEGRITY`).
+        - [x] Docs: `backup.md` "Restore Testing Schedule" (quarterly
+              `restore-test`; the yearly full drill), `workflows.md` `24` /
+              `34` and the branch guard.
+        Check: `24` and `34` `restore-test` from the branch (every check
+        ok, nothing left behind, no app restarted).
 34. [ ] **Off-site provider and bucket** (Phase 6.1, T3, decisions 2, 3, 8):
         by you: read both boxes' used space; in the existing Infomaniak
         account (MFA already on), a Public Cloud project with Object
